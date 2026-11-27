@@ -9,12 +9,17 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildExe = Join-Path $projectRoot "build\apps\nebula-widget\$Configuration\nebula.exe"
 $buildQmlExe = Join-Path $projectRoot "build\apps\nebula-qml\$Configuration\nebula-qml.exe"
+$buildMarkdownEditorExe = Join-Path $projectRoot `
+    "build\apps\markdown_editor\$Configuration\nebula_markdown_editor.exe"
 
 if (-not (Test-Path -LiteralPath $buildExe -PathType Leaf)) {
     throw "Cannot find $buildExe. Build the $Configuration configuration first."
 }
 if (-not (Test-Path -LiteralPath $buildQmlExe -PathType Leaf)) {
     throw "Cannot find $buildQmlExe. Build the $Configuration configuration first."
+}
+if (-not (Test-Path -LiteralPath $buildMarkdownEditorExe -PathType Leaf)) {
+    throw "Cannot find $buildMarkdownEditorExe. Build the $Configuration configuration first."
 }
 
 if (-not $QtBin) {
@@ -34,6 +39,7 @@ $dist = Join-Path $projectRoot "dist\nebula-$Configuration"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item -LiteralPath $buildExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
+Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination $dist -Force
@@ -97,8 +103,15 @@ if (-not $env:VCINSTALLDIR) {
 }
 
 $deployTargets = @(
-    @{ Name = "nebula.exe"; IsQml = $false },
-    @{ Name = "nebula-qml.exe"; IsQml = $true }
+    @{ Name = "nebula.exe"; QmlDir = $null },
+    @{
+        Name = "nebula-qml.exe"
+        QmlDir = Join-Path $projectRoot "apps\nebula-qml\qml"
+    },
+    @{
+        Name = "nebula_markdown_editor.exe"
+        QmlDir = Join-Path $projectRoot "apps\markdown_editor\qml"
+    }
 )
 foreach ($target in $deployTargets) {
     $deployArgs = @("--dir", $dist, "--compiler-runtime")
@@ -107,8 +120,8 @@ foreach ($target in $deployTargets) {
     } else {
         $deployArgs += @("--release", "--no-translations")
     }
-    if ($target.IsQml) {
-        $deployArgs += @("--qmldir", (Join-Path $projectRoot "apps\nebula-qml\qml"))
+    if ($target.QmlDir) {
+        $deployArgs += @("--qmldir", $target.QmlDir)
     }
     $deployArgs += (Join-Path $dist $target.Name)
 
