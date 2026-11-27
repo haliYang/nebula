@@ -118,6 +118,19 @@ foreach ($target in $deployTargets) {
     }
 }
 
+# WebEngine is loaded through the optional Markdown plugin rather than linked
+# directly by either application. Point windeployqt at that DLL so it also
+# deploys Qt WebEngine Core, its helper process and runtime resources.
+$webEnginePlugin = Join-Path $dist `
+    "plugins\renderers\markdown\webengine\nebula_markdown_webengine_plugin.dll"
+if (Test-Path -LiteralPath $webEnginePlugin -PathType Leaf) {
+    & $windeployqt --dir $dist --release --no-translations `
+        --webenginewidgets $webEnginePlugin
+    if ($LASTEXITCODE -ne 0) {
+        throw "windeployqt failed for the WebEngine plugin with exit code $LASTEXITCODE"
+    }
+}
+
 Write-Host "Application package created: $dist"
 Write-Host "Reusable module SDK created: $sdkDist"
 
