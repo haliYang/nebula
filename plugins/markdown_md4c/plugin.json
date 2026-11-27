@@ -1,0 +1,6 @@
+{
+    "apiVersion": 1,
+    "id": "md4c-html",
+    "name": "md4c 安全 HTML",
+    "description": "使用随 MarkdownCore 携带的 md4c 生成安全 GFM HTML。"
+}

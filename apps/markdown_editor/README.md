@@ -1,0 +1,241 @@
+# Nebula Markdown Editor
+
+这是一个独立的 Qt Widgets 程序，也是 Nebula Markdown 模块的完整应用实现。
+应用采用左右分栏的编辑器布局：
+
+- 左侧是带行号、Markdown 语法高亮和格式工具栏的源码编辑器。
+- Markdown 格式操作位于源码栏标题右侧，优先使用 `Nebula::Icons` 中对应的
+  Fluent 图标；悬停可查看完整操作说明，顶部只保留文件和栏位布局操作。
+- 顶部行为栏的菜单按钮使用纯文字；导航切换、布局和窗口按钮使用
+  `Nebula::Icons` 的 Fluent 图标，颜色会随当前主题重新生成。
+- 右侧通过 `Nebula::MarkdownRuntime` 实时渲染预览。
+- 预览区可以在 Qt 原生、md4c + Qt、md4c + WebEngine 和 QML 原生四种
+  后端之间切换。
+- WebEngine 后端使用项目内置的 highlight.js 对围栏代码块进行语法高亮，
+  并使用 KaTeX 渲染 `$...$`、`$$...$$`、`\(...\)` 和 `\[...\]` 数学公式；
+  脚本、样式和字体均从 `third_party/web_assets.qrc` 加载。
+- WebEngine 预览还提供 Mermaid 10.9.1 图表、代码块行号与行高亮、语言标签、
+  复制按钮、可交互任务列表、脚注、图片图注和尺寸、宽表格横向滚动、图片
+  点击放大，以及 `> [!NOTE]` 等 GitHub Alerts 提示块；Mermaid 资源和许可证
+  均随程序离线打包。
+- “文件”菜单支持导出独立 HTML 和 PDF。HTML 会内嵌 KaTeX 字体、本地图片和
+  已渲染的 Mermaid SVG；快捷键分别为 `Ctrl+Shift+H` 和 `Ctrl+Shift+P`。
+- 使用 md4c + WebEngine 后端时，可按 `F12` 或从“视图”菜单在预览区下方
+  显示或隐藏 WebEngine 开发者工具；切换到其他渲染模式时会自动隐藏。
+- 支持新建、打开、保存 Markdown 文件，以及粗体、斜体、链接、标题、
+  列表、任务列表、代码块、表格和分隔线等快捷操作。
+- 支持多标签页同时编辑多个 Markdown 文档；每个标签独立保存文件路径、
+  撤销栈、光标、滚动位置和未保存状态，标签可拖动排序和单独关闭。
+- 支持从系统文件管理器拖入一个或多个 Markdown 文件，并在独立标签页中打开。
+- 关闭程序时会保存所有未关闭标签和当前标签；下次启动自动恢复。未命名和
+  未保存标签会连同内容、标题与修改状态一起恢复。
+- 右侧“打开的标签”停靠窗以列表显示当前所有标签，点击列表项即可切换文档。
+- 支持通过工具栏选择本地图片，插入相对路径 Markdown，并在四种预览后端
+  中显示。
+- 复用项目的 `DesignThemeManager` 和 ThemePack；顶部行为栏使用独立“主题”
+  和“渲染模式”菜单按钮分别切换全局主题与 Markdown 后端。菜单、编辑器、
+  语法高亮和四种预览后端会同步刷新；“渲染模式”菜单会勾选当前后端。
+- 程序随应用打包 VS Code 与 Visual Studio 风格主题包，每套均包含深色、
+  浅色和蓝色主题。
+- 主题切换复用主项目的 `ThemeTransition`，以圆形扩散动画过渡，并在动画期间
+  锁定重复选择。打开主题菜单时会提前缓存当前画面，选择主题后立即
+  启动动画，不再等待切换瞬间同步截图。
+- 快捷行为栏右侧提供编辑、预览、分屏三种互斥布局模式，分别只显示源码、
+  只显示预览，或同时显示两者。
+- 不显示独立菜单栏；文件、笔记本和视图功能集中到顶部快捷行为栏的下拉
+  按钮。新建可通过 `Ctrl+N` 使用，打开功能位于“文件”菜单，保存按钮位于
+  源码栏工具栏左侧。文本编辑继续使用系统标准快捷键。
+- 主窗口使用自绘无边框标题栏：左侧栏开关、快捷菜单、布局模式和窗口控制
+  按钮集中在一行，并保留拖动、双击最大化、边缘缩放和主题描边效果。
+- 应用图标使用 `Nebula::Icons` 中的 `ic_fluent_document_text`，以多尺寸
+  `QIcon` 同时应用于运行时窗口，并通过 `resources/app.ico` 嵌入 Windows
+  可执行文件。
+- 顶部快捷行为栏可从“视图”菜单隐藏，适用于更专注的编辑或预览布局。
+- Qt、WebEngine 和 QML 预览使用统一的主题滚动条：透明轨道、细圆角滑块、
+  无上下箭头，并跟随主题颜色和悬停状态变化。
+- 主窗口最左侧提供 VS Code 风格活动栏，包含“笔记本”和“大纲”类别图标；
+  点击后在相邻停靠窗中显示对应树视图，停靠窗标题会同步切换为“笔记本”
+  或“大纲”。
+- 活动栏还提供 AI 对话入口：相邻面板显示“新对话”按钮和主程序的最近对话
+  列表。点击新对话或历史记录会切换到固定的 `NEBULA` AI 标签页。
+- 活动栏底部提供设置按钮。点击后打开唯一的“设置”标签页，复用主项目的
+  嵌入式设置界面：左侧为连接与模型、对话行为、Markdown 渲染、外观与背景
+  四类导航，右侧显示对应设置页。“设置”和“NEBULA”标签均可单独关闭。
+- 设置内容与主程序共用 `QSettings("Nebula", "Nebula Chat")` 中的连接、模型、
+  对话参数和 Markdown 渲染配置；保存后会立即刷新当前 Markdown 后端和主题。
+- `NEBULA` 标签页与其他 Markdown 标签使用不同类型的模型数据；上方继续
+  使用源码栏和预览栏展示完整对话转录，下方使用主程序风格的输入框。
+  用户消息和流式 AI 回复会以 Markdown 形式追加到源码栏并实时预览。
+- AI 会话读取主程序同一份 `conversations.json`，Provider、模型和接口配置
+  也默认复用主程序设置。
+- 笔记本使用文件系统层级组织：笔记本对应根目录，文件夹对应子目录，
+  Markdown 文件对应笔记；点击笔记会在编辑区打开或切换到对应标签。
+- 笔记本树支持节点右键菜单：笔记本和文件夹提供新建操作与资源管理器入口，
+  Markdown 笔记提供打开和在资源管理器中显示操作；所有节点都支持重命名和
+  删除。删除笔记本只会从列表中移除，文件夹和笔记的删除会先确认并执行真实
+  文件系统操作。
+- 支持新建笔记本、从现有文件夹添加笔记本、新建文件夹和新建 Markdown
+  笔记；笔记本列表保存在应用数据目录的 `notebooks.json` 中。
+- 大纲页按标题级别生成树结构；点击节点或使用键盘切换当前节点时，源码栏
+  和当前预览后端会同时跳转到对应标题。ATX 和 Setext 标题均可识别，围栏
+  代码块中的 `#` 不会误生成节点。存在同级分支时使用主题感知的虚线连接；
+  WebEngine 预览滚动时，大纲会自动高亮当前章节且不会反向触发跳转。
+
+## WebEngine 增强语法
+
+代码围栏可以在语言后声明需要高亮的行，所有代码行默认显示行号：
+
+````markdown
+```cpp {2-3}
+int first = 1;
+int second = 2;
+int third = first + second;
+```
+````
+
+围栏代码块标记为 `mermaid` 时会渲染为图表；图表跟随当前主题配色，解析失败
+时会保留原始源码。图表右上角提供缩小、恢复、放大和 SVG 导出按钮：
+
+````markdown
+```mermaid
+flowchart LR
+    Markdown --> md4c
+    md4c --> WebEngine
+```
+````
+
+支持 `NOTE`、`TIP`、`IMPORTANT`、`WARNING` 和 `CAUTION` 五种提示块：
+
+```markdown
+> [!NOTE]
+> 这里是一段需要强调的说明。
+```
+
+普通围栏代码块会显示语言标签和复制按钮；代码块和表格沿用正文的默认块级
+宽度，不做单独限宽。全屏或仅预览布局下，预览正文整体限制在 1080px 并居中，
+左右保留留白。点击本地图片可以在页面内放大查看，按 `Esc`、关闭按钮或点击
+遮罩即可退出。
+
+任务列表可以直接在预览中勾选，修改会回写当前 Markdown 源码：
+
+```markdown
+- [ ] 待办事项
+- [x] 已完成事项
+```
+
+脚注使用标准 GFM 语法，支持引用跳转和返回：
+
+```markdown
+正文中的脚注引用[^note]。
+
+[^note]: 脚注内容。
+```
+
+图片使用 `alt` 或 Markdown 标题生成图注，标题还可以附带尺寸。支持
+`图注|宽x高`、`width=宽;height=高` 和纯 `宽x高` 三种写法：
+
+```markdown
+![示例图注](image.png "示例图注|320x180")
+```
+
+## 模块边界
+
+`Nebula::MarkdownCore` 是无 UI 依赖的解析模块，输入 Markdown，输出适合
+`QTextDocument` 使用的安全 HTML。它只依赖 Qt Core、Qt Gui 和模块内附带的
+md4c。图片默认策略仍是移除；应用通过
+`MarkdownRenderer::RenderOptions::ImagePolicy::AllowLocalFiles` 显式开启
+本地图片。
+
+`Nebula::MarkdownRuntime` 在此基础上优先加载可选的 Markdown HTML 插件；
+插件不存在时自动回退到内置 md4c。因此普通项目只链接
+`Nebula::MarkdownRuntime` 即可获得稳定的最低可用能力。
+
+应用中的 `QPlainTextEdit`、`QTextBrowser`、语法高亮和主题 CSS 属于显示适配
+层，不是 Markdown 核心的一部分。其他项目可以替换成自己的 Widget、QML 或
+WebEngine 显示层，同时继续复用同一套解析入口。
+
+## 在仓库中构建
+
+应用包含四种显示后端和完整主题系统，因此除了 Widgets 外还需要 Qt
+WebEngineWidgets、QML、Quick、QuickControls2、QuickWidgets、Network、Sql
+和 Svg 组件。
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Debug --target nebula_markdown_editor
+.\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe
+```
+
+也可以直接指定主题或启动布局：
+
+```powershell
+.\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe `
+  --theme nebula-light
+
+.\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe `
+  --hide-source
+
+.\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe `
+  --theme nebula-dark --switch-theme nebula-light
+```
+
+布局快捷键：
+
+- `Ctrl+Alt+S`：编辑模式
+- `Ctrl+Alt+P`：预览模式
+- `Ctrl+Alt+L`：分屏模式
+- `Ctrl+Shift+O`：显示或隐藏左侧导航
+- `Ctrl+Shift+T`：显示或隐藏顶部快捷行为栏
+- `Ctrl+N`：新建 Markdown 标签页
+- `Ctrl+W`：关闭当前标签页
+- `Ctrl+Alt+N`：在当前笔记本目录新建 Markdown 笔记
+- `F5`：立即刷新预览
+
+仓库构建会同时编译 `nebula_markdown_md4c_plugin`，并把它复制到应用的
+`plugins/renderers/markdown/md4c` 目录。状态栏会显示当前使用的渲染后端。
+
+## 独立源码构建
+
+应用也可以作为独立工程构建，只需要保留仓库中的 `modules` 目录：
+
+```powershell
+cmake -S apps/markdown_editor -B build/markdown-editor `
+  -DCMAKE_PREFIX_PATH="C:/Qt/Qt5.15.2/5.15.2/msvc2019_64"
+cmake --build build/markdown-editor --config Debug
+```
+
+## 消费安装后的模块
+
+先安装 `NebulaSDK` 组件，再通过 `find_package` 构建：
+
+```powershell
+cmake --install build --config Debug `
+  --component NebulaSDK `
+  --prefix build/module-sdk
+
+cmake -S apps/markdown_editor -B build/markdown-editor-installed `
+  -DNEBULA_USE_INSTALLED_PACKAGES=ON `
+  -DCMAKE_PREFIX_PATH="C:/Qt/Qt5.15.2/5.15.2/msvc2019_64;build/module-sdk"
+cmake --build build/markdown-editor-installed --config Debug
+```
+
+如果项目只需要解析能力，也可以直接把 `Nebula::MarkdownCore` 链接到非 GUI
+应用，并调用：
+
+```cpp
+#include <nebula/markdown/MarkdownRenderer.h>
+
+const QString safeHtml = MarkdownRenderer::toHtml(markdown);
+```
+
+## 安全说明
+
+Markdown 核心默认禁用原始 HTML，并移除 Markdown 图片，避免聊天内容触发
+本地文件或远程资源请求。这个默认行为没有改变。
+
+编辑器场景明确选择 `AllowLocalFiles` 后，仅保留真实存在、扩展名受支持的
+本地图片文件；HTTP/HTTPS、data URL、缺失文件和非图片文件仍会被移除。
+WebEngine 预览使用 CSP 仅允许随程序打包的本地增强脚本、样式、字体和
+本地图片，禁止加载网络资源；预览只允许点击 HTTP/HTTPS 链接，页面本身
+不会导航到其他地址。Mermaid 以 `securityLevel: "strict"` 渲染，并保留
+图表源码作为解析失败时的回退内容。

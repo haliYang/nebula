@@ -1,0 +1,12 @@
+{
+    "apiVersion": 1,
+    "id": "openai-compatible",
+    "name": "OpenAI 兼容接口",
+    "description": "通过 Chat Completions SSE 连接 DeepSeek、Ollama 或自定义服务。",
+    "models": [
+        "deepseek-chat",
+        "deepseek-reasoner",
+        "gpt-4.1-mini",
+        "qwen-plus"
+    ]
+}

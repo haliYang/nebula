@@ -1,0 +1,237 @@
+﻿cmake_minimum_required(VERSION 3.16)
+
+project(NebulaChat VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS
+    Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
+    Qml Quick QuickControls2 QuickWidgets)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
+    Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
+    Qml Quick QuickControls2 QuickWidgets)
+
+# Reusable modules do not depend on the desktop application. Consumers can add
+# one module directory directly, while the desktop targets below compose all of
+# them into the existing application.
+add_subdirectory(modules)
+add_subdirectory(plugins)
+
+option(NEBULA_BUILD_EXAMPLES "Build standalone module usage examples" OFF)
+if(NEBULA_BUILD_EXAMPLES)
+    add_subdirectory(examples/module_consumer)
+endif()
+
+add_library(nebula_core INTERFACE)
+
+target_link_libraries(nebula_core
+    INTERFACE
+        Nebula::ChatCore
+        Nebula::Icons
+        Nebula::AppSettings
+        Nebula::Conversation
+        Nebula::MarkdownCore
+        Nebula::MarkdownRuntime
+        Nebula::ProviderRuntime
+        Nebula::ThemePack
+        Nebula::ThemeWidget
+        Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Gui
+        Qt${QT_VERSION_MAJOR}::Network
+        Qt${QT_VERSION_MAJOR}::Sql
+)
+
+if(WIN32)
+    target_link_libraries(nebula_core INTERFACE crypt32)
+endif()
+
+if(NOT TARGET Nebula::SettingsWidget)
+    add_subdirectory(modules/nebula_settings_widget)
+endif()
+add_subdirectory(apps)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
+    add_executable(nebula_sse_tests
+        tests/tst_sseparser.cpp
+    )
+    target_link_libraries(nebula_sse_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_sse_tests COMMAND nebula_sse_tests)
+
+    add_executable(nebula_chat_tests
+        tests/tst_chatclient.cpp
+    )
+    target_link_libraries(nebula_chat_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_chat_tests COMMAND nebula_chat_tests)
+
+    add_executable(nebula_design_tests
+        tests/tst_designtokens.cpp
+    )
+    target_link_libraries(nebula_design_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    target_compile_definitions(nebula_design_tests PRIVATE
+        TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    )
+    add_test(NAME nebula_design_tests COMMAND nebula_design_tests)
+
+    add_executable(nebula_markdown_tests
+        tests/tst_markdownrenderer.cpp
+    )
+    target_link_libraries(nebula_markdown_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_markdown_tests COMMAND nebula_markdown_tests)
+
+    add_executable(nebula_icons_tests
+        tests/tst_iconcatalog.cpp
+    )
+    target_link_libraries(nebula_icons_tests
+        PRIVATE
+            Nebula::Icons
+            Qt${QT_VERSION_MAJOR}::Gui
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_icons_tests COMMAND nebula_icons_tests)
+
+    add_executable(nebula_theme_tests
+        tests/tst_theme_manager.cpp
+    )
+    target_link_libraries(nebula_theme_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_theme_tests COMMAND nebula_theme_tests)
+    set_tests_properties(nebula_theme_tests PROPERTIES
+        ENVIRONMENT
+            "NEBULA_THEME_PACK_DIR=${CMAKE_SOURCE_DIR}/plugins/themes"
+    )
+
+    add_executable(nebula_graphics_tests
+        tests/tst_graphicschat.cpp
+        apps/nebula-widget/src/GraphicsChatView.cpp
+        apps/nebula-widget/src/GraphicsChatView.h
+        apps/nebula-widget/src/GraphicsMarkdownItem.cpp
+        apps/nebula-widget/src/GraphicsMarkdownItem.h
+        apps/nebula-widget/src/GraphicsMessageItem.cpp
+        apps/nebula-widget/src/GraphicsMessageItem.h
+        apps/nebula-widget/src/MarkdownDisplayItem.h
+        apps/nebula-widget/src/PluginWebEngineMarkdownItem.cpp
+        apps/nebula-widget/src/PluginWebEngineMarkdownItem.h
+    )
+    target_link_libraries(nebula_graphics_tests
+        PRIVATE
+            nebula_core
+            Nebula::MarkdownGraphicsRuntime
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    target_include_directories(nebula_graphics_tests PRIVATE apps/nebula-widget/src)
+    add_test(NAME nebula_graphics_tests COMMAND nebula_graphics_tests)
+
+    add_executable(nebula_settings_tests
+        tests/tst_settingsdialog.cpp
+    )
+    target_link_libraries(nebula_settings_tests
+        PRIVATE
+            nebula_core
+            Nebula::SettingsWidget
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(NAME nebula_settings_tests COMMAND nebula_settings_tests)
+
+    add_executable(nebula_qml_tests
+        tests/tst_qmlcontroller.cpp
+        apps/nebula-qml/src/QmlChatController.cpp
+        apps/nebula-qml/src/QmlChatController.h
+        apps/nebula-widget/src/QmlChatFeedAdapter.cpp
+        apps/nebula-widget/src/QmlChatFeedAdapter.h
+        apps/nebula-widget/qml.qrc
+    )
+    target_link_libraries(nebula_qml_tests
+        PRIVATE
+            nebula_core
+            Nebula::QmlMarkdown
+            Nebula::SettingsWidget
+            Qt${QT_VERSION_MAJOR}::Quick
+            Qt${QT_VERSION_MAJOR}::QuickWidgets
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    target_include_directories(nebula_qml_tests PRIVATE
+        apps/nebula-qml/src apps/nebula-widget/src)
+    target_compile_definitions(nebula_qml_tests PRIVATE
+        TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    )
+    add_test(NAME nebula_qml_tests COMMAND nebula_qml_tests)
+    set_tests_properties(nebula_qml_tests PROPERTIES
+        ENVIRONMENT
+            "NEBULA_THEME_PACK_DIR=${CMAKE_SOURCE_DIR}/plugins/themes"
+    )
+
+    add_executable(nebula_plugin_tests
+        tests/tst_pluginmanager.cpp
+    )
+    target_link_libraries(nebula_plugin_tests
+        PRIVATE
+            Nebula::MarkdownRuntime
+            Nebula::PluginHost
+            Nebula::ProviderRuntime
+            Nebula::ToolHost
+            Qt${QT_VERSION_MAJOR}::Network
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_dependencies(
+        nebula_plugin_tests
+        nebula_provider_openai_compatible
+        nebula_markdown_md4c_plugin
+        nebula_tool_echo
+    )
+    add_test(
+        NAME nebula_plugin_tests
+        COMMAND nebula_plugin_tests
+    )
+    set_tests_properties(nebula_plugin_tests PROPERTIES
+        ENVIRONMENT
+            "NEBULA_PROVIDER_PLUGIN_PATH=$<TARGET_FILE:nebula_provider_openai_compatible>;NEBULA_MARKDOWN_PLUGIN_PATH=$<TARGET_FILE:nebula_markdown_md4c_plugin>;NEBULA_TOOL_MANIFEST_PATH=$<TARGET_FILE_DIR:nebula_tool_echo>/tool.json"
+    )
+
+endif()
+
+install(TARGETS nebula nebula_qml nebula_markdown_editor
+    RUNTIME DESTINATION bin
+)
+
+install(FILES
+    THIRD_PARTY_NOTICES.md
+    modules/nebula_markdown_core/vendor/md4c/LICENSE.md
+    DESTINATION licenses
+)
+
+

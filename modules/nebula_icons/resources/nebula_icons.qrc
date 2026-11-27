@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/nebula/icons">
+        <file>FluentQtIcons.ttf</file>
+        <file>FluentQtIcons.json</file>
+        <file>FluentQtIconAliases.json</file>
+    </qresource>
+</RCC>

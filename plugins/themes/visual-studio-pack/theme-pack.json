@@ -1,0 +1,29 @@
+{
+    "themePackVersion": 1,
+    "id": "visual-studio-pack",
+    "name": "Visual Studio Theme Pack",
+    "version": "1.0.0",
+    "themes": [
+        {
+            "id": "visual-studio-dark",
+            "name": "Visual Studio Dark",
+            "description": "Visual Studio 深色风格：深灰工具窗口、紫色侧栏层次和系统蓝色强调。",
+            "file": "theme.json",
+            "mode": "default"
+        },
+        {
+            "id": "visual-studio-light",
+            "name": "Visual Studio Light",
+            "description": "Visual Studio 浅色风格：干净白色文档区、浅灰工具窗口和蓝色选中状态。",
+            "file": "theme.json",
+            "mode": "light"
+        },
+        {
+            "id": "visual-studio-blue",
+            "name": "Visual Studio Blue",
+            "description": "Visual Studio 经典蓝色风格：层次分明的蓝色工具窗口与高亮蓝色焦点。",
+            "file": "theme.json",
+            "mode": "blue"
+        }
+    ]
+}

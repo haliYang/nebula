@@ -1,0 +1,123 @@
+[CmdletBinding()]
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    [string]$QtBin = $env:QT_BIN
+)
+
+$ErrorActionPreference = "Stop"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$buildExe = Join-Path $projectRoot "build\apps\nebula-widget\$Configuration\nebula.exe"
+$buildQmlExe = Join-Path $projectRoot "build\apps\nebula-qml\$Configuration\nebula-qml.exe"
+
+if (-not (Test-Path -LiteralPath $buildExe -PathType Leaf)) {
+    throw "Cannot find $buildExe. Build the $Configuration configuration first."
+}
+if (-not (Test-Path -LiteralPath $buildQmlExe -PathType Leaf)) {
+    throw "Cannot find $buildQmlExe. Build the $Configuration configuration first."
+}
+
+if (-not $QtBin) {
+    $qmake = Get-Command qmake -ErrorAction SilentlyContinue
+    if (-not $qmake) {
+        throw "Pass -QtBin with the Qt bin directory, or set QT_BIN."
+    }
+    $QtBin = Split-Path -Parent $qmake.Source
+}
+
+$windeployqt = Join-Path $QtBin "windeployqt.exe"
+if (-not (Test-Path -LiteralPath $windeployqt -PathType Leaf)) {
+    throw "Cannot find windeployqt at $windeployqt"
+}
+
+$dist = Join-Path $projectRoot "dist\nebula-$Configuration"
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+Copy-Item -LiteralPath $buildExe -Destination $dist -Force
+Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination $dist -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
+    -Destination $dist -Force
+# Keep an editable runtime copy beside the executable. The application falls
+# back to its embedded template if this file is removed or invalid.
+Copy-Item -LiteralPath (Join-Path $projectRoot "modules\nebula_theme_widget\resources\app.qss") `
+    -Destination (Join-Path $dist "app.qss") -Force
+
+# Publish the UI-independent modules as a separate CMake SDK. Consumers can
+# install only this component and never pull in Widgets, Quick or WebEngine.
+$sdkDist = Join-Path $projectRoot "dist\nebula-sdk"
+$cmake = Get-Command cmake -ErrorAction Stop
+& $cmake.Source --install (Join-Path $projectRoot "build") `
+    --config $Configuration `
+    --component NebulaSDK `
+    --prefix $sdkDist
+if ($LASTEXITCODE -ne 0) {
+    throw "NebulaSDK install failed with exit code $LASTEXITCODE"
+}
+
+# Provider plugins are optional runtime artifacts. Install only the plugin
+# component into the application directory so QPluginLoader can discover them.
+& $cmake.Source --install (Join-Path $projectRoot "build") `
+    --config $Configuration `
+    --component NebulaPlugins `
+    --prefix $dist
+if ($LASTEXITCODE -ne 0) {
+    throw "NebulaPlugins install failed with exit code $LASTEXITCODE"
+}
+
+$licenseDir = Join-Path $dist "licenses"
+New-Item -ItemType Directory -Force -Path $licenseDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot "modules\nebula_markdown_core\vendor\md4c\LICENSE.md") `
+    -Destination (Join-Path $licenseDir "md4c-LICENSE.md") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\highlight\LICENSE") `
+    -Destination (Join-Path $licenseDir "highlight.js-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\katex\LICENSE") `
+    -Destination (Join-Path $licenseDir "KaTeX-LICENSE.txt") -Force
+
+# Qt WebEngine and the other Qt modules are distributed under Qt's own
+# licensing terms. Copy the license texts supplied by the selected Qt kit.
+$qtRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $QtBin))
+$qtLicenseSource = Join-Path $qtRoot "Licenses"
+if (Test-Path -LiteralPath $qtLicenseSource -PathType Container) {
+    $qtLicenseTarget = Join-Path $licenseDir "qt"
+    New-Item -ItemType Directory -Force -Path $qtLicenseTarget | Out-Null
+    Copy-Item -Path (Join-Path $qtLicenseSource "*") `
+        -Destination $qtLicenseTarget -Force
+}
+
+if (-not $env:VCINSTALLDIR) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+        $vsInstall = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+        if ($vsInstall) {
+            $env:VCINSTALLDIR = Join-Path $vsInstall.Trim() "VC"
+        }
+    }
+}
+
+$deployTargets = @(
+    @{ Name = "nebula.exe"; IsQml = $false },
+    @{ Name = "nebula-qml.exe"; IsQml = $true }
+)
+foreach ($target in $deployTargets) {
+    $deployArgs = @("--dir", $dist, "--compiler-runtime")
+    if ($Configuration -eq "Debug") {
+        $deployArgs += "--debug"
+    } else {
+        $deployArgs += @("--release", "--no-translations")
+    }
+    if ($target.IsQml) {
+        $deployArgs += @("--qmldir", (Join-Path $projectRoot "apps\nebula-qml\qml"))
+    }
+    $deployArgs += (Join-Path $dist $target.Name)
+
+    & $windeployqt @deployArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "windeployqt failed for $($target.Name) with exit code $LASTEXITCODE"
+    }
+}
+
+Write-Host "Application package created: $dist"
+Write-Host "Reusable module SDK created: $sdkDist"
+

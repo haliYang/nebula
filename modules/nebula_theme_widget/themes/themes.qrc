@@ -1,0 +1,17 @@
+<RCC>
+    <qresource prefix="/themes">
+        <file>manifest.json</file>
+        <file>nebula-themes.json</file>
+        <file>nebula-vivid-themes.json</file>
+        <file alias="qdts-light.json">theme.json</file>
+        <file alias="backgrounds/nebula-dark-bg.svg">backgrounds/nebula-dark-bg.svg</file>
+        <file alias="backgrounds/nebula-light-bg.svg">backgrounds/nebula-light-bg.svg</file>
+        <file alias="backgrounds/forest-bg.svg">backgrounds/forest-bg.svg</file>
+        <file alias="backgrounds/ocean-bg.svg">backgrounds/ocean-bg.svg</file>
+        <file alias="backgrounds/neon-circuit-bg.svg">backgrounds/neon-circuit-bg.svg</file>
+        <file alias="backgrounds/synthwave-bg.svg">backgrounds/synthwave-bg.svg</file>
+        <file alias="backgrounds/aurora-lab-bg.svg">backgrounds/aurora-lab-bg.svg</file>
+        <file alias="backgrounds/matrix-bg.svg">backgrounds/matrix-bg.svg</file>
+    </qresource>
+</RCC>
+

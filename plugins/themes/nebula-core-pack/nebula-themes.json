@@ -1,0 +1,296 @@
+{
+    "theme_name": "Nebula Design Tokens",
+    "theme_id": "nebula-design-tokens",
+    "description": "Nebula 的语义化设计令牌，包含暗色、亮色、森林和深海模式。",
+    "design_system": {
+        "$schema": "https://tokens-studio.github.io/sd-transforms",
+        "name": "Nebula Semantic UI",
+        "version": "1.0.0",
+        "color": {
+            "appBackground": {
+                "$type": "color",
+                "$value": "#0F1217",
+                "$value-light": "#FCFCFD",
+                "$value-forest": "#F0F5ED",
+                "$value-ocean": "#09111F"
+            },
+            "appSidebar": {
+                "$type": "color",
+                "$value": "#15191F",
+                "$value-light": "#F3F3F4",
+                "$value-forest": "#E3EBDE",
+                "$value-ocean": "#0D192B"
+            },
+            "appSurface": {
+                "$type": "color",
+                "$value": "#181D24",
+                "$value-light": "#FFFFFF",
+                "$value-forest": "#FAFCF8",
+                "$value-ocean": "#101D32"
+            },
+            "appSurfaceRaised": {
+                "$type": "color",
+                "$value": "#20262F",
+                "$value-light": "#FAFAF9",
+                "$value-forest": "#EFF5EB",
+                "$value-ocean": "#172740"
+            },
+            "appText": {
+                "$type": "color",
+                "$value": "#E8EDF5",
+                "$value-light": "#1F1F1F",
+                "$value-forest": "#243222",
+                "$value-ocean": "#E0EAFF"
+            },
+            "appTextMuted": {
+                "$type": "color",
+                "$value": "#929CAD",
+                "$value-light": "#6F6F6F",
+                "$value-forest": "#66745F",
+                "$value-ocean": "#8DA2C7"
+            },
+            "appTextFaint": {
+                "$type": "color",
+                "$value": "#697486",
+                "$value-light": "#9A9A97",
+                "$value-forest": "#89957F",
+                "$value-ocean": "#62789D"
+            },
+            "appBorder": {
+                "$type": "color",
+                "$value": "#2A323D",
+                "$value-light": "#E7E7E3",
+                "$value-forest": "#D3DFCD",
+                "$value-ocean": "#203653"
+            },
+            "appBorderStrong": {
+                "$type": "color",
+                "$value": "#3D4857",
+                "$value-light": "#D5D5D0",
+                "$value-forest": "#B8C8B0",
+                "$value-ocean": "#315278"
+            },
+            "appAccent": {
+                "$type": "color",
+                "$value": "#84B4FF",
+                "$value-light": "#1F1F1F",
+                "$value-forest": "#4A8B52",
+                "$value-ocean": "#47D7E8"
+            },
+            "appAccentHover": {
+                "$type": "color",
+                "$value": "#9FC5FF",
+                "$value-light": "#333333",
+                "$value-forest": "#5A9D61",
+                "$value-ocean": "#72E6F2"
+            },
+            "appAccentPressed": {
+                "$type": "color",
+                "$value": "#6799E8",
+                "$value-light": "#0F0F0F",
+                "$value-forest": "#397342",
+                "$value-ocean": "#27BACA"
+            },
+            "appAccentText": {
+                "$type": "color",
+                "$value": "#0D131A",
+                "$value-light": "#FFFFFF",
+                "$value-forest": "#FFFFFF",
+                "$value-ocean": "#06141A"
+            },
+            "appUserSurface": {
+                "$type": "color",
+                "$value": "#1B2635",
+                "$value-light": "#F1F1EF",
+                "$value-forest": "#E5F0DF",
+                "$value-ocean": "#13263F"
+            },
+            "appUserBorder": {
+                "$type": "color",
+                "$value": "#2D4058",
+                "$value-light": "#E3E3DF",
+                "$value-forest": "#C5D9BC",
+                "$value-ocean": "#254C70"
+            },
+            "appInput": {
+                "$type": "color",
+                "$value": "#181D24",
+                "$value-light": "#FFFFFF",
+                "$value-forest": "#FBFDF9",
+                "$value-ocean": "#0E1B2E"
+            },
+            "appHover": {
+                "$type": "color",
+                "$value": "#232B35",
+                "$value-light": "#EFEFEC",
+                "$value-forest": "#EAF2E5",
+                "$value-ocean": "#172A46"
+            },
+            "appSelected": {
+                "$type": "color",
+                "$value": "#273646",
+                "$value-light": "#E7E7E8",
+                "$value-forest": "#DCEAD4",
+                "$value-ocean": "#193B5D"
+            },
+            "appSelection": {
+                "$type": "color",
+                "$value": "#315173",
+                "$value-light": "#D8E3F4",
+                "$value-forest": "#C1DDB6",
+                "$value-ocean": "#165A72"
+            },
+            "appCodeSurface": {
+                "$type": "color",
+                "$value": "#090D12",
+                "$value-light": "#F5F5F3",
+                "$value-forest": "#E9F0E5",
+                "$value-ocean": "#07111F"
+            },
+            "appCodeText": {
+                "$type": "color",
+                "$value": "#D7E4F4",
+                "$value-light": "#27313E",
+                "$value-forest": "#30402C",
+                "$value-ocean": "#CDE7FF"
+            },
+            "appError": {
+                "$type": "color",
+                "$value": "#FFAAA8",
+                "$value-light": "#B84343",
+                "$value-forest": "#A84438",
+                "$value-ocean": "#FF8E9C"
+            },
+            "appErrorSurface": {
+                "$type": "color",
+                "$value": "#29191B",
+                "$value-light": "#FCEDEC",
+                "$value-forest": "#F8EAE6",
+                "$value-ocean": "#301A28"
+            },
+            "appSuccess": {
+                "$type": "color",
+                "$value": "#76D7B3",
+                "$value-light": "#19795F",
+                "$value-forest": "#38804A",
+                "$value-ocean": "#63E3C1"
+            },
+            "appSuccessSurface": {
+                "$type": "color",
+                "$value": "#15251F",
+                "$value-light": "#E8F6F1",
+                "$value-forest": "#E7F3E8",
+                "$value-ocean": "#102C2D"
+            },
+            "appScrollbar": {
+                "$type": "color",
+                "$value": "#394352",
+                "$value-light": "#C8CFD9",
+                "$value-forest": "#BAC8B3",
+                "$value-ocean": "#29445F"
+            },
+            "appScrollbarHover": {
+                "$type": "color",
+                "$value": "#4B586A",
+                "$value-light": "#ABB5C3",
+                "$value-forest": "#98AC90",
+                "$value-ocean": "#3B6180"
+            },
+            "appDisabledText": {
+                "$type": "color",
+                "$value": "#606A79",
+                "$value-light": "#A4A4A0",
+                "$value-forest": "#8C9984",
+                "$value-ocean": "#566B87"
+            },
+            "appTooltip": {
+                "$type": "color",
+                "$value": "#252D38",
+                "$value-light": "#252C36",
+                "$value-forest": "#2B3728",
+                "$value-ocean": "#1D314C"
+            },
+            "appTooltipText": {
+                "$type": "color",
+                "$value": "#F2F5FA",
+                "$value-light": "#FFFFFF",
+                "$value-forest": "#F6FAF4",
+                "$value-ocean": "#F1F7FF"
+            }
+        },
+        "typography": {
+            "familySans": {
+                "$type": "string",
+                "$value": "Microsoft YaHei UI"
+            },
+            "familyMono": {
+                "$type": "string",
+                "$value": "Cascadia Code, Consolas"
+            },
+            "sizeBody": {
+                "$type": "string",
+                "$value": "10pt"
+            },
+            "sizeSmall": {
+                "$type": "string",
+                "$value": "8.5pt"
+            },
+            "sizeCode": {
+                "$type": "string",
+                "$value": "10pt"
+            },
+            "sizeTitle": {
+                "$type": "string",
+                "$value": "14pt"
+            },
+            "sizeEmptyTitle": {
+                "$type": "string",
+                "$value": "21pt"
+            },
+            "sizeBrand": {
+                "$type": "string",
+                "$value": "12pt"
+            },
+            "sizeLogo": {
+                "$type": "string",
+                "$value": "17pt"
+            }
+        },
+        "dimension": {
+            "radiusSmall": {
+                "$type": "dimension",
+                "$value": "8px"
+            },
+            "radiusCard": {
+                "$type": "dimension",
+                "$value": "16px"
+            },
+            "radiusPill": {
+                "$type": "dimension",
+                "$value": "10px"
+            },
+            "controlHeight": {
+                "$type": "dimension",
+                "$value": "32px"
+            }
+        },
+        "asset": {
+            "image": {
+                "appName": {
+                    "$type": "asset",
+                    "$value": "NEBULA"
+                },
+                "brandGlyph": {
+                    "$type": "asset",
+                    "$value": "N"
+                }
+            }
+        }
+    },
+    "widget_styles": {
+        "NebulaChat": {
+            "base_style": "QWidget { color: {color.appText}; font-family: \"{typography.familySans}\"; } QFrame#messageCard { border-radius: {dimension.radiusCard}; }"
+        }
+    }
+}
+

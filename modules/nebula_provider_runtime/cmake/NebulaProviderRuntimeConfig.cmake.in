@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Network)
+find_dependency(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Network)
+find_dependency(NebulaChatCore CONFIG)
+find_dependency(NebulaPluginApi CONFIG)
+find_dependency(NebulaPluginHost CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/NebulaProviderRuntimeTargets.cmake")
+check_required_components(NebulaProviderRuntime)

@@ -1,0 +1,171 @@
+{
+    "version": 1,
+    "themes": [
+        {
+            "id": "nebula-dark",
+            "name": "Nebula Dark",
+            "description": "石墨黑背景与冷色强调，适合长时间编码对话。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "default"
+        },
+        {
+            "id": "nebula-dark-bg-img",
+            "name": "Nebula Dark_bg_img",
+            "description": "在 Nebula Dark 上叠加深空星云和冷色流光背景。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "default",
+            "backgroundImage": ":/themes/backgrounds/nebula-dark-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 58,
+            "panelOpacity": 78
+        },
+        {
+            "id": "nebula-light",
+            "name": "Nebula Light",
+            "description": "明亮中性色与蓝色强调，适合白天和高亮环境。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "light"
+        },
+        {
+            "id": "nebula-light-bg-img",
+            "name": "Nebula Light_bg_img",
+            "description": "在 Nebula Light 上叠加柔和蓝白网格与流动光带。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "light",
+            "backgroundImage": ":/themes/backgrounds/nebula-light-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 42,
+            "panelOpacity": 84
+        },
+        {
+            "id": "nebula-forest",
+            "name": "Forest",
+            "description": "柔和的自然绿设计令牌，降低长时间阅读的视觉压力。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "forest"
+        },
+        {
+            "id": "nebula-forest-bg-img",
+            "name": "Forest_bg_img",
+            "description": "Forest 配色搭配雾林光晕和等高线纹理。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "forest",
+            "backgroundImage": ":/themes/backgrounds/forest-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 48,
+            "panelOpacity": 82
+        },
+        {
+            "id": "nebula-ocean",
+            "name": "Deep Ocean",
+            "description": "深海蓝背景与青色强调，适合低光工作环境。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "ocean"
+        },
+        {
+            "id": "nebula-ocean-bg-img",
+            "name": "Deep Ocean_bg_img",
+            "description": "Deep Ocean 搭配深海光柱、水波和气泡背景。",
+            "file": ":/themes/nebula-themes.json",
+            "mode": "ocean",
+            "backgroundImage": ":/themes/backgrounds/ocean-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 56,
+            "panelOpacity": 78
+        },
+        {
+            "id": "neon-circuit",
+            "name": "Neon Circuit",
+            "description": "冷黑底、电光青与霓虹粉，强烈的赛博终端科技感。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "default"
+        },
+        {
+            "id": "neon-circuit-bg-img",
+            "name": "Neon Circuit_bg_img",
+            "description": "Neon Circuit 搭配青色电路走线和洋红信号轨迹背景。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "default",
+            "backgroundImage": ":/themes/backgrounds/neon-circuit-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 54,
+            "panelOpacity": 82
+        },
+        {
+            "id": "synthwave",
+            "name": "Synthwave",
+            "description": "深紫夜幕搭配霓虹粉与电光蓝，复古合成波风格。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "synthwave"
+        },
+        {
+            "id": "synthwave-bg-img",
+            "name": "Synthwave_bg_img",
+            "description": "Synthwave 搭配紫色落日、透视网格和霓虹地平线。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "synthwave",
+            "backgroundImage": ":/themes/backgrounds/synthwave-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 60,
+            "panelOpacity": 80
+        },
+        {
+            "id": "aurora-lab",
+            "name": "Aurora Lab",
+            "description": "极地深青、薄荷绿与紫罗兰色，像未来实验室的极光界面。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "aurora"
+        },
+        {
+            "id": "aurora-lab-bg-img",
+            "name": "Aurora Lab_bg_img",
+            "description": "Aurora Lab 搭配流动极光、星点和实验室雷达环。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "aurora",
+            "backgroundImage": ":/themes/backgrounds/aurora-lab-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 54,
+            "panelOpacity": 78
+        },
+        {
+            "id": "solar-flare",
+            "name": "Solar Flare",
+            "description": "暖白纸张、日冕橙与深咖啡代码区，明快而有能量感。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "solar"
+        },
+        {
+            "id": "matrix-terminal",
+            "name": "Matrix Terminal",
+            "description": "近黑终端底色、荧光绿文字和酸柠绿状态色，硬核程序员风格。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "matrix"
+        },
+        {
+            "id": "matrix-terminal-bg-img",
+            "name": "Matrix Terminal_bg_img",
+            "description": "Matrix Terminal 搭配代码雨、终端网格和绿色扫描线。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "matrix",
+            "backgroundImage": ":/themes/backgrounds/matrix-bg.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 50,
+            "panelOpacity": 84
+        },
+        {
+            "id": "sakura-pulse",
+            "name": "Sakura Pulse",
+            "description": "樱花粉表面、莓红强调与青色点缀，轻盈的日系未来感。",
+            "file": ":/themes/nebula-vivid-themes.json",
+            "mode": "sakura"
+        },
+        {
+            "id": "qdts-light",
+            "name": "QDTS Light",
+            "description": "直接使用 src/themes/theme.json 中的 QDTS 亮色设计令牌。",
+            "file": ":/themes/qdts-light.json",
+            "mode": "default"
+        }
+    ]
+}
+

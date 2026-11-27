@@ -1,0 +1,17 @@
+<RCC><qresource prefix="/qml">
+<file alias="ChatFeed.qml">qml/ChatFeed.qml</file>
+<file alias="ChatScrollBar.qml">../../modules/nebula_qml_markdown/qml/ChatScrollBar.qml</file>
+</qresource>
+<qresource prefix="/icons">
+<file alias="chevron-left.svg">../shared/icons/chevron-left.svg</file>
+<file alias="chevron-right.svg">../shared/icons/chevron-right.svg</file>
+<file alias="panel-left.svg">../shared/icons/panel-left.svg</file>
+<file alias="plus.svg">../shared/icons/plus.svg</file>
+<file alias="search.svg">../shared/icons/search.svg</file>
+<file alias="settings.svg">../shared/icons/settings.svg</file>
+<file alias="trash.svg">../shared/icons/trash.svg</file>
+<file alias="window-minimize.svg">../shared/icons/window-minimize.svg</file>
+<file alias="window-maximize.svg">../shared/icons/window-maximize.svg</file>
+<file alias="window-restore.svg">../shared/icons/window-restore.svg</file>
+<file alias="window-close.svg">../shared/icons/window-close.svg</file>
+</qresource></RCC>

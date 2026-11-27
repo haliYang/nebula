@@ -1,0 +1,260 @@
+{
+    "theme_name": "Visual Studio",
+    "theme_id": "visual-studio-pack",
+    "description": "Visual Studio inspired dark, light and blue themes.",
+    "design_system": {
+        "$schema": "https://tokens-studio.github.io/sd-transforms",
+        "name": "Visual Studio Workbench",
+        "version": "1.0.0",
+        "color": {
+            "appBackground": {
+                "$type": "color",
+                "$value": "#181818",
+                "$value-light": "#F7F7F7",
+                "$value-blue": "#0B3E72"
+            },
+            "appSidebar": {
+                "$type": "color",
+                "$value": "#2D2D30",
+                "$value-light": "#E8E8E8",
+                "$value-blue": "#0D477F"
+            },
+            "appSurface": {
+                "$type": "color",
+                "$value": "#252526",
+                "$value-light": "#FFFFFF",
+                "$value-blue": "#10558F"
+            },
+            "appSurfaceRaised": {
+                "$type": "color",
+                "$value": "#333337",
+                "$value-light": "#F3F3F3",
+                "$value-blue": "#17649D"
+            },
+            "appText": {
+                "$type": "color",
+                "$value": "#F1F1F1",
+                "$value-light": "#1E1E1E",
+                "$value-blue": "#F4F9FF"
+            },
+            "appTextMuted": {
+                "$type": "color",
+                "$value": "#A6A6A6",
+                "$value-light": "#5F5F5F",
+                "$value-blue": "#C0D9F0"
+            },
+            "appTextFaint": {
+                "$type": "color",
+                "$value": "#7A7A7A",
+                "$value-light": "#858585",
+                "$value-blue": "#8FB5D8"
+            },
+            "appDisabledText": {
+                "$type": "color",
+                "$value": "#6D6D6D",
+                "$value-light": "#9A9A9A",
+                "$value-blue": "#7296B4"
+            },
+            "appBorder": {
+                "$type": "color",
+                "$value": "#3F3F46",
+                "$value-light": "#D6D6D6",
+                "$value-blue": "#2B6795"
+            },
+            "appBorderStrong": {
+                "$type": "color",
+                "$value": "#54545A",
+                "$value-light": "#BDBDBD",
+                "$value-blue": "#4D86B1"
+            },
+            "appAccent": {
+                "$type": "color",
+                "$value": "#0078D4",
+                "$value-light": "#0067B8",
+                "$value-blue": "#57B5FF"
+            },
+            "appAccentHover": {
+                "$type": "color",
+                "$value": "#168FEA",
+                "$value-light": "#007ACC",
+                "$value-blue": "#78C6FF"
+            },
+            "appAccentPressed": {
+                "$type": "color",
+                "$value": "#0069B9",
+                "$value-light": "#005A9E",
+                "$value-blue": "#2F95E8"
+            },
+            "appAccentText": {
+                "$type": "color",
+                "$value": "#FFFFFF",
+                "$value-light": "#FFFFFF",
+                "$value-blue": "#07233D"
+            },
+            "appUserSurface": {
+                "$type": "color",
+                "$value": "#27303A",
+                "$value-light": "#EEF6FC",
+                "$value-blue": "#1A5A8C"
+            },
+            "appUserBorder": {
+                "$type": "color",
+                "$value": "#466680",
+                "$value-light": "#A7C8E4",
+                "$value-blue": "#69A4CD"
+            },
+            "appInput": {
+                "$type": "color",
+                "$value": "#1E1E1E",
+                "$value-light": "#FFFFFF",
+                "$value-blue": "#0E4778"
+            },
+            "appHover": {
+                "$type": "color",
+                "$value": "#3E3E40",
+                "$value-light": "#E9F2FA",
+                "$value-blue": "#1B5C90"
+            },
+            "appSelected": {
+                "$type": "color",
+                "$value": "#094771",
+                "$value-light": "#CCE8FF",
+                "$value-blue": "#236B9D"
+            },
+            "appSelection": {
+                "$type": "color",
+                "$value": "#264F78",
+                "$value-light": "#99D1FF",
+                "$value-blue": "#2F7FB8"
+            },
+            "appCodeSurface": {
+                "$type": "color",
+                "$value": "#1E1E1E",
+                "$value-light": "#FFFFFF",
+                "$value-blue": "#072E54"
+            },
+            "appCodeText": {
+                "$type": "color",
+                "$value": "#DCDCDC",
+                "$value-light": "#1E1E1E",
+                "$value-blue": "#DDEFFF"
+            },
+            "appError": {
+                "$type": "color",
+                "$value": "#F48771",
+                "$value-light": "#C42B1C",
+                "$value-blue": "#FFB3A7"
+            },
+            "appErrorSurface": {
+                "$type": "color",
+                "$value": "#4B1E1E",
+                "$value-light": "#FDE7E9",
+                "$value-blue": "#5A2B2B"
+            },
+            "appSuccess": {
+                "$type": "color",
+                "$value": "#89D185",
+                "$value-light": "#107C10",
+                "$value-blue": "#8FE5A8"
+            },
+            "appSuccessSurface": {
+                "$type": "color",
+                "$value": "#1E3A1E",
+                "$value-light": "#E7F4E8",
+                "$value-blue": "#194B36"
+            },
+            "appScrollbar": {
+                "$type": "color",
+                "$value": "#707070",
+                "$value-light": "#C2C2C2",
+                "$value-blue": "#6A9AC0"
+            },
+            "appScrollbarHover": {
+                "$type": "color",
+                "$value": "#9B9B9B",
+                "$value-light": "#A0A0A0",
+                "$value-blue": "#9BC4E2"
+            },
+            "appTooltip": {
+                "$type": "color",
+                "$value": "#252526",
+                "$value-light": "#F5F5F5",
+                "$value-blue": "#0C3B62"
+            },
+            "appTooltipText": {
+                "$type": "color",
+                "$value": "#F1F1F1",
+                "$value-light": "#1E1E1E",
+                "$value-blue": "#F4F9FF"
+            }
+        },
+        "typography": {
+            "familySans": {
+                "$type": "string",
+                "$value": "Segoe UI"
+            },
+            "familyMono": {
+                "$type": "string",
+                "$value": "Cascadia Code, Consolas"
+            },
+            "sizeBody": {
+                "$type": "string",
+                "$value": "10pt"
+            },
+            "sizeSmall": {
+                "$type": "string",
+                "$value": "8.5pt"
+            },
+            "sizeCode": {
+                "$type": "string",
+                "$value": "10pt"
+            },
+            "sizeTitle": {
+                "$type": "string",
+                "$value": "14pt"
+            },
+            "sizeEmptyTitle": {
+                "$type": "string",
+                "$value": "21pt"
+            },
+            "sizeBrand": {
+                "$type": "string",
+                "$value": "12pt"
+            },
+            "sizeLogo": {
+                "$type": "string",
+                "$value": "17pt"
+            }
+        },
+        "dimension": {
+            "radiusSmall": {
+                "$type": "dimension",
+                "$value": "3px"
+            },
+            "radiusCard": {
+                "$type": "dimension",
+                "$value": "6px"
+            },
+            "radiusPill": {
+                "$type": "dimension",
+                "$value": "8px"
+            },
+            "controlHeight": {
+                "$type": "dimension",
+                "$value": "28px"
+            }
+        },
+        "asset": {
+            "image": {
+                "appName": {
+                    "$type": "asset",
+                    "$value": "VISUAL STUDIO"
+                },
+                "brandGlyph": {
+                    "$type": "asset",
+                    "$value": "VS"
+                }
+            }
+        }
+    }
+}

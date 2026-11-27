@@ -1,0 +1,26 @@
+{
+    "themePackVersion": 1,
+    "id": "ember-noir",
+    "name": "Ember Noir Theme Pack",
+    "version": "1.0.0",
+    "themes": [
+        {
+            "id": "ember-noir",
+            "name": "Ember Noir",
+            "description": "煤黑表面、琥珀强调与暖白正文。",
+            "file": "theme.json",
+            "mode": "default"
+        },
+        {
+            "id": "ember-noir-bg-img",
+            "name": "Ember Noir_bg_img",
+            "description": "Ember Noir 搭配琥珀光晕和深色放射背景。",
+            "file": "theme.json",
+            "mode": "default",
+            "backgroundImage": "assets/ember-glow.svg",
+            "backgroundImageFit": "cover",
+            "backgroundImageOpacity": 52,
+            "panelOpacity": 80
+        }
+    ]
+}

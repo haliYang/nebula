@@ -1,0 +1,36 @@
+[
+    {
+        "createdAt": "2026-11-06T14:05:00.000Z",
+        "id": "preview-conversation",
+        "messages": [
+            {
+                "content": "登录窗口里直接调用了 `QNetworkAccessManager`，还把提示文案写死在网络回调里。请帮我拆出可测试的客户端层，并说明关键的错误处理。",
+                "createdAt": "2026-11-06T14:05:00.000Z",
+                "role": "user"
+            },
+            {
+                "content": "建议把网络请求和界面状态分开：`AuthClient` 只负责协议、超时与错误映射，窗口订阅结果并决定如何展示。\n\n### 推荐边界\n\n- 客户端接收普通请求数据，不引用任何控件。\n- 用信号返回 `success`、`invalidCredentials`、`networkError` 等语义结果。\n- 用 `QPointer<QNetworkReply>` 防止请求结束后留下悬空指针。\n\n```cpp\nclass AuthClient : public QObject {\n    Q_OBJECT\npublic:\n    void login(const QString& user, const QString& password);\n\nsignals:\n    void succeeded(const Session& session);\n    void failed(LoginError error, const QString& detail);\n};\n```\n\n关键点是只把 HTTP 状态码映射一次，界面层不要重复判断 401、429 或超时。这样网络层可以脱离窗口做集成测试，也更容易统一日志和取消行为。",
+                "createdAt": "2026-11-06T14:05:08.000Z",
+                "finishReason": "stop",
+                "reasoning": "先拆解职责，再确定错误类型和对象生命周期，最后用最小接口展示调用关系。",
+                "role": "assistant"
+            },
+            {
+                "content": "如果同一个窗口会连续发起请求，旧请求的 finished 信号也要处理吗？",
+                "createdAt": "2026-11-06T14:07:00.000Z",
+                "role": "user"
+            },
+            {
+                "content": "需要。每次请求最好携带一个递增的 request id，并在回调中同时验证回复对象和 id：\n\n```cpp\nif (reply != m_currentReply || id != m_currentRequestId) {\n    reply->deleteLater();\n    return;\n}\n```\n\n取消请求时不要把 `OperationCanceledError` 当成网络故障。先标记“用户取消”，等 `finished` 再统一清理并发出 `canceled` 信号，可以避免取消与失败同时通知界面。",
+                "createdAt": "2026-11-06T14:07:10.000Z",
+                "finishReason": "stop",
+                "reasoning": "检查异步竞态：旧 reply 仍可能在新请求开始后到达 finished，因此仅比较 sender 还不够，还应关联请求 id。",
+                "role": "assistant"
+            }
+        ],
+        "model": "deepseek-reasoner",
+        "provider": "deepseek",
+        "title": "登录窗口里直接调用了 QNetworkAccessManager，…",
+        "updatedAt": "2026-11-06T14:08:00.000Z"
+    }
+]

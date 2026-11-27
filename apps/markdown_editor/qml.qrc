@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/markdown-editor">
+        <file>qml/MarkdownPreview.qml</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,12 @@
+[
+    {
+        "createdAt": "2026-11-07T02:00:00.000Z",
+        "id": "empty-preview",
+        "messages": [
+        ],
+        "model": "deepseek-chat",
+        "provider": "deepseek",
+        "title": "新对话",
+        "updatedAt": "2026-11-07T02:00:00.000Z"
+    }
+]

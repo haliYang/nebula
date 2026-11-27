@@ -1,0 +1,311 @@
+{
+    "theme_name": "Nebula Vivid Themes",
+    "theme_id": "nebula-vivid-themes",
+    "description": "高饱和科技、复古合成波、极光、暖色日冕、终端和樱花主题。",
+    "design_system": {
+        "$schema": "https://tokens-studio.github.io/sd-transforms",
+        "name": "Nebula Vivid Themes",
+        "version": "1.0.0",
+        "color": {
+            "appBackground": {
+                "$type": "color",
+                "$value": "#050A12",
+                "$value-synthwave": "#140726",
+                "$value-aurora": "#071A1D",
+                "$value-solar": "#FFF8EA",
+                "$value-matrix": "#020803",
+                "$value-sakura": "#FFF3FA"
+            },
+            "appSidebar": {
+                "$type": "color",
+                "$value": "#08111D",
+                "$value-synthwave": "#1B0B31",
+                "$value-aurora": "#0A2428",
+                "$value-solar": "#F5E8CF",
+                "$value-matrix": "#041006",
+                "$value-sakura": "#F8DEEC"
+            },
+            "appSurface": {
+                "$type": "color",
+                "$value": "#0B1624",
+                "$value-synthwave": "#24103F",
+                "$value-aurora": "#0E2D31",
+                "$value-solar": "#FFFCF5",
+                "$value-matrix": "#07160A",
+                "$value-sakura": "#FFFAFD"
+            },
+            "appSurfaceRaised": {
+                "$type": "color",
+                "$value": "#102235",
+                "$value-synthwave": "#311452",
+                "$value-aurora": "#123B3F",
+                "$value-solar": "#F6E9D2",
+                "$value-matrix": "#0B2110",
+                "$value-sakura": "#FBE9F3"
+            },
+            "appText": {
+                "$type": "color",
+                "$value": "#E6FBFF",
+                "$value-synthwave": "#FFF1FF",
+                "$value-aurora": "#E9FFF9",
+                "$value-solar": "#271C10",
+                "$value-matrix": "#D8FFE1",
+                "$value-sakura": "#321A2C"
+            },
+            "appTextMuted": {
+                "$type": "color",
+                "$value": "#82A9B7",
+                "$value-synthwave": "#C39BD6",
+                "$value-aurora": "#8FBFB5",
+                "$value-solar": "#79634E",
+                "$value-matrix": "#78B985",
+                "$value-sakura": "#85637A"
+            },
+            "appTextFaint": {
+                "$type": "color",
+                "$value": "#526F7B",
+                "$value-synthwave": "#86669D",
+                "$value-aurora": "#5B837D",
+                "$value-solar": "#A18B73",
+                "$value-matrix": "#466E4D",
+                "$value-sakura": "#AC899F"
+            },
+            "appBorder": {
+                "$type": "color",
+                "$value": "#163A4A",
+                "$value-synthwave": "#4C2167",
+                "$value-aurora": "#1C4E4D",
+                "$value-solar": "#E2CDAD",
+                "$value-matrix": "#164E25",
+                "$value-sakura": "#EAC2D8"
+            },
+            "appBorderStrong": {
+                "$type": "color",
+                "$value": "#1F647A",
+                "$value-synthwave": "#7F3F9F",
+                "$value-aurora": "#2D7470",
+                "$value-solar": "#C7A77A",
+                "$value-matrix": "#247D3D",
+                "$value-sakura": "#D796B8"
+            },
+            "appAccent": {
+                "$type": "color",
+                "$value": "#00E5FF",
+                "$value-synthwave": "#FF4FD8",
+                "$value-aurora": "#5BFFD6",
+                "$value-solar": "#E65500",
+                "$value-matrix": "#39FF88",
+                "$value-sakura": "#E5368D"
+            },
+            "appAccentHover": {
+                "$type": "color",
+                "$value": "#49F1FF",
+                "$value-synthwave": "#FF7BE5",
+                "$value-aurora": "#8CFFE4",
+                "$value-solar": "#FF6F1A",
+                "$value-matrix": "#72FFA8",
+                "$value-sakura": "#F85CA6"
+            },
+            "appAccentPressed": {
+                "$type": "color",
+                "$value": "#00B7CC",
+                "$value-synthwave": "#D92EB2",
+                "$value-aurora": "#2ED9AD",
+                "$value-solar": "#BD4200",
+                "$value-matrix": "#18CF65",
+                "$value-sakura": "#BF2470"
+            },
+            "appAccentText": {
+                "$type": "color",
+                "$value": "#021115",
+                "$value-synthwave": "#21051A",
+                "$value-aurora": "#03201A",
+                "$value-solar": "#FFFFFF",
+                "$value-matrix": "#001507",
+                "$value-sakura": "#FFFFFF"
+            },
+            "appUserSurface": {
+                "$type": "color",
+                "$value": "#10293B",
+                "$value-synthwave": "#321A4D",
+                "$value-aurora": "#133D42",
+                "$value-solar": "#FFE2B8",
+                "$value-matrix": "#0B2A14",
+                "$value-sakura": "#FFE1EF"
+            },
+            "appUserBorder": {
+                "$type": "color",
+                "$value": "#0A6B82",
+                "$value-synthwave": "#A2378F",
+                "$value-aurora": "#2E7D79",
+                "$value-solar": "#E6AE66",
+                "$value-matrix": "#258A45",
+                "$value-sakura": "#EFA5C5"
+            },
+            "appInput": {
+                "$type": "color",
+                "$value": "#0B1826",
+                "$value-synthwave": "#251139",
+                "$value-aurora": "#0D2B2F",
+                "$value-solar": "#FFFDF8",
+                "$value-matrix": "#061708",
+                "$value-sakura": "#FFFBFD"
+            },
+            "appHover": {
+                "$type": "color",
+                "$value": "#11283A",
+                "$value-synthwave": "#3A1855",
+                "$value-aurora": "#154046",
+                "$value-solar": "#F7E4C4",
+                "$value-matrix": "#0D2912",
+                "$value-sakura": "#FBE2EE"
+            },
+            "appSelected": {
+                "$type": "color",
+                "$value": "#12334A",
+                "$value-synthwave": "#4A1D67",
+                "$value-aurora": "#1B5052",
+                "$value-solar": "#F6D6A2",
+                "$value-matrix": "#10381B",
+                "$value-sakura": "#F9D0E3"
+            },
+            "appSelection": {
+                "$type": "color",
+                "$value": "#0B6574",
+                "$value-synthwave": "#8A2D77",
+                "$value-aurora": "#277A73",
+                "$value-solar": "#FFC66D",
+                "$value-matrix": "#176B33",
+                "$value-sakura": "#F6ABC9"
+            },
+            "appCodeSurface": {
+                "$type": "color",
+                "$value": "#02060B",
+                "$value-synthwave": "#0C0418",
+                "$value-aurora": "#041113",
+                "$value-solar": "#221A12",
+                "$value-matrix": "#000502",
+                "$value-sakura": "#241321"
+            },
+            "appCodeText": {
+                "$type": "color",
+                "$value": "#B8F7FF",
+                "$value-synthwave": "#FFD7F6",
+                "$value-aurora": "#C5FFF2",
+                "$value-solar": "#FFE8C8",
+                "$value-matrix": "#C1FFD2",
+                "$value-sakura": "#FFE2F0"
+            },
+            "appError": {
+                "$type": "color",
+                "$value": "#FF4D7D",
+                "$value-synthwave": "#FF7A6B",
+                "$value-aurora": "#FF7D9F",
+                "$value-solar": "#B73030",
+                "$value-matrix": "#FF5D5D",
+                "$value-sakura": "#C7354D"
+            },
+            "appErrorSurface": {
+                "$type": "color",
+                "$value": "#2C0B1B",
+                "$value-synthwave": "#3B1219",
+                "$value-aurora": "#341723",
+                "$value-solar": "#FBE0DB",
+                "$value-matrix": "#2E0B0B",
+                "$value-sakura": "#FBE0E5"
+            },
+            "appSuccess": {
+                "$type": "color",
+                "$value": "#FF4FD8",
+                "$value-synthwave": "#6EF3FF",
+                "$value-aurora": "#8D7CFF",
+                "$value-solar": "#168C78",
+                "$value-matrix": "#B8FF55",
+                "$value-sakura": "#008B9E"
+            },
+            "appSuccessSurface": {
+                "$type": "color",
+                "$value": "#2A0C2A",
+                "$value-synthwave": "#102D40",
+                "$value-aurora": "#211F4A",
+                "$value-solar": "#DCF2EA",
+                "$value-matrix": "#20310A",
+                "$value-sakura": "#DDF4F7"
+            },
+            "appScrollbar": {
+                "$type": "color",
+                "$value": "#1A4556",
+                "$value-synthwave": "#5D3474",
+                "$value-aurora": "#25595B",
+                "$value-solar": "#D4BC98",
+                "$value-matrix": "#235C34",
+                "$value-sakura": "#D8A9C0"
+            },
+            "appScrollbarHover": {
+                "$type": "color",
+                "$value": "#2A7187",
+                "$value-synthwave": "#8A52A8",
+                "$value-aurora": "#3B807D",
+                "$value-solar": "#B99A70",
+                "$value-matrix": "#388B51",
+                "$value-sakura": "#BC7798"
+            },
+            "appDisabledText": {
+                "$type": "color",
+                "$value": "#4A6670",
+                "$value-synthwave": "#786086",
+                "$value-aurora": "#557A76",
+                "$value-solar": "#B5A28A",
+                "$value-matrix": "#497050",
+                "$value-sakura": "#B79CAC"
+            },
+            "appTooltip": {
+                "$type": "color",
+                "$value": "#091722",
+                "$value-synthwave": "#211130",
+                "$value-aurora": "#0B2427",
+                "$value-solar": "#2E2114",
+                "$value-matrix": "#031006",
+                "$value-sakura": "#32182B"
+            },
+            "appTooltipText": {
+                "$type": "color",
+                "$value": "#F2FEFF",
+                "$value-synthwave": "#FFF0FF",
+                "$value-aurora": "#E5FFF8",
+                "$value-solar": "#FFF8E8",
+                "$value-matrix": "#EBFFE9",
+                "$value-sakura": "#FFF0F8"
+            }
+        },
+        "dimension": {
+            "radiusSmall": {
+                "$type": "dimension",
+                "$value": "4px",
+                "$value-synthwave": "12px",
+                "$value-aurora": "10px",
+                "$value-solar": "9px",
+                "$value-matrix": "3px",
+                "$value-sakura": "12px"
+            },
+            "radiusCard": {
+                "$type": "dimension",
+                "$value": "8px",
+                "$value-synthwave": "20px",
+                "$value-aurora": "16px",
+                "$value-solar": "14px",
+                "$value-matrix": "6px",
+                "$value-sakura": "18px"
+            },
+            "radiusPill": {
+                "$type": "dimension",
+                "$value": "6px",
+                "$value-synthwave": "14px",
+                "$value-aurora": "12px",
+                "$value-solar": "10px",
+                "$value-matrix": "4px",
+                "$value-sakura": "14px"
+            }
+        }
+    }
+}

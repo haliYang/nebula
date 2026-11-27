@@ -1,0 +1,5 @@
+add_subdirectory(provider_openai_compatible)
+add_subdirectory(markdown_md4c)
+add_subdirectory(markdown_webengine)
+add_subdirectory(themes)
+add_subdirectory(tools)

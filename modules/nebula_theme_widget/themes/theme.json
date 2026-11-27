@@ -1,0 +1,469 @@
+{
+    "createdTime": "2026-03-17T10:37:41",
+    "description": "qdts 亮色主题",
+    "design_system": {
+        "$schema": "https://tokens-studio.github.io/sd-transforms",
+        "asset": {
+            "image": {
+                "100Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/100.png"
+                },
+                "1Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/1.png"
+                },
+                "2Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/2-.png"
+                },
+                "3Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/3.png"
+                },
+                "addGroupIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/addGroup.png"
+                },
+                "addGroupIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/addGroup2.png"
+                },
+                "addIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/add.png"
+                },
+                "addIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/add_white.png"
+                },
+                "appIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/app_icon.png"
+                },
+                "appName": {
+                    "$description": "资源文件",
+                    "$type": "asset",
+                    "$value": "Design System Studio"
+                },
+                "backIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/back.png"
+                },
+                "cardViewIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/cardView.png"
+                },
+                "cardViewIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/cardView_white.png"
+                },
+                "closeIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/close.png"
+                },
+                "code2Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/code2.png"
+                },
+                "compareIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/compare.png"
+                },
+                "copyIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/copy.png"
+                },
+                "deleteIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/delete.png"
+                },
+                "designSystemBgPath": {
+                    "$description": "资源文件",
+                    "$type": "asset",
+                    "$value": ":resources/img0.jpg"
+                },
+                "designSystemIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/palette.png"
+                },
+                "downArrowIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":/resources/down_arrow.png"
+                },
+                "editIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/edit.png"
+                },
+                "editIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/edit_white.png"
+                },
+                "enterIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/enter.png"
+                },
+                "exportIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/export.png"
+                },
+                "fileIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":/resources/file.png"
+                },
+                "func2Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/func2.png"
+                },
+                "funcIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/func.png"
+                },
+                "helpIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/help.png"
+                },
+                "historyIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/history.png"
+                },
+                "importIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/import.png"
+                },
+                "jsonIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/json.png"
+                },
+                "jsonIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/json_white.png"
+                },
+                "limit1Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/limit_1.png"
+                },
+                "limit2Icon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/limit_2.png"
+                },
+                "listViewIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/listView.png"
+                },
+                "listViewIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/listView_white.png"
+                },
+                "maxIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/max.png"
+                },
+                "menuIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/menu.png"
+                },
+                "menuIcon2": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/menu_white.png"
+                },
+                "minIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/hide.png"
+                },
+                "multiSelectIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/multiSelect.png"
+                },
+                "notifyIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/notify.png"
+                },
+                "outLinkIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/outLink2.png"
+                },
+                "paletteIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/palette.png"
+                },
+                "penIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/pen.png"
+                },
+                "previewIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/preview.png"
+                },
+                "saveIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/save.png"
+                },
+                "setIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/set.png"
+                },
+                "themeIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/pen.png"
+                },
+                "themeSystemBgPath": {
+                    "$description": "资源文件",
+                    "$type": "asset",
+                    "$value": ":resources/99.jpg"
+                },
+                "userIcon": {
+                    "$description": "图标资源",
+                    "$type": "asset",
+                    "$value": ":resources/user.png"
+                }
+            }
+        },
+        "color": {
+            "bar_background_color": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#fff9fafb"
+            },
+            "border": {
+                "$description": "边框颜色",
+                "$type": "color",
+                "$value": "#ffe7e7e7"
+            },
+            "btn_checked_background_color": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#ff797979"
+            },
+            "card_border_color": {
+                "$description": "边框颜色",
+                "$type": "color",
+                "$value": "#ffd6d6d6"
+            },
+            "centralWidget_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#fffcfdff"
+            },
+            "currentModeLabel_background_color": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#ffeff6ff"
+            },
+            "edittingLabel_background_color": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#ff1b7cff"
+            },
+            "mainPage_appName_2_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ff6d45fc"
+            },
+            "mainPage_appName_end_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ff7d3afc"
+            },
+            "mainPage_appName_start_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ff5c4ffa"
+            },
+            "mainWindow_shadow_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#96add8e6"
+            },
+            "menuBtn_hover_bg_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ffe9ebef"
+            },
+            "navigation_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#9bffffff"
+            },
+            "switchWidget_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#fff3f4f6"
+            },
+            "switch_pushbutton_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#fff3f4f6"
+            },
+            "switch_pushbutton_checked": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ffffffff"
+            },
+            "switch_pushbutton_hover": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ffe5e7eb"
+            },
+            "text_primary_color": {
+                "$description": "主品牌色",
+                "$type": "color",
+                "$value": "#ff000000"
+            },
+            "text_second_color": {
+                "$description": "文本颜色",
+                "$type": "color",
+                "$value": "#ff494a4b"
+            },
+            "toolBtn_hover_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#ffe9ebef"
+            },
+            "toolBtn_hover_border": {
+                "$description": "边框颜色",
+                "$type": "color",
+                "$value": "#ffe9ebef"
+            },
+            "toolBtn_press_background": {
+                "$description": "背景颜色",
+                "$type": "color",
+                "$value": "#ffadd8e6"
+            },
+            "toolBtn_press_border": {
+                "$description": "边框颜色",
+                "$type": "color",
+                "$value": "#ff87ceeb"
+            },
+            "viewDetailBtn_color": {
+                "$description": "颜色变量",
+                "$type": "color",
+                "$value": "#ff002bfb"
+            }
+        },
+        "name": "Converted Theme"
+    },
+    "lastModifiedTime": "2026-04-03T00:15:51",
+    "theme_id": "qdts",
+    "theme_name": "QDTS Light 主题",
+    "uuid": "{a57082e1-e8f1-426b-adc4-5f76a73a09dd}",
+    "widget_styles": {
+        "CustomWidgetList": {
+            "base_style": "/* CustomWidgetList 样式 */\nQListWidget {\n    background-color: transparent;\n    border: none;\n    outline: 0;\n}\n\nQListWidget::item {\n    background-color: transparent;\n    border: none;\n    outline: 0;\n}\n\nQListWidget::item:selected {\n    background-color: transparent;\n    border: none;\n    outline: 0;\n}\n\nQListWidget::item:hover {\n    background-color: transparent;\n    border: none;\n    outline: 0;\n}\n\n/* 如果需要隐藏滚动条 */\n/*QScrollBar:vertical, QScrollBar:horizontal {*/\n/*    background: transparent;*/\n/*    width: 0px;*/\n/*    height: 0px;*/\n/*}*/"
+        },
+        "DesignCardWidget": {
+            "base_style": "/* DesignCardWidget 样式 */\nDesignCardWidget{\n\tmin-width: 361px;\n\tmax-width: 361px;\n\tmin-height: 200px;\n\tmax-height: 200px;\n}\n#widget {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.toolBtn_hover_background}, stop:1 {color.navigation_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n#widget:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.currentModeLabel_background_color}, stop:1 {color.toolBtn_press_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n#widget_2 {\n\tbackground: transparent;\n}\n#widget_3 {\n\tbackground: transparent;\n}\n#widget_4 {\n\tbackground: transparent;\n}\n\n#iconBtn {\n    qproperty-icon: url({asset.image.appIcon});\n    qproperty-iconSize: 36px;\n}\n\n#menuBtn {\n    qproperty-icon: url({asset.image.menuIcon});\n    qproperty-iconSize: 16px;\n}\n\n#nameLabel {\n\tcolor: {color.text_primary_color};\n\tfont-weight: bold;\n\tfont-size: 16px;\n}"
+        },
+        "DesignSystemWidget": {
+            "base_style": "/* DesignSystemWidget 样式 */\n\n/* QLineEdit 样式 */\nQLineEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n}\n\nQLineEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n#searchDesignSystemLineEdit {\n\tfont-size: 12px;\n}\n\n/* QTextEdit 样式 */\nQTextEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n\tmax-height: 60px;\n}\n\nQTextEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QComboBox 样式 */\nQComboBox {\n    background-color: #f3f3f5;\n    color: #ff000000;\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n    min-height: 20px; /* 添加合适的高度 */\n}\n\nQComboBox:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* 下拉箭头样式 */\nQComboBox::drop-down {\n    border: none;\n    width: 20px;\n}\n\nQComboBox::down-arrow {\n    width: 12px;\n    height: 12px;\n    image: url({asset.image.downArrowIcon});\n}\n\n/* 可编辑的QComboBox的编辑框部分 */\nQComboBox QAbstractItemView {\n    border: 1px solid #a0a0a0;\n    background-color: white;\n    selection-background-color: #e0e0e0;\n    outline: 0; /* 移除焦点虚线框 */\n}\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#compareBtn {\n    qproperty-icon: url({asset.image.compareIcon});\n    qproperty-iconSize: 16px;\n}\n\n#multiSelectBtn {\n    qproperty-icon: url({asset.image.multiSelectIcon});\n    qproperty-iconSize: 18px;\n}\n\n#cardViewBtn {\n    background-color: {color.centralWidget_background};\n    border: 1px solid {color.toolBtn_hover_background};\n    qproperty-icon: url({asset.image.cardViewIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n#cardViewBtn:checked {\n    background-color: {color.btn_checked_background_color};\n    border: 1px solid {color.btn_checked_background_color};\n    qproperty-icon: url({asset.image.cardViewIcon2});\n}\n\n#listViewBtn {\n    background-color: {color.centralWidget_background};\n    border: 1px solid {color.toolBtn_hover_background};\n    qproperty-icon: url({asset.image.listViewIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n#listViewBtn:checked {\n    background-color: {color.btn_checked_background_color};\n    border: 1px solid {color.btn_checked_background_color};\n    qproperty-icon: url({asset.image.listViewIcon2});\n}\n\n#newDesignSystemBtn  {\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "EditTemplateEmptyWidget": {
+            "base_style": "/* EditTemplateEmptyWidget 样式 */\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 88px;\n    min-height: 88px;\n    max-width: 88px;\n    max-height: 88px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#iconBtn {\n    qproperty-icon: url({asset.image.fileIcon});\n    qproperty-iconSize: 88px;\n}\n\n/* QLabel 样式*/\n#label {\n\tfont-size: 15px;\n\tfont-weight: bold;\n}"
+        },
+        "EditTemplateWidget": {
+            "base_style": "/* EditTemplateWidget 样式 */\n\n#widget {\n\tbackground: {color.bar_background_color};\n\tborder-top: 1px solid {color.border};\n\tborder-bottom: 1px solid {color.border};\n}\n\n#template2QssBtn {\n    qproperty-icon: url({asset.image.exportIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "EditThemeGroupWidget": {
+            "base_style": "/* EditThemeGroupWidget 样式 */\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#editTokenLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#usedCountLabel {\n\tfont-size: 15px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#importJsonBtn {\n    qproperty-icon: url({asset.image.copyIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#addTokenInGroupBtn {\n\t/*background: {color.text_primary_color}; */\n\t/*color: {color.centralWidget_background};*/\n\t/*border-radius: 4px;*/\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#editTokenIconBtn {\n    qproperty-icon: url({asset.image.addGroupIcon2});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "EditTokenEmptyWidget": {
+            "base_style": "/* EditTokenEmptyWidget 样式 */\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 88px;\n    min-height: 88px;\n    max-width: 88px;\n    max-height: 88px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#iconBtn {\n    qproperty-icon: url({asset.image.fileIcon});\n    qproperty-iconSize: 88px;\n}\n\n/* QLabel 样式*/\n#label {\n\tfont-size: 15px;\n\tfont-weight: bold;\n}"
+        },
+        "EditTokenGroupWidget": {
+            "base_style": "/* EditTokenGroupWidget 样式 */\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#editTokenLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#usedCountLabel {\n\tfont-size: 15px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#importJsonBtn {\n    qproperty-icon: url({asset.image.copyIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#addTokenInGroupBtn {\n\t/*background: {color.text_primary_color}; */\n\t/*color: {color.centralWidget_background};*/\n\t/*border-radius: 4px;*/\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#editTokenIconBtn {\n    qproperty-icon: url({asset.image.addGroupIcon2});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "EditTokenWidget": {
+            "base_style": "/* EditTokenWidget 样式 */\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#editTokenLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#usedCountLabel {\n\tfont-size: 15px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#importJsonBtn {\n    qproperty-icon: url({asset.image.copyIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#viewDetailBtn {\n    qproperty-icon: url({asset.image.outLinkIcon});\n    qproperty-iconSize: 16px;\n\tbackground-color: transparent;\n\tcolor: {color.viewDetailBtn_color};\n\tfont-size:14px;\n}\n#viewDetailBtn:hover {\n    text-decoration: underline;\n}\n\n#editTokenIconBtn {\n    qproperty-icon: url({asset.image.appIcon});\n    qproperty-iconSize: 16px;\n}\n\n#m_valueCurrentModeLabel {\n\tfont-size: 12px;\n\tcolor: {color.viewDetailBtn_color};\n\tbackground: {color.currentModeLabel_background_color};\n\tborder-radius: 8px;\n\tpadding:4px;\n\tmargin: 3px;\n}"
+        },
+        "MainPage": {
+            "base_style": "/* MainPage 样式 */\n\n/* 设置卡片 样式 */\n#designCardWidget {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.toolBtn_hover_background}, stop:1 {color.navigation_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n\n\tmin-width: 500px;\n\tmin-height: 400px;\n}\n\n#themeCardWidget:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.currentModeLabel_background_color}, stop:1 {color.toolBtn_press_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n#themeCardWidget {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.toolBtn_hover_background}, stop:1 {color.navigation_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n\n\tmin-width: 500px;\n\tmin-height: 400px;\n}\n\n#designCardWidget:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.currentModeLabel_background_color}, stop:1 {color.toolBtn_press_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n/* 步骤QWidget 样式 */\n#workFlowWidget {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.toolBtn_hover_background}, stop:1 {color.navigation_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#appNameLabel {\n\tfont-size: 28px;\n\tfont-weight: bold;\n\tcolor: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.mainPage_appName_start_color},stop:0.5 {color.mainPage_appName_2_color}, stop:1 {color.mainPage_appName_end_color});\n}\n#appDescLabel {\n\tfont-size: 18px;\n}\n\n#designNameLabel {\n\tfont-size: 20px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n#themeNameLabel {\n\tfont-size: 20px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n#workFlowLabel {\n\tfont-size: 20px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n\n#designDescLabel {\n\tfont-size: 16px;\n}\n#themeDescLabel {\n\tfont-size: 16px;\n}\n\n#workFlow1NameLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n#workFlow2NameLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n#workFlow3NameLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor:{color.text_primary_color};\n}\n\n/* 设置 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#appIconBtn {\n    qproperty-icon: url({asset.image.appIcon});\n    qproperty-iconSize: 96px;\n}\n\n#designIconBtn {\n    qproperty-icon: url({asset.image.designSystemIcon});\n    qproperty-iconSize: 16px;\n}\n\n#designFuncItem1IconBtn {\n    qproperty-icon: url({asset.image.funcIcon});\n    qproperty-iconSize: 16px;\n}\n\n#designFuncItem2IconBtn {\n    qproperty-icon: url({asset.image.funcIcon});\n    qproperty-iconSize: 16px;\n}\n\n#designFuncItem3IconBtn {\n    qproperty-icon: url({asset.image.funcIcon});\n    qproperty-iconSize: 16px;\n}\n\n#themeIconBtn {\n    qproperty-icon: url({asset.image.themeIcon});\n    qproperty-iconSize: 16px;\n}\n\n#themeFuncItem1IconBtn {\n    qproperty-icon: url({asset.image.code2Icon});\n    qproperty-iconSize: 16px;\n}\n\n#themeFuncItem2IconBtn {\n    qproperty-icon: url({asset.image.previewIcon});\n    qproperty-iconSize: 16px;\n}\n\n#themeFuncItem3IconBtn {\n    qproperty-icon: url({asset.image.func2Icon});\n    qproperty-iconSize: 16px;\n}\n\n#enterDesignBtn {\n    background-color: {color.text_primary_color};\n    border: 1px solid {color.card_border_color};\n    border-radius: 4px;\n\tcolor: white;\n\tmin-height: 30px;\n\n    qproperty-icon: url({asset.image.enterIcon});\n    qproperty-iconSize: 16px;\n}\n\n#enterDesignBtn:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,stop:0 {color.toolBtn_hover_background}, stop:1 {color.text_primary_color});\n\tcolor: white;    \n\tborder: 1px solid {color.card_border_color};\n    border-radius: 4px;\n}\n\n#enterThemeBtn {\n    background-color: {color.mainPage_appName_end_color};\n    border: 1px solid {color.card_border_color};\n    border-radius: 4px;\n\tcolor: white;\n\tmin-height: 30px;\n\n    qproperty-icon: url({asset.image.enterIcon});\n    qproperty-iconSize: 16px;\n}\n#enterThemeBtn:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,stop:0 {color.toolBtn_hover_background}, stop:1 {color.mainPage_appName_end_color});\n\tcolor: white;    \n\tborder: 1px solid {color.card_border_color};\n    border-radius: 4px;\n}\n\n#workFlow1IconBtn {\n    qproperty-icon: url({asset.image.1Icon});\n    qproperty-iconSize: 26px;\n}\n\n#workFlow2IconBtn {\n    qproperty-icon: url({asset.image.2Icon});\n    qproperty-iconSize: 26px;\n}\n\n#workFlow3IconBtn {\n    qproperty-icon: url({asset.image.3Icon});\n    qproperty-iconSize: 26px;\n}\n\n#property1IconBtn {\n    qproperty-icon: url({asset.image.limit1Icon});\n    qproperty-iconSize: 26px;\n}\n\n#property2IconBtn {\n    qproperty-icon: url({asset.image.limit2Icon});\n    qproperty-iconSize: 26px;\n}\n\n#property3IconBtn {\n    qproperty-icon: url({asset.image.100Icon});\n    qproperty-iconSize: 26px;\n}"
+        },
+        "MainWindowClass": {
+            "base_style": "/* MainWindowClass 样式 */\nMainWindowClass {\n    border-radius: 8px;\n}"
+        },
+        "MenuDialog": {
+            "base_style": "/* MenuDialog 样式 */\nQPushButton {\n\tbackground-color: transparent;\n\ttext-align:left;\n\tborder: 1px solid transparent;\n    border-radius: 8px;\n\tpadding: 2px;\n}\n\nQPushButton:hover {\n\tbackground-color: {color.menuBtn_hover_bg_color};\n\tborder: 1px solid {color.menuBtn_hover_bg_color};\n}\n\n#m_editBtn {\n    qproperty-icon: url({asset.image.editIcon});\n    qproperty-iconSize: 16px;\n}\n\n#m_copyBtn {\n    qproperty-icon: url({asset.image.copyIcon});\n    qproperty-iconSize: 16px;\n}\n\n#m_exportTokensJsonBtn {\n    qproperty-icon: url({asset.image.exportIcon});\n    qproperty-iconSize: 16px;\n}\n\n#m_importFigmaTokensBtn {\n    qproperty-icon: url({asset.image.importIcon});\n    qproperty-iconSize: 16px;\n}\n\n#m_deleteBtn {\n    qproperty-icon: url({asset.image.deleteIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "ModeItemWidget": {
+            "base_style": "/* ModeItemWidget 样式 */\n\n/* ModeItemWidget 基础样式 */\n\n/* ---------- 未选中状态 ---------- */\n#widget {\n    border: 1px solid #CCCCCC; /* 灰色边框 */\n    background-color: #F5F5F5; /* 浅灰背景 */\n    border-radius: 10px;\n}\n/* 未选中状态的悬停效果 */\n#widget:hover {\n    background-color: #EEEEEE;\n    border-color: #999999;\n}\n\n/* ---------- 内部子控件的样式 ---------- */\n/* 针对内部的 QRadioButton (通过 objectName 定位) */\nModeItemWidget QRadioButton {\n    color: #000000; \n    font-weight: bold;\n}\n\n/* 针对内部的 QLabel (ui.flagLabel，假设其 objectName 是 “flagLabel”) */\nModeItemWidget #flagLabel {\n\tbackground-color: #EEEEEE;\n    border-radius: 6px;\n\tpadding: 3px;\n\tmargin: 1px;\n    color: #FF9800; /* “默认”标签的颜色，例如橙色 */\n    font-size: 12px;\n    font-weight: bold;\n}\n\n#deleteBtn {\n    qproperty-icon: url({asset.image.deleteIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "ModeItemWidget_selected": {
+            "base_style": "/* ModeItemWidget 样式 */\n\n/* ---------- 选中状态 ---------- */\n#widget {\n    border: 2px solid qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 #21A9F3, stop:1 #2196F3); /* 浅蓝渐变背景 #2196F3;  蓝色边框 */\n    border-radius: 10px;\n    background-color: #E3F2FD; /* 浅蓝渐变背景 */\n    padding: 8px; /* 由于边框变粗，可微调内边距以保持内容区域一致 */\n}\n/* 选中状态的悬停效果 */\n#widget:hover {\n    background-color: #90CAF1;\n    border-color: #1976D2; /* 更深的蓝色 */\n}\n\n/* ---------- 内部子控件的样式 ---------- */\n/* 针对内部的 QRadioButton (通过 objectName 定位) */\nModeItemWidget QRadioButton {\n    color: #0D47A1; /* 选中时，文字颜色变为深蓝色 */\n    font-weight: bold;\n}\n/* 可选：为 QRadioButton 的指示器（那个圆点）定制样式 */\nModeItemWidget QRadioButton::indicator {\n    width: 13px;\n    height: 13px;\n}\nModeItemWidget QRadioButton::indicator:checked {\n    background-color: #2196F3;\n    border: 1px solid #2196F3;\n    border-radius: 7px; /* 使其变为圆形 */\n}\n\n/* 针对内部的 QLabel (ui.flagLabel，假设其 objectName 是 “flagLabel”) */\n#flagLabel {\n\tbackground-color: #EEEEEE;\n    border-radius: 6px;\n\tpadding: 3px;\n\tmargin: 1px;\n    color: #FF9800; /* “默认”标签的颜色，例如橙色 */\n    font-size: 12px;\n    font-weight: bold;\n}"
+        },
+        "SetTokenValueWidget": {
+            "base_style": "/* SetTokenValueWidget 样式 */\n/* ---------- 未选中状态 ---------- */\n#setTokenValueWidget {\n    border: 1px solid #CCCCCC; /* 灰色边框 */\n    background-color: #F5F5F5; /* 浅灰背景 */\n    border-radius: 10px;\n}\n/* 未选中状态的悬停效果 */\n#setTokenValueWidget:hover {\n    background-color: #EEEEEE;\n    border-color: #999999;\n}"
+        },
+        "SetTokenValueWidget_selected": {
+            "base_style": "/* SetTokenValueWidget_selected 样式 */\n/* ---------- 选中状态 ---------- */\n#setTokenValueWidget {\n    border: 2px solid qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 #21A9F3, stop:1 #2196F3); /* 浅蓝渐变背景 #2196F3;  蓝色边框 */\n    border-radius: 10px;\n    background-color: #E3F2FD; /* 浅蓝渐变背景 */\n    padding: 8px; /* 由于边框变粗，可微调内边距以保持内容区域一致 */\n}\n/* 选中状态的悬停效果 */\n#setTokenValueWidget:hover {\n    background-color: #90CAF1;\n    border-color: #1976D2; /* 更深的蓝色 */\n}\n\n/* QLabel 编辑中*/\n#edittingLabel {\n\tbackground: {color.edittingLabel_background_color};\n\tcolor: white;\n\tfont-weight: bold;\n\tborder-radius: 8px;\n\tpadding: 1px;\n}"
+        },
+        "ThemeCardWidget": {
+            "base_style": "/* ThemeCardWidget 样式 */\nThemeCardWidget{\n\tmin-width: 361px;\n\tmax-width: 361px;\n\tmin-height: 200px;\n\tmax-height: 200px;\n}\n#widget {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.toolBtn_hover_background}, stop:1 {color.navigation_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n#widget:hover {\n    background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,\n                                       stop:0 {color.currentModeLabel_background_color}, stop:1 {color.toolBtn_press_background});\n    border: 1px solid {color.card_border_color};\n    border-radius: 8px;\n    padding: 5px;\n}\n\n#widget_2 {\n\tbackground: transparent;\n}\n\n#widget_3 {\n\tbackground: transparent;\n}\n\n#iconBtn {\n    qproperty-icon: url({asset.image.appIcon});\n    qproperty-iconSize: 36px;\n}\n\n#menuBtn {\n    qproperty-icon: url({asset.image.menuIcon});\n    qproperty-iconSize: 16px;\n}\n\n#nameLabel {\n\tcolor: {color.text_primary_color};\n\tfont-weight: bold;\n\tfont-size: 16px;\n}"
+        },
+        "ThemeDesignWidget": {
+            "base_style": "/* ThemeDesignWidget 样式 */\n\n#widget {\n    border-top: 1px solid {color.border};\n}\n\n#tokenTopWidget {\n    border-bottom: 1px solid {color.border};\n}\n\n#tokenStructWidget {\n    border-left: 1px solid {color.border};\n    border-right: 1px solid {color.border};\n}\n\n/* QLineEdit 样式 */\nQLineEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n}\n\nQLineEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QTextEdit 样式 */\nQTextEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n\tmax-height: 60px;\n}\n\nQTextEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QComboBox 样式 */\nQComboBox {\n    background-color: #f3f3f5;\n    color: #ff000000;\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n    min-height: 20px; /* 添加合适的高度 */\n}\n\nQComboBox:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* 下拉箭头样式 */\nQComboBox::drop-down {\n    border: none;\n    width: 20px;\n}\n\nQComboBox::down-arrow {\n    width: 12px;\n    height: 12px;\n    image: url({asset.image.downArrowIcon});\n}\n\n/* 可编辑的QComboBox的编辑框部分 */\nQComboBox QAbstractItemView {\n    border: 1px solid #a0a0a0;\n    background-color: white;\n    selection-background-color: #e0e0e0;\n    outline: 0; /* 移除焦点虚线框 */\n}\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#exportLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#tokenStructLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#nameLineEdit {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#backBtn {\n    qproperty-icon: url({asset.image.backIcon});\n    qproperty-iconSize: 16px;\n}\n\n#importBtn {\n    qproperty-icon: url({asset.image.importIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#saveBtn {\n    qproperty-icon: url({asset.image.saveIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#showToJsonBtn {\n    qproperty-icon: url({asset.image.jsonIcon});\n    qproperty-iconSize: 26px;\n}\n\n#addGroupBtn {\n    qproperty-icon: url({asset.image.addGroupIcon});\n    qproperty-iconSize: 16px;\n}\n\n#addTokenBtn {\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "ThemeSystemWidget": {
+            "base_style": "/* ThemeSystemWidget 样式 */\n\n/* QLineEdit 样式 */\nQLineEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n}\n\nQLineEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n#searchDesignSystemLineEdit {\n\tfont-size: 12px;\n}\n\n/* QTextEdit 样式 */\nQTextEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n\tmax-height: 60px;\n}\n\nQTextEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QComboBox 样式 */\nQComboBox {\n    background-color: #f3f3f5;\n    color: #ff000000;\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n    min-height: 20px; /* 添加合适的高度 */\n}\n\nQComboBox:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* 下拉箭头样式 */\nQComboBox::drop-down {\n    border: none;\n    width: 20px;\n}\n\nQComboBox::down-arrow {\n    width: 12px;\n    height: 12px;\n    image: url({asset.image.downArrowIcon});\n}\n\n/* 可编辑的QComboBox的编辑框部分 */\nQComboBox QAbstractItemView {\n    border: 1px solid #a0a0a0;\n    background-color: white;\n    selection-background-color: #e0e0e0;\n    outline: 0; /* 移除焦点虚线框 */\n}\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#compareBtn {\n    qproperty-icon: url({asset.image.compareIcon});\n    qproperty-iconSize: 16px;\n}\n\n#multiSelectBtn {\n    qproperty-icon: url({asset.image.multiSelectIcon});\n    qproperty-iconSize: 18px;\n}\n\n#cardViewBtn {\n    background-color: {color.centralWidget_background};\n    border: 1px solid {color.toolBtn_hover_background};\n    qproperty-icon: url({asset.image.cardViewIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n#cardViewBtn:checked {\n    background-color: {color.btn_checked_background_color};\n    border: 1px solid {color.btn_checked_background_color};\n    qproperty-icon: url({asset.image.cardViewIcon2});\n}\n\n#listViewBtn {\n    background-color: {color.centralWidget_background};\n    border: 1px solid {color.toolBtn_hover_background};\n    qproperty-icon: url({asset.image.listViewIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n#listViewBtn:checked {\n    background-color: {color.btn_checked_background_color};\n    border: 1px solid {color.btn_checked_background_color};\n    qproperty-icon: url({asset.image.listViewIcon2});\n}\n\n#newDesignSystemBtn  {\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n}"
+        },
+        "TokenDesignWidget": {
+            "base_style": "/* TokenDesignWidget 样式 */\n#widget {\n    border-top: 1px solid {color.border};\n}\n\n#systemInfoWidget {\n    border-bottom: 1px solid {color.border};\n}\n\n#modeConfigWidget {\n    border-bottom: 1px solid {color.border};\n}\n\n#tokenTopWidget {\n    border-bottom: 1px solid {color.border};\n}\n\n#tokenStructWidget {\n    border-left: 1px solid {color.border};\n    border-right: 1px solid {color.border};\n}\n\n/* QLineEdit 样式 */\nQLineEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n}\n\nQLineEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QTextEdit 样式 */\nQTextEdit {\n    background-color: #f3f3f5;\n    color: {color.text_primary_color};\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n\tmax-height: 60px;\n}\n\nQTextEdit:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* QComboBox 样式 */\nQComboBox {\n    background-color: #f3f3f5;\n    color: #ff000000;\n    border: 1px solid #a0a0a0;\n    border-radius: 4px;\n    padding: 3px 5px;\n    min-height: 20px; /* 添加合适的高度 */\n}\n\nQComboBox:focus {\n    border: 1px solid black;\n    background-color: #f0f0f0;\n    border-radius: 4px;\n}\n\n/* 下拉箭头样式 */\nQComboBox::drop-down {\n    border: none;\n    width: 20px;\n}\n\nQComboBox::down-arrow {\n    width: 12px;\n    height: 12px;\n    image: url({asset.image.downArrowIcon});\n}\n\n/* 可编辑的QComboBox的编辑框部分 */\nQComboBox QAbstractItemView {\n    border: 1px solid #a0a0a0;\n    background-color: white;\n    selection-background-color: #e0e0e0;\n    outline: 0; /* 移除焦点虚线框 */\n}\n\n/* QLabel样式 */\nQLabel {\n\tfont-size: 12px;\n\tcolor: {color.text_second_color};\n}\n\n#sysytemInfoLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#modeConfigLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#exportLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#tokenStructLabel {\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#nameSuffixLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#nameLineEdit {\n\tfont-size: 16px;\n\tfont-weight: bold;\n\tcolor: {color.text_primary_color};\n}\n\n#currentModeLabel {\n\tfont-size: 12px;\n\tcolor: {color.viewDetailBtn_color};\n\tbackground: {color.currentModeLabel_background_color};\n\tborder-radius: 8px;\n\tpadding:4px;\n\tmargin: 3px;\n}\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\nQToolButton {\n\tfont-size: 14px;\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\nQToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\nQToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#backBtn {\n    qproperty-icon: url({asset.image.backIcon});\n    qproperty-iconSize: 16px;\n}\n\n#viewChangeHistoryBtn {\n    qproperty-icon: url({asset.image.historyIcon});\n    qproperty-iconSize: 18px;\n}\n\n#importBtn {\n    qproperty-icon: url({asset.image.importIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#saveBtn {\n    qproperty-icon: url({asset.image.saveIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#addModeBtn {\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n}\n\n#showToJsonBtn {\n    qproperty-icon: url({asset.image.jsonIcon});\n    qproperty-iconSize: 26px;\n}\n\n#addGroupBtn {\n    qproperty-icon: url({asset.image.addGroupIcon});\n    qproperty-iconSize: 16px;\n}\n\n#addTokenBtn {\n    qproperty-icon: url({asset.image.addIcon});\n    qproperty-iconSize: 16px;\n}\n\n#exportTokensJsonBtn {\n    qproperty-icon: url({asset.image.exportIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}\n\n#exportStyleDictionnaryBtn {\n    qproperty-icon: url({asset.image.exportIcon});\n    qproperty-iconSize: 16px;\n\tfont-size: 14px;\n}"
+        },
+        "centralWidget": {
+            "base_style": "/* centralWidget 样式 */\n#centralWidget {\n\tbackground-color: transparent;\n    /*background-color: {color.centralWidget_background};*/ /* 中心区域背景色 */\n    /*border-radius: 8px;*/\n\t/*margin: 2px;*/ /* 【关键】添加外边距，为阴影留出显示空间！ */\n}"
+        },
+        "global": {
+            "base_style": "/* global 样式 */"
+        },
+        "topNavigationWidget": {
+            "base_style": "/* topNavigationWidget 样式 */\n#topNavigationWidget {\n    background-color: {color.navigation_background};\n    border-bottom: 1px solid {color.border};\n    border-radius: 8px;\n\tborder-bottom-left-radius: 1px; /* 底部左边圆角 */\n    border-bottom-right-radius: 1px; /* 底部右边圆角 */\n\n\tmargin-top: 8px;\n\tmargin-right: 8px;\n\tmargin-bottom: 0px;\n\tmargin-left: 8px;\n}\n\n#switchWidget {\n    background-color: {color.switchWidget_background};\n    border: 1px solid {color.switchWidget_background};\n    border-radius: 8px;\n\tmargin: 3px;\n}\n\n#zhNameLabel {\n\tfont-size: 16px;\n\tfont-weight: bold;\n}\n\n/* 设置整个 widget 下的 QPushButton 通用样式 */\n#topNavigationWidget QPushButton {\n    /* 通用尺寸 */\n    min-width: 100px;\n    min-height: 32px;\n    max-width: 120px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: {color.switch_pushbutton_background};\n    border: 1px solid {color.switch_pushbutton_background};\n    border-radius: 8px;\n}\n\n/* 通用悬浮状态 */\n#topNavigationWidget QPushButton:hover {\n    background-color: {color.switch_pushbutton_hover}; /* 橙色 */\n    border: 1px solid {color.switch_pushbutton_hover};\n}\n\n/* 通用选中状态 */\n#topNavigationWidget QPushButton:checked {\n    background-color: {color.switch_pushbutton_checked}; /* 白色 */\n    border: 1px solid {color.switch_pushbutton_checked};\n}\n\n/* 为每个按钮设置特定图标 */\n#topNavigationWidget #designSystemBtn {\n    qproperty-icon: url({asset.image.designSystemIcon});\n    qproperty-iconSize: 18px;\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tmargin: 3px;\n}\n\n#topNavigationWidget #themeBtn {\n    qproperty-icon: url({asset.image.themeIcon});\n    qproperty-iconSize: 18px;\n\tfont-size: 14px;\n\tfont-weight: bold;\n\tmargin: 3px;\n}\n\n\n/* 设置整个 widget 下的 QToolButton 通用样式 */\n#topNavigationWidget QToolButton {\n    /* 通用尺寸 */\n    min-width: 32px;\n    min-height: 32px;\n    max-width: 32px;\n    max-height: 32px;\n    \n    /* 通用背景样式 - 正常状态 */\n    background-color: transparent;\n    border: 1px solid transparent;\n    border-radius: 4px;\n}\n\n/* Qt 5.12.12 不支持嵌套选择器，需要分开写 */\n\n/* 通用悬浮状态 */\n#topNavigationWidget QToolButton:hover {\n    background-color: {color.toolBtn_hover_background}; /* 橙色 */\n    border: 1px solid {color.toolBtn_hover_border};\n}\n\n/* 通用按下状态 */\n#topNavigationWidget QToolButton:pressed {\n    background-color: {color.toolBtn_press_background}; /* 浅蓝色 */\n    border: 1px solid {color.toolBtn_press_border};\n}\n\n/* 为每个按钮设置特定图标 */\n#topNavigationWidget #appIconBtn {\n    qproperty-icon: url({asset.image.appIcon});\n    qproperty-iconSize: 26px;\n}\n\n#topNavigationWidget #notifyBtn {\n    qproperty-icon: url({asset.image.notifyIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #setBtn {\n    qproperty-icon: url({asset.image.setIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #helpBtn {\n    qproperty-icon: url({asset.image.helpIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #iconBtn {\n    qproperty-icon: url({asset.image.userIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #minBtn {\n    qproperty-icon: url({asset.image.minIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #maxBtn {\n    qproperty-icon: url({asset.image.maxIcon});\n    qproperty-iconSize: 16px;\n}\n\n#topNavigationWidget #closeBtn {\n    qproperty-icon: url({asset.image.closeIcon});\n    qproperty-iconSize: 16px;\n}\n\n/* 关闭按钮悬浮时用红色 */\n#topNavigationWidget #closeBtn:hover {\n    background-color: #ff4444; /* 红色 */\n    border: 1px solid #cc0000;\n}"
+        }
+    }
+}

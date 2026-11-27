@@ -1,0 +1,29 @@
+{
+    "themePackVersion": 1,
+    "id": "vscode-pack",
+    "name": "VS Code Theme Pack",
+    "version": "1.0.0",
+    "themes": [
+        {
+            "id": "vscode-dark-modern",
+            "name": "VS Code Dark Modern",
+            "description": "VS Code Dark Modern 风格：中性灰工作区、经典蓝色强调和低干扰边框。",
+            "file": "theme.json",
+            "mode": "default"
+        },
+        {
+            "id": "vscode-light-modern",
+            "name": "VS Code Light Modern",
+            "description": "VS Code Light Modern 风格：明亮白色编辑器、柔和灰色侧栏和清晰蓝色焦点。",
+            "file": "theme.json",
+            "mode": "light"
+        },
+        {
+            "id": "vscode-blue",
+            "name": "VS Code Blue",
+            "description": "VS Code 风格蓝色主题：深海蓝背景、亮蓝强调和高可读性冷色文字。",
+            "file": "theme.json",
+            "mode": "blue"
+        }
+    ]
+}

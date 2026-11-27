@@ -1,0 +1,60 @@
+{
+    "theme_name": "Ember Noir",
+    "theme_id": "ember-noir",
+    "description": "A compact external theme pack example.",
+    "design_system": {
+        "$schema": "https://tokens-studio.github.io/sd-transforms",
+        "name": "Ember Noir",
+        "version": "1.0.0",
+        "color": {
+            "appBackground": { "$type": "color", "$value": "#12100E" },
+            "appSidebar": { "$type": "color", "$value": "#1A1713" },
+            "appSurface": { "$type": "color", "$value": "#211C17" },
+            "appSurfaceRaised": { "$type": "color", "$value": "#2B241D" },
+            "appText": { "$type": "color", "$value": "#F5EBDD" },
+            "appTextMuted": { "$type": "color", "$value": "#B7A797" },
+            "appTextFaint": { "$type": "color", "$value": "#827467" },
+            "appBorder": { "$type": "color", "$value": "#41372D" },
+            "appBorderStrong": { "$type": "color", "$value": "#66513B" },
+            "appAccent": { "$type": "color", "$value": "#F0A84B" },
+            "appAccentHover": { "$type": "color", "$value": "#FFC36F" },
+            "appAccentPressed": { "$type": "color", "$value": "#CC8433" },
+            "appAccentText": { "$type": "color", "$value": "#1B140C" },
+            "appUserSurface": { "$type": "color", "$value": "#30251B" },
+            "appUserBorder": { "$type": "color", "$value": "#7B5A36" },
+            "appInput": { "$type": "color", "$value": "#251F19" },
+            "appHover": { "$type": "color", "$value": "#302820" },
+            "appSelected": { "$type": "color", "$value": "#4A3520" },
+            "appSelection": { "$type": "color", "$value": "#80582A" },
+            "appCodeSurface": { "$type": "color", "$value": "#0D0B09" },
+            "appCodeText": { "$type": "color", "$value": "#F6E7D2" },
+            "appError": { "$type": "color", "$value": "#FF8A7A" },
+            "appErrorSurface": { "$type": "color", "$value": "#3C211D" },
+            "appSuccess": { "$type": "color", "$value": "#8CD6A8" },
+            "appSuccessSurface": { "$type": "color", "$value": "#203328" }
+        },
+        "typography": {
+            "familySans": { "$type": "string", "$value": "Microsoft YaHei UI" },
+            "familyMono": { "$type": "string", "$value": "Cascadia Code, Consolas" },
+            "sizeBody": { "$type": "string", "$value": "10pt" },
+            "sizeSmall": { "$type": "string", "$value": "8.5pt" },
+            "sizeCode": { "$type": "string", "$value": "10pt" },
+            "sizeTitle": { "$type": "string", "$value": "14pt" },
+            "sizeEmptyTitle": { "$type": "string", "$value": "21pt" },
+            "sizeBrand": { "$type": "string", "$value": "12pt" },
+            "sizeLogo": { "$type": "string", "$value": "17pt" }
+        },
+        "dimension": {
+            "radiusSmall": { "$type": "dimension", "$value": "8px" },
+            "radiusCard": { "$type": "dimension", "$value": "14px" },
+            "radiusPill": { "$type": "dimension", "$value": "10px" },
+            "controlHeight": { "$type": "dimension", "$value": "32px" }
+        },
+        "asset": {
+            "image": {
+                "appName": { "$type": "asset", "$value": "EMBER" },
+                "brandGlyph": { "$type": "asset", "$value": "E" }
+            }
+        }
+    }
+}

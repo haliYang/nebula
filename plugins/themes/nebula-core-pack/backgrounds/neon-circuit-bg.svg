@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#040812"/>
+      <stop offset=".55" stop-color="#071522"/>
+      <stop offset="1" stop-color="#0B1E2E"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <g stroke="#00DCEB" stroke-width="1" opacity=".14">
+    <path d="M0 100 H1600 M0 200 H1600 M0 300 H1600 M0 400 H1600 M0 500 H1600 M0 600 H1600 M0 700 H1600 M0 800 H1600 M0 900 H1600"/>
+    <path d="M100 0 V1000 M200 0 V1000 M300 0 V1000 M400 0 V1000 M500 0 V1000 M600 0 V1000 M700 0 V1000 M800 0 V1000 M900 0 V1000 M1000 0 V1000 M1100 0 V1000 M1200 0 V1000 M1300 0 V1000 M1400 0 V1000 M1500 0 V1000"/>
+  </g>
+  <g fill="none" stroke="#00E5FF" stroke-width="4" opacity=".3">
+    <path d="M80 700 H330 V540 H580 V650 H830 V420 H1080 V610 H1370 V340 H1540"/>
+    <path d="M60 780 H250 V640 H520 V760 H760 V560 H990 V700 H1240 V480 H1510"/>
+  </g>
+  <g fill="none" stroke="#FF3DCE" stroke-width="3" opacity=".24">
+    <path d="M150 120 H410 V280 H660 V170 H910 V350 H1190 V210 H1480"/>
+    <path d="M190 180 H370 V240 H620 V120 H870 V290 H1160 V150 H1440"/>
+  </g>
+  <g fill="#00E5FF" opacity=".6">
+    <circle cx="330" cy="540" r="5"/><circle cx="830" cy="420" r="5"/>
+    <circle cx="1080" cy="610" r="5"/><circle cx="1370" cy="340" r="5"/>
+  </g>
+  <g fill="#FF3DCE" opacity=".58">
+    <circle cx="410" cy="280" r="4"/><circle cx="660" cy="170" r="4"/>
+    <circle cx="910" cy="350" r="4"/><circle cx="1190" cy="210" r="4"/>
+  </g>
+</svg>
