@@ -5,6 +5,7 @@
 #include "HeadingTreeWidget.h"
 #include "ThemeBackgroundWidget.h"
 #include "ai/ConversationController.h"
+#include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "notebooks/NotebookPanel.h"
@@ -504,6 +505,20 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         QCoreApplication::applicationDirPath(),
         SharedAiConfig::conversationPath(), this);
     m_conversationController->setConfig(m_aiConfig);
+    m_conversationPanel = new ConversationPanel(
+        m_conversationController, this);
+    connect(m_conversationPanel,
+            &ConversationPanel::newConversationRequested,
+            this, &MarkdownEditorWindow::createAiConversation);
+    connect(m_conversationPanel,
+            &ConversationPanel::conversationSelected,
+            this, &MarkdownEditorWindow::showAiConversationInTab);
+    connect(m_conversationPanel,
+            &ConversationPanel::deleteConversationRequested,
+            this, &MarkdownEditorWindow::deleteAiConversation);
+    connect(m_conversationPanel,
+            &ConversationPanel::sendRequested,
+            this, &MarkdownEditorWindow::sendAiMessage);
     m_documentWorkspace = new DocumentWorkspace(this);
     setObjectName(QStringLiteral("MarkdownEditorWindow"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint
@@ -571,22 +586,13 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 }
             });
     connect(m_conversationController,
-            &ConversationController::busyChanged,
-            this, &MarkdownEditorWindow::setAiBusy);
-    connect(m_conversationController,
-            &ConversationController::conversationsChanged,
-            this, &MarkdownEditorWindow::refreshAiHistoryList);
-    connect(m_conversationController,
             &ConversationController::requestFinished,
             this, [this](const QString& status) {
                 m_aiTranscriptTimer->stop();
                 refreshAiTranscript(true);
-                refreshAiHistoryList();
                 statusBar()->showMessage(
                     tr("NEBULA：%1").arg(status), 2500);
-                if (m_aiInput) {
-                    m_aiInput->setFocus();
-                }
+                m_conversationPanel->focusInput();
             });
     connect(m_conversationController,
             &ConversationController::errorOccurred,
@@ -642,7 +648,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
     }
     restoreSession();
-    refreshAiHistoryList();
 
     m_windowBorderOverlay = new MarkdownWindowBorderOverlay(this);
     m_windowBorderOverlay->setGeometry(rect());
@@ -972,19 +977,6 @@ void MarkdownEditorWindow::applyNativeWindowAppearance()
 
 bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_aiInput && event->type() == QEvent::KeyPress) {
-        auto* keyEvent = static_cast<QKeyEvent*>(event);
-        if ((keyEvent->key() == Qt::Key_Return
-             || keyEvent->key() == Qt::Key_Enter)
-            && !(keyEvent->modifiers()
-                 & (Qt::ShiftModifier | Qt::ControlModifier))) {
-            if (!m_conversationController->isBusy()) {
-                sendAiMessage();
-            }
-            return true;
-        }
-    }
-
     const QEvent::Type eventType = event->type();
     if (eventType == QEvent::DragEnter
         || eventType == QEvent::DragMove
@@ -1861,54 +1853,8 @@ void MarkdownEditorWindow::createOutlineDock()
     m_outlineTree->setTextElideMode(Qt::ElideRight);
     m_outlineDock->setWidget(m_outlineTree);
 
-    auto* aiNavigationPage = new QWidget(m_aiDock);
-    aiNavigationPage->setObjectName(
-        QStringLiteral("AiNavigationPage"));
-    auto* aiNavigationLayout = new QVBoxLayout(aiNavigationPage);
-    aiNavigationLayout->setContentsMargins(10, 10, 10, 10);
-    aiNavigationLayout->setSpacing(8);
-    m_aiNewConversationButton = new QPushButton(
-        tr("新对话"), aiNavigationPage);
-    m_aiNewConversationButton->setObjectName(
-        QStringLiteral("newChatButton"));
-    m_aiNewConversationButton->setCursor(Qt::PointingHandCursor);
-    m_aiNewConversationButton->setIcon(
-        themedIcon(QStringLiteral("ic_fluent_add_20_regular"), 16));
-    connect(m_aiNewConversationButton, &QPushButton::clicked,
-            this, &MarkdownEditorWindow::createAiConversation);
-    aiNavigationLayout->addWidget(m_aiNewConversationButton);
+    m_aiDock->setWidget(m_conversationPanel->historyWidget());
 
-    auto* aiHistoryLabel = new QLabel(tr("最近对话"), aiNavigationPage);
-    aiHistoryLabel->setObjectName(QStringLiteral("sectionLabel"));
-    aiNavigationLayout->addWidget(aiHistoryLabel);
-    auto* historyList = new ClosableListWidget(aiNavigationPage);
-    m_aiHistoryList = historyList;
-    m_aiHistoryList->setObjectName(QStringLiteral("historyList"));
-    m_aiHistoryList->setFrameShape(QFrame::NoFrame);
-    m_aiHistoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_aiHistoryList->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_aiHistoryList->setWordWrap(false);
-    m_aiHistoryList->setSpacing(1);
-    m_aiHistoryList->setUniformItemSizes(true);
-    historyList->setCloseIcon(themedIcon(
-        QStringLiteral("ic_fluent_dismiss_12_regular"), 12));
-    historyList->setCloseHandler([this](int index) {
-        deleteAiConversation(index);
-    });
-    connect(m_aiHistoryList, &QListWidget::currentRowChanged,
-            this, [this](int row) {
-                if (!m_refreshingAiHistory && row >= 0) {
-                    selectAiConversation(row);
-                }
-            });
-    connect(m_aiHistoryList, &QListWidget::itemClicked,
-            this, [this](QListWidgetItem* item) {
-                if (!m_refreshingAiHistory && item) {
-                    selectAiConversation(m_aiHistoryList->row(item));
-                }
-            });
-    aiNavigationLayout->addWidget(m_aiHistoryList, 1);
-    m_aiDock->setWidget(aiNavigationPage);
 
     connect(m_notebookPanel, &NotebookPanel::openNoteRequested,
             this, &MarkdownEditorWindow::openMarkdownFile);
@@ -2456,7 +2402,6 @@ void MarkdownEditorWindow::loadAiConversations()
         statusBar()->showMessage(
             tr("AI 会话加载失败：%1").arg(error), 5000);
     }
-    refreshAiHistoryList();
 }
 
 void MarkdownEditorWindow::saveAiConversations()
@@ -2466,34 +2411,6 @@ void MarkdownEditorWindow::saveAiConversations()
         statusBar()->showMessage(
             tr("AI 会话保存失败：%1").arg(error), 5000);
     }
-}
-
-void MarkdownEditorWindow::refreshAiHistoryList()
-{
-    if (!m_aiHistoryList || m_refreshingAiHistory) {
-        return;
-    }
-    m_refreshingAiHistory = true;
-    m_aiHistoryList->clear();
-    for (const Conversation& conversation :
-         m_conversationController->conversations()) {
-        auto* item =
-            new QListWidgetItem(m_aiHistoryList);
-        item->setText(conversation.title.trimmed().isEmpty()
-                          ? tr("新对话") : conversation.title);
-        item->setData(Qt::UserRole, conversation.id);
-        item->setToolTip(conversation.title);
-        item->setSizeHint(QSize(0, 32));
-    }
-    const int currentIndex = m_conversationController->currentIndex();
-    if (currentIndex >= 0
-        && currentIndex < m_aiHistoryList->count()) {
-        m_aiHistoryList->setCurrentRow(currentIndex);
-    }
-    const bool busy = m_conversationController->isBusy();
-    m_aiNewConversationButton->setEnabled(!busy);
-    m_aiHistoryList->setEnabled(!busy);
-    m_refreshingAiHistory = false;
 }
 
 void MarkdownEditorWindow::deleteAiConversation(int index)
@@ -2655,19 +2572,6 @@ void MarkdownEditorWindow::createAiConversation()
     }
 }
 
-void MarkdownEditorWindow::selectAiConversation(int row)
-{
-    if (!m_conversationController->selectConversation(row)) {
-        refreshAiHistoryList();
-        return;
-    }
-    refreshAiHistoryList();
-    if (const Conversation* conversation =
-            m_conversationController->current()) {
-        showAiConversationInTab(conversation->id);
-    }
-}
-
 void MarkdownEditorWindow::showAiConversationInTab(
     const QString& conversationId)
 {
@@ -2682,7 +2586,6 @@ void MarkdownEditorWindow::showAiConversationInTab(
         m_documentWorkspace->at(tabIndex)->conversationId = conversationId;
         refreshAiTranscript(true);
     }
-    refreshAiHistoryList();
 }
 
 QString MarkdownEditorWindow::buildAiTranscript(
@@ -2782,10 +2685,11 @@ bool MarkdownEditorWindow::ensureAiRequestConfig()
 
 void MarkdownEditorWindow::sendAiMessage()
 {
-    if (m_conversationController->isBusy() || !m_aiInput) {
+    if (m_conversationController->isBusy()) {
         return;
     }
-    const QString text = m_aiInput->toPlainText().trimmed();
+    const QString text =
+        m_conversationPanel->inputText().trimmed();
     if (text.isEmpty() || !ensureAiRequestConfig()) {
         return;
     }
@@ -2795,52 +2699,12 @@ void MarkdownEditorWindow::sendAiMessage()
     if (!started && sendError != ConversationSendError::StartFailed) {
         return;
     }
-    m_aiInput->clear();
+    m_conversationPanel->clearInput();
     if (const Conversation* conversation =
             m_conversationController->current()) {
         ensureAiConversationTab(true, conversation->id);
     }
-    refreshAiHistoryList();
     refreshAiTranscript(true);
-}
-
-void MarkdownEditorWindow::setAiBusy(bool busy)
-{
-    if (m_aiInput) {
-        m_aiInput->setReadOnly(busy);
-    }
-    if (m_aiNewConversationButton) {
-        m_aiNewConversationButton->setEnabled(!busy);
-    }
-    if (m_aiHistoryList) {
-        m_aiHistoryList->setEnabled(!busy);
-    }
-    if (m_aiSendButton) {
-        m_aiSendButton->setEnabled(true);
-        m_aiSendButton->setProperty(
-            "mode", busy ? QStringLiteral("stop") : QString());
-        refreshAiSendButtonIcon();
-        m_aiSendButton->setToolTip(
-            busy ? tr("停止生成") : tr("发送"));
-        m_aiSendButton->style()->unpolish(m_aiSendButton);
-        m_aiSendButton->style()->polish(m_aiSendButton);
-    }
-}
-
-void MarkdownEditorWindow::refreshAiSendButtonIcon()
-{
-    if (!m_aiSendButton) {
-        return;
-    }
-    const bool busy = m_conversationController->isBusy();
-    const QColor color = busy
-        ? themeColor(QStringLiteral("appError"), "#F48771")
-        : themeColor(QStringLiteral("appBackground"), "#0F1217");
-    m_aiSendButton->setIcon(Nebula::Icons::icon(
-        busy
-            ? QStringLiteral("ic_fluent_stop_20_regular")
-            : QStringLiteral("ic_fluent_send_20_regular"),
-        16, color));
 }
 
 void MarkdownEditorWindow::createWorkspace()
@@ -2966,59 +2830,12 @@ void MarkdownEditorWindow::createWorkspace()
             this, &MarkdownEditorWindow::showDocumentTabContextMenu);
     tabStripLayout->addWidget(m_documentTabs, 1);
 
-    m_aiComposerPanel = new QFrame(workspace);
-    m_aiComposerPanel->setObjectName(QStringLiteral("AiComposerArea"));
-    auto* aiComposerOuter = new QVBoxLayout(m_aiComposerPanel);
-    aiComposerOuter->setContentsMargins(18, 8, 18, 14);
-    aiComposerOuter->setSpacing(0);
-
-    auto* aiComposer = new QFrame(m_aiComposerPanel);
-    aiComposer->setObjectName(QStringLiteral("composerPanel"));
-    auto* aiComposerLayout = new QVBoxLayout(aiComposer);
-    aiComposerLayout->setContentsMargins(12, 8, 8, 6);
-    aiComposerLayout->setSpacing(4);
-    m_aiInput = new QPlainTextEdit(aiComposer);
-    m_aiInput->setObjectName(QStringLiteral("composerInput"));
-    m_aiInput->setPlaceholderText(
-        tr("向 Nebula 提问，Enter 发送，Shift+Enter 换行…"));
-    m_aiInput->setFrameShape(QFrame::NoFrame);
-    m_aiInput->setFixedHeight(58);
-    m_aiInput->installEventFilter(this);
-    aiComposerLayout->addWidget(m_aiInput);
-
-    auto* aiComposerBottom = new QHBoxLayout;
-    aiComposerBottom->setSpacing(8);
-    auto* aiHint = new QLabel(
-        tr("Enter 发送  ·  Shift+Enter 换行"), aiComposer);
-    aiHint->setObjectName(QStringLiteral("composerHint"));
-    aiComposerBottom->addWidget(aiHint);
-    aiComposerBottom->addStretch();
-    m_aiSendButton = new QToolButton(aiComposer);
-    m_aiSendButton->setObjectName(QStringLiteral("sendButton"));
-    m_aiSendButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_aiSendButton->setFixedSize(34, 34);
-    m_aiSendButton->setIconSize(QSize(16, 16));
-    m_aiSendButton->setIcon(Nebula::Icons::icon(
-        QStringLiteral("ic_fluent_send_20_regular"), 16,
-        themeColor(QStringLiteral("appBackground"), "#0F1217")));
-    m_aiSendButton->setToolTip(tr("发送"));
-    connect(m_aiSendButton, &QToolButton::clicked, this, [this] {
-        if (m_conversationController->isBusy()) {
-            m_conversationController->cancel();
-        } else {
-            sendAiMessage();
-        }
-    });
-    aiComposerBottom->addWidget(m_aiSendButton);
-    aiComposerLayout->addLayout(aiComposerBottom);
-    aiComposerOuter->addWidget(aiComposer);
-    m_aiComposerPanel->hide();
-
     m_background = new ThemeBackgroundWidget(workspace);
     workspaceLayout->addWidget(tabStrip, 0, 0);
     workspaceLayout->addWidget(m_background, 1, 0);
     workspaceLayout->addWidget(m_splitter, 1, 0);
-    workspaceLayout->addWidget(m_aiComposerPanel, 2, 0);
+    workspaceLayout->addWidget(
+        m_conversationPanel->composerWidget(), 2, 0);
     workspaceLayout->setRowStretch(1, 1);
     setCentralWidget(workspace);
 }
@@ -3375,10 +3192,6 @@ void MarkdownEditorWindow::refreshDocumentTabIcons()
         QStringLiteral("ic_fluent_settings_20_regular"), 14);
     const QIcon closeIcon = themedIcon(
         QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
-    if (auto* historyList =
-            dynamic_cast<ClosableListWidget*>(m_aiHistoryList)) {
-        historyList->setCloseIcon(closeIcon);
-    }
     if (auto* documentsList =
             dynamic_cast<ClosableListWidget*>(m_openDocumentsList)) {
         documentsList->setCloseIcon(closeIcon);
@@ -3442,9 +3255,8 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     const bool markdownDocument =
         tab->type == DocumentTabType::Markdown;
     m_editor->setReadOnly(!markdownDocument || tab->loading);
-    if (m_aiComposerPanel) {
-        m_aiComposerPanel->setVisible(aiConversation);
-    }
+    m_conversationPanel->composerWidget()->setVisible(
+        aiConversation);
     if (m_splitter) {
         m_splitter->setVisible(!settingsTab);
     }
@@ -3463,7 +3275,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     if (aiConversation) {
         m_conversationController->selectConversation(
             tab->conversationId);
-        refreshAiHistoryList();
     }
 
     QTextCursor cursor(tab->document);
@@ -3484,7 +3295,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     refreshOpenDocumentsDock();
     if (aiConversation) {
         refreshAiTranscript(false);
-        m_aiInput->setFocus();
+        m_conversationPanel->focusInput();
     } else if (settingsTab) {
         if (m_settingsPage) {
             m_settingsPage->setFocus();
@@ -3541,9 +3352,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
         m_savedContent.clear();
         m_dirty = false;
         m_editor->setReadOnly(false);
-        if (m_aiComposerPanel) {
-            m_aiComposerPanel->hide();
-        }
+        m_conversationPanel->composerWidget()->hide();
         if (m_splitter) {
             m_splitter->show();
         }
@@ -4298,13 +4107,7 @@ void MarkdownEditorWindow::refreshActionIcons()
          it != m_actionIcons.cend(); ++it) {
         it.key()->setIcon(themedIcon(it.value().first, it.value().second));
     }
-    if (m_aiNewConversationButton) {
-        m_aiNewConversationButton->setIcon(
-            themedIcon(QStringLiteral("ic_fluent_add_20_regular"), 16));
-    }
-    if (m_aiSendButton) {
-        refreshAiSendButtonIcon();
-    }
+    m_conversationPanel->applyTheme();
     updateWindowChromeIcons();
     if (m_notebookPanel) {
         refreshNotebookTree();

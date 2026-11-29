@@ -33,6 +33,7 @@ class QLabel;
 class QListWidget;
 class MarkdownHighlighter;
 class NotebookPanel;
+class ConversationPanel;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
@@ -151,20 +152,16 @@ private:
     void openDroppedMarkdownFiles(const QMimeData* mimeData);
     void loadAiConversations();
     void saveAiConversations();
-    void refreshAiHistoryList();
     void deleteAiConversation(int index);
     int ensureAiConversationTab(
         bool activate,
         const QString& conversationId = QString());
     int ensureSettingsTab(bool activate);
     void createAiConversation();
-    void selectAiConversation(int row);
     void showAiConversationInTab(const QString& conversationId);
     void refreshAiTranscript(bool follow);
     QString buildAiTranscript(const Conversation& conversation) const;
     void sendAiMessage();
-    void setAiBusy(bool busy);
-    void refreshAiSendButtonIcon();
     bool ensureAiRequestConfig();
     Conversation* currentAiConversation();
     QString selectedNotebookDirectory() const;
@@ -289,8 +286,7 @@ private:
     QToolBar* m_navigationActivityBar = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
-    QPushButton* m_aiNewConversationButton = nullptr;
-    QListWidget* m_aiHistoryList = nullptr;
+    ConversationPanel* m_conversationPanel = nullptr;
     QDockWidget* m_openDocumentsDock = nullptr;
     QGridLayout* m_workspaceLayout = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
@@ -310,15 +306,11 @@ private:
     QMenu* m_notebookMenu = nullptr;
     QMenu* m_viewMenu = nullptr;
     QWidget* m_windowBorderOverlay = nullptr;
-    QFrame* m_aiComposerPanel = nullptr;
-    QPlainTextEdit* m_aiInput = nullptr;
-    QToolButton* m_aiSendButton = nullptr;
     NotebookRepository m_notebookRepository;
     DocumentSessionStore m_sessionStore;
 
     bool m_switchingDocument = false;
     bool m_refreshingOpenDocuments = false;
-    bool m_refreshingAiHistory = false;
 
     QString m_currentFile;
     QString m_savedContent;

@@ -1,4 +1,5 @@
 #include "ai/ConversationController.h"
+#include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
 #include "document/DocumentSessionStore.h"
 #include "document/DocumentWorkspace.h"
@@ -23,6 +24,7 @@ private slots:
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
     void managesConversationSelection();
+    void buildsConversationPanel();
     void resolvesSharedConversationPathOverride();
     void selectsNotebookDirectory();
     void tracksDocumentWorkspaceState();
@@ -213,6 +215,29 @@ void MarkdownEditorComponentsTest::managesConversationSelection()
     QVERIFY(controller.removeConversation(0));
     QCOMPARE(controller.conversations().size(), 1);
     QCOMPARE(controller.current()->id, second.id);
+}
+
+void MarkdownEditorComponentsTest::buildsConversationPanel()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ConversationController controller(
+        QString(),
+        directory.filePath(
+            QStringLiteral("ai/conversations.json")));
+    AppConfig config;
+    config.provider = QStringLiteral("deepseek");
+    config.model = QStringLiteral("deepseek-chat");
+    controller.setConfig(config);
+    QString error;
+    QVERIFY2(controller.load(&error), qPrintable(error));
+
+    ConversationPanel panel(&controller);
+    QVERIFY(panel.historyWidget());
+    QVERIFY(panel.composerWidget());
+    QVERIFY(panel.inputText().isEmpty());
+    panel.clearInput();
+    panel.applyTheme();
 }
 
 void MarkdownEditorComponentsTest::resolvesSharedConversationPathOverride()

@@ -109,6 +109,7 @@ if(BUILD_TESTING)
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/ai/ConversationController.cpp
+        apps/markdown_editor/ai/ConversationPanel.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
         apps/markdown_editor/document/DocumentSessionStore.cpp
         apps/markdown_editor/document/DocumentWorkspace.cpp
@@ -117,6 +118,7 @@ if(BUILD_TESTING)
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/preview/OutlineParser.cpp
         apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+        apps/markdown_editor/ui/ClosableListWidget.cpp
     )
     target_include_directories(
         nebula_markdown_editor_components_tests
