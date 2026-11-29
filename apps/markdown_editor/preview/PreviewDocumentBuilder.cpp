@@ -1593,4 +1593,3 @@ QString PreviewDocumentBuilder::qtDocument(const QString& html)
     document.replace(QStringLiteral("@HTML@"), html);
     return document;
 }
-
