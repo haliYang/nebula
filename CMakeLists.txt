@@ -109,6 +109,7 @@ if(BUILD_TESTING)
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/ai/ConversationController.cpp
+        apps/markdown_editor/ai/SharedAiConfig.cpp
         apps/markdown_editor/document/DocumentSessionStore.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/preview/OutlineParser.cpp

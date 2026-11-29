@@ -123,6 +123,8 @@ add_executable(nebula_markdown_editor
     ThemeBackgroundWidget.h
     ai/ConversationController.cpp
     ai/ConversationController.h
+    ai/SharedAiConfig.cpp
+    ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
     editor/MarkdownEditorCommands.cpp
@@ -233,6 +235,8 @@ source_group("Markdown Editor" FILES
     ThemeBackgroundWidget.h
     ai/ConversationController.cpp
     ai/ConversationController.h
+    ai/SharedAiConfig.cpp
+    ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
     editor/MarkdownEditorCommands.cpp

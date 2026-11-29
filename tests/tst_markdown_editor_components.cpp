@@ -1,4 +1,5 @@
 #include "ai/ConversationController.h"
+#include "ai/SharedAiConfig.h"
 #include "document/DocumentSessionStore.h"
 #include "notebooks/NotebookRepository.h"
 #include "preview/OutlineParser.h"
@@ -19,6 +20,7 @@ private slots:
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
     void managesConversationSelection();
+    void resolvesSharedConversationPathOverride();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -206,6 +208,24 @@ void MarkdownEditorComponentsTest::managesConversationSelection()
     QVERIFY(controller.removeConversation(0));
     QCOMPARE(controller.conversations().size(), 1);
     QCOMPARE(controller.current()->id, second.id);
+}
+
+void MarkdownEditorComponentsTest::resolvesSharedConversationPathOverride()
+{
+    const QByteArray previous =
+        qgetenv("NEBULA_MARKDOWN_AI_CONVERSATIONS_FILE");
+    qputenv(
+        "NEBULA_MARKDOWN_AI_CONVERSATIONS_FILE",
+        "C:/temp/nebula-conversations.json");
+    QCOMPARE(
+        SharedAiConfig::conversationPath(),
+        QStringLiteral("C:/temp/nebula-conversations.json"));
+    if (previous.isNull()) {
+        qunsetenv("NEBULA_MARKDOWN_AI_CONVERSATIONS_FILE");
+    } else {
+        qputenv(
+            "NEBULA_MARKDOWN_AI_CONVERSATIONS_FILE", previous);
+    }
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)
