@@ -141,6 +141,8 @@ add_executable(nebula_markdown_editor
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp
     notebooks/NotebookPanel.h
+    notebooks/NotebookWorkflow.cpp
+    notebooks/NotebookWorkflow.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
@@ -267,6 +269,8 @@ source_group("Markdown Editor" FILES
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp
     notebooks/NotebookPanel.h
+    notebooks/NotebookWorkflow.cpp
+    notebooks/NotebookWorkflow.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp

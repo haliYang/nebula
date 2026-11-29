@@ -11,6 +11,7 @@
 #include "document/DocumentTabsController.h"
 #include "export/MarkdownExportService.h"
 #include "notebooks/NotebookPanel.h"
+#include "notebooks/NotebookWorkflow.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewCoordinator.h"
@@ -281,60 +282,6 @@ QStringList markdownFilesFromMimeData(const QMimeData* mimeData)
     return filePaths;
 }
 
-Qt::CaseSensitivity pathCaseSensitivity()
-{
-#ifdef Q_OS_WIN
-    return Qt::CaseInsensitive;
-#else
-    return Qt::CaseSensitive;
-#endif
-}
-
-QString normalizedPath(const QString& path)
-{
-    if (path.isEmpty()) {
-        return QString();
-    }
-    return QDir::cleanPath(
-        QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath()));
-}
-
-bool pathsEqual(const QString& left, const QString& right)
-{
-    return QString::compare(
-               normalizedPath(left), normalizedPath(right),
-               pathCaseSensitivity()) == 0;
-}
-
-bool pathIsEqualOrChild(const QString& path, const QString& parentPath)
-{
-    const QString normalizedCandidate = normalizedPath(path);
-    const QString normalizedParent = normalizedPath(parentPath);
-    if (normalizedCandidate.isEmpty() || normalizedParent.isEmpty()) {
-        return false;
-    }
-    if (QString::compare(
-            normalizedCandidate, normalizedParent,
-            pathCaseSensitivity()) == 0) {
-        return true;
-    }
-    const QString prefix = normalizedParent.endsWith(QLatin1Char('/'))
-        ? normalizedParent : normalizedParent + QLatin1Char('/');
-    return normalizedCandidate.startsWith(prefix, pathCaseSensitivity());
-}
-
-QString safeNotebookEntryName(QString value)
-{
-    value = value.trimmed();
-    value.replace(QRegularExpression(
-        QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1F]")),
-        QStringLiteral("_"));
-    while (value.endsWith(QLatin1Char('.'))
-           || value.endsWith(QLatin1Char(' '))) {
-        value.chop(1);
-    }
-    return value;
-}
 }
 
 MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
@@ -844,18 +791,18 @@ void MarkdownEditorWindow::createActions()
 
     m_newNotebookAction = new QAction(tr("新建笔记本..."), this);
     connect(m_newNotebookAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::createNotebook);
+            this, [this] { m_notebookWorkflow->createNotebook(); });
     m_addNotebookAction = new QAction(tr("从文件夹添加笔记本..."), this);
     connect(m_addNotebookAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::addExistingNotebook);
+            this, [this] { m_notebookWorkflow->addExistingNotebook(); });
     m_newNotebookFolderAction = new QAction(tr("新建文件夹..."), this);
     connect(m_newNotebookFolderAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::createNotebookFolder);
+            this, [this] { m_notebookWorkflow->createFolder(); });
     m_newNotebookNoteAction = new QAction(tr("新建笔记..."), this);
     m_newNotebookNoteAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
     connect(m_newNotebookNoteAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::createNotebookNote);
+            this, [this] { m_notebookWorkflow->createNote(); });
     m_refreshNotebooksAction = new QAction(tr("刷新笔记本结构"), this);
     connect(m_refreshNotebooksAction, &QAction::triggered,
             this, &MarkdownEditorWindow::refreshNotebookTree);
@@ -1602,12 +1549,14 @@ void MarkdownEditorWindow::createOutlineDock()
     m_aiDock->setWidget(m_conversationPanel->historyWidget());
 
 
+    m_notebookWorkflow = new NotebookWorkflow(
+        &m_notebookRepository, m_notebookPanel, this, this);
     connect(m_notebookPanel, &NotebookPanel::openNoteRequested,
             this, &MarkdownEditorWindow::openMarkdownFile);
     connect(m_notebookPanel, &NotebookPanel::createFolderRequested,
-            this, &MarkdownEditorWindow::createNotebookFolder);
+            m_notebookWorkflow, &NotebookWorkflow::createFolder);
     connect(m_notebookPanel, &NotebookPanel::createNoteRequested,
-            this, &MarkdownEditorWindow::createNotebookNote);
+            m_notebookWorkflow, &NotebookWorkflow::createNote);
     connect(m_notebookPanel, &NotebookPanel::refreshRequested,
             this, &MarkdownEditorWindow::refreshNotebookTree);
     connect(m_notebookPanel, &NotebookPanel::openLocationRequested,
@@ -1617,12 +1566,31 @@ void MarkdownEditorWindow::createOutlineDock()
     connect(m_notebookPanel, &NotebookPanel::renameRequested,
             this, [this](const QString& path,
                          NotebookPanel::NodeType type) {
-                renameNotebookItem(path, static_cast<int>(type));
+                m_notebookWorkflow->renameItem(
+                    path, static_cast<int>(type));
             });
     connect(m_notebookPanel, &NotebookPanel::deleteRequested,
             this, [this](const QString& path,
                          NotebookPanel::NodeType type) {
-                deleteNotebookItem(path, static_cast<int>(type));
+                m_notebookWorkflow->deleteItem(
+                    path, static_cast<int>(type));
+            });
+    connect(m_notebookWorkflow, &NotebookWorkflow::notebooksChanged,
+            this, &MarkdownEditorWindow::refreshNotebookTree);
+    connect(m_notebookWorkflow, &NotebookWorkflow::notebooksPageRequested,
+            this, [this] {
+                selectNavigationPage(0);
+                m_outlineDock->show();
+            });
+    connect(m_notebookWorkflow, &NotebookWorkflow::openNoteRequested,
+            this, &MarkdownEditorWindow::openMarkdownFile);
+    connect(m_notebookWorkflow, &NotebookWorkflow::pathRenamed,
+            this, &MarkdownEditorWindow::updateDocumentPathsAfterRename);
+    connect(m_notebookWorkflow, &NotebookWorkflow::pathDeleted,
+            this, &MarkdownEditorWindow::detachDocumentsUnderPath);
+    connect(m_notebookWorkflow, &NotebookWorkflow::statusMessage,
+            this, [this](const QString& message, int timeout) {
+                statusBar()->showMessage(message, timeout);
             });
 
     connect(m_outlineTree, &QTreeWidget::currentItemChanged,
@@ -1706,321 +1674,6 @@ void MarkdownEditorWindow::refreshNotebookTree()
     if (m_notebookPanel) {
         m_notebookPanel->refresh(m_notebookRepository.notebooks());
     }
-}
-
-QString MarkdownEditorWindow::selectedNotebookDirectory() const
-{
-    return m_notebookPanel
-        ? m_notebookPanel->selectedDirectory(
-              m_notebookRepository.firstRootPath())
-        : QString();
-}
-
-void MarkdownEditorWindow::createNotebook()
-{
-    bool accepted = false;
-    const QString name = QInputDialog::getText(
-        this, tr("新建笔记本"), tr("笔记本名称："),
-        QLineEdit::Normal, tr("我的新笔记本"), &accepted).trimmed();
-    if (!accepted || name.isEmpty()) {
-        return;
-    }
-    const QString safeName = safeNotebookEntryName(name);
-    if (safeName.isEmpty()) {
-        return;
-    }
-    const QString baseDirectory =
-        m_notebookRepository.defaultNotebookRoot();
-    QDir().mkpath(baseDirectory);
-    QString rootPath = QDir(baseDirectory).filePath(safeName);
-    int suffix = 2;
-    while (QFileInfo::exists(rootPath)) {
-        rootPath = QDir(baseDirectory).filePath(
-            QStringLiteral("%1 %2").arg(safeName).arg(suffix++));
-    }
-    if (!QDir().mkpath(rootPath)) {
-        QMessageBox::warning(
-            this, tr("无法创建笔记本"),
-            tr("无法创建目录：%1").arg(QDir::toNativeSeparators(rootPath)));
-        return;
-    }
-    m_notebookRepository.append(name, rootPath);
-    saveNotebooks();
-    refreshNotebookTree();
-    selectNavigationPage(0);
-    m_outlineDock->show();
-}
-
-void MarkdownEditorWindow::addExistingNotebook()
-{
-    const QString rootPath = QFileDialog::getExistingDirectory(
-        this, tr("选择笔记本文件夹"));
-    if (rootPath.isEmpty()) {
-        return;
-    }
-    const QString absolutePath = QDir(rootPath).absolutePath();
-    if (m_notebookRepository.containsRoot(absolutePath)) {
-            QMessageBox::information(
-                this, tr("笔记本已存在"),
-                tr("该文件夹已经作为笔记本添加。"));
-            return;
-    }
-    QString notebookName = QFileInfo(absolutePath).fileName();
-    if (notebookName.isEmpty()) {
-        notebookName = tr("未命名笔记本");
-    }
-    m_notebookRepository.append(notebookName, absolutePath);
-    saveNotebooks();
-    refreshNotebookTree();
-    selectNavigationPage(0);
-    m_outlineDock->show();
-}
-
-void MarkdownEditorWindow::createNotebookFolder()
-{
-    const QString parentPath = selectedNotebookDirectory();
-    if (parentPath.isEmpty()) {
-        return;
-    }
-    bool accepted = false;
-    const QString name = QInputDialog::getText(
-        this, tr("新建文件夹"), tr("文件夹名称："),
-        QLineEdit::Normal, tr("新建文件夹"), &accepted).trimmed();
-    const QString safeName = safeNotebookEntryName(name);
-    if (!accepted || safeName.isEmpty()) {
-        return;
-    }
-    const QString path = QDir(parentPath).filePath(safeName);
-    if (!QDir().mkpath(path)) {
-        QMessageBox::warning(
-            this, tr("无法创建文件夹"),
-            tr("无法创建目录：%1").arg(QDir::toNativeSeparators(path)));
-        return;
-    }
-    refreshNotebookTree();
-}
-
-void MarkdownEditorWindow::createNotebookNote()
-{
-    const QString parentPath = selectedNotebookDirectory();
-    if (parentPath.isEmpty()) {
-        return;
-    }
-    bool accepted = false;
-    QString name = QInputDialog::getText(
-        this, tr("新建笔记"), tr("笔记名称："),
-        QLineEdit::Normal, tr("新笔记"), &accepted).trimmed();
-    if (!accepted || name.isEmpty()) {
-        return;
-    }
-    name = safeNotebookEntryName(name);
-    if (!name.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive)) {
-        name += QStringLiteral(".md");
-    }
-    const QString path = QDir(parentPath).filePath(name);
-    if (QFileInfo::exists(path)) {
-        QMessageBox::information(
-            this, tr("笔记已存在"),
-            tr("同目录下已经存在：%1").arg(name));
-        return;
-    }
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(
-            this, tr("无法创建笔记"),
-            tr("无法写入：%1").arg(QDir::toNativeSeparators(path)));
-        return;
-    }
-    const QString title =
-        QFileInfo(name).completeBaseName();
-    QByteArray data = QStringLiteral("# %1\n\n").arg(title).toUtf8();
-    file.write(data);
-    if (!file.commit()) {
-        return;
-    }
-    refreshNotebookTree();
-    openMarkdownFile(path);
-}
-
-void MarkdownEditorWindow::renameNotebookItem(
-    const QString& oldPath, int nodeType)
-{
-    if (oldPath.isEmpty()) {
-        return;
-    }
-
-    if (nodeType
-        == static_cast<int>(NotebookPanel::NodeType::Notebook)) {
-        const NotebookInfo* notebook =
-            m_notebookRepository.findRoot(oldPath);
-        const QString currentName = notebook
-            ? notebook->name : QFileInfo(oldPath).fileName();
-        bool accepted = false;
-        const QString newName = QInputDialog::getText(
-            this, tr("重命名笔记本"), tr("笔记本名称："),
-            QLineEdit::Normal, currentName, &accepted).trimmed();
-        if (!accepted || newName.isEmpty() || newName == currentName) {
-            return;
-        }
-
-        if (NotebookInfo* notebook =
-                m_notebookRepository.findRoot(oldPath)) {
-            notebook->name = newName;
-            saveNotebooks();
-            refreshNotebookTree();
-            statusBar()->showMessage(
-                tr("已将笔记本重命名为“%1”").arg(newName), 3000);
-        }
-        return;
-    }
-
-    const QFileInfo oldInfo(oldPath);
-    const bool directory = oldInfo.isDir();
-    bool accepted = false;
-    const QString enteredName = QInputDialog::getText(
-        this, tr("重命名"), tr("新名称："),
-        QLineEdit::Normal, oldInfo.fileName(), &accepted).trimmed();
-    if (!accepted || enteredName.isEmpty()) {
-        return;
-    }
-
-    QString newName = safeNotebookEntryName(enteredName);
-    if (newName.isEmpty()) {
-        return;
-    }
-    if (!directory) {
-        const QString suffix = QFileInfo(newName).suffix().toLower();
-        if (suffix.isEmpty()) {
-            newName += oldInfo.suffix().isEmpty()
-                ? QStringLiteral(".md")
-                : QLatin1Char('.') + oldInfo.suffix();
-        } else if (suffix != QStringLiteral("md")
-                   && suffix != QStringLiteral("markdown")
-                   && suffix != QStringLiteral("mdown")) {
-            QMessageBox::warning(
-                this, tr("无法重命名"),
-                tr("Markdown 笔记必须使用 .md、.markdown 或 .mdown 扩展名。"));
-            return;
-        }
-    }
-
-    const QString newPath = oldInfo.dir().filePath(newName);
-    if (pathsEqual(oldPath, newPath)) {
-        return;
-    }
-    if (QFileInfo::exists(newPath)) {
-        QMessageBox::information(
-            this, tr("名称已存在"),
-            tr("同一位置已经存在：%1").arg(newName));
-        return;
-    }
-
-    const bool renamed = directory
-        ? QDir().rename(oldPath, newPath)
-        : QFile::rename(oldPath, newPath);
-    if (!renamed) {
-        QMessageBox::warning(
-            this, tr("无法重命名"),
-            tr("无法将“%1”重命名为“%2”。")
-                .arg(oldInfo.fileName(), newName));
-        return;
-    }
-
-    updateDocumentPathsAfterRename(oldPath, newPath, directory);
-    refreshNotebookTree();
-    if (m_notebookPanel) {
-        m_notebookPanel->selectPath(newPath);
-    }
-    statusBar()->showMessage(
-        tr("已重命名为“%1”").arg(newName), 3000);
-}
-
-void MarkdownEditorWindow::deleteNotebookItem(
-    const QString& path, int nodeType)
-{
-    if (path.isEmpty()) {
-        return;
-    }
-
-    if (nodeType
-        == static_cast<int>(NotebookPanel::NodeType::Notebook)) {
-        if (const NotebookInfo* notebook =
-                m_notebookRepository.findRoot(path)) {
-            const QString notebookName = notebook->name;
-            const QMessageBox::StandardButton choice = QMessageBox::question(
-                this, tr("移除笔记本"),
-                tr("确定要从列表中移除笔记本“%1”吗？\n\n"
-                   "此操作不会删除磁盘中的文件夹。")
-                    .arg(notebookName),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (choice == QMessageBox::Yes) {
-                m_notebookRepository.removeRoot(path);
-                saveNotebooks();
-                refreshNotebookTree();
-                statusBar()->showMessage(
-                    tr("已从列表中移除笔记本“%1”").arg(notebookName),
-                    3000);
-            }
-        }
-        return;
-    }
-
-    const QFileInfo info(path);
-    const bool directory = info.isDir();
-    const QString canonicalPath = info.canonicalFilePath().isEmpty()
-        ? normalizedPath(path) : normalizedPath(info.canonicalFilePath());
-    bool withinNotebook = false;
-    for (const NotebookInfo& notebook :
-         m_notebookRepository.notebooks()) {
-        const QFileInfo rootInfo(notebook.rootPath);
-        const QString canonicalRoot =
-            rootInfo.canonicalFilePath().isEmpty()
-            ? normalizedPath(notebook.rootPath)
-            : normalizedPath(rootInfo.canonicalFilePath());
-        if (pathIsEqualOrChild(canonicalPath, canonicalRoot)) {
-            withinNotebook = true;
-            break;
-        }
-    }
-    if (!withinNotebook) {
-        QMessageBox::warning(
-            this, tr("无法删除"),
-            tr("该节点不在已注册的笔记本目录中，已阻止删除。"));
-        return;
-    }
-    if (directory && info.isSymLink()) {
-        QMessageBox::warning(
-            this, tr("无法删除"),
-            tr("为避免误删链接目标，当前版本不会递归删除符号链接文件夹。"));
-        return;
-    }
-
-    const QString prompt = directory
-        ? tr("确定要永久删除文件夹“%1”及其中的全部内容吗？\n\n"
-             "此操作无法撤销。")
-        : tr("确定要永久删除笔记“%1”吗？\n\n此操作无法撤销。");
-    const QMessageBox::StandardButton choice = QMessageBox::question(
-        this, directory ? tr("删除文件夹") : tr("删除笔记"),
-        prompt.arg(info.fileName()),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (choice != QMessageBox::Yes) {
-        return;
-    }
-
-    const bool removed = directory
-        ? QDir(path).removeRecursively()
-        : QFile::remove(path);
-    if (!removed) {
-        QMessageBox::warning(
-            this, tr("无法删除"),
-            tr("无法删除：%1").arg(QDir::toNativeSeparators(path)));
-        return;
-    }
-
-    detachDocumentsUnderPath(path, directory);
-    refreshNotebookTree();
-    statusBar()->showMessage(
-        tr("已删除“%1”").arg(info.fileName()), 3000);
 }
 
 void MarkdownEditorWindow::updateDocumentPathsAfterRename(

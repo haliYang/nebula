@@ -32,6 +32,7 @@ class QHBoxLayout;
 class QLabel;
 class MarkdownHighlighter;
 class NotebookPanel;
+class NotebookWorkflow;
 class ConversationPanel;
 class DocumentTabsController;
 class WindowChromeController;
@@ -130,14 +131,6 @@ private:
     void saveNotebooks();
     void refreshNotebookTree();
     void selectNavigationPage(int index);
-    void createNotebook();
-    void addExistingNotebook();
-    void createNotebookFolder();
-    void createNotebookNote();
-    void renameNotebookItem(
-        const QString& path, int nodeType);
-    void deleteNotebookItem(
-        const QString& path, int nodeType);
     void updateDocumentPathsAfterRename(const QString& oldPath,
                                         const QString& newPath,
                                         bool directory);
@@ -157,7 +150,6 @@ private:
     void sendAiMessage();
     bool ensureAiRequestConfig();
     Conversation* currentAiConversation();
-    QString selectedNotebookDirectory() const;
     void applyTheme();
     void updateWindowTitle();
     void updateDocumentStatus();
@@ -271,6 +263,7 @@ private:
     QToolBar* m_navigationActivityBar = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
+    NotebookWorkflow* m_notebookWorkflow = nullptr;
     ConversationPanel* m_conversationPanel = nullptr;
     QGridLayout* m_workspaceLayout = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
