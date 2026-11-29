@@ -7,6 +7,7 @@
 #include "ai/ConversationController.h"
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
+#include "notebooks/NotebookPanel.h"
 #include "preview/MarkdownPreviewBridge.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
@@ -359,14 +360,6 @@ QIcon markdownEditorApplicationIcon()
 constexpr int kHeadingLineRole = Qt::UserRole;
 constexpr int kHeadingIndexRole = Qt::UserRole + 1;
 constexpr int kHeadingLevelRole = Qt::UserRole + 2;
-constexpr int kNotebookTypeRole = Qt::UserRole + 10;
-constexpr int kNotebookPathRole = Qt::UserRole + 11;
-
-enum class NotebookNodeType {
-    Notebook = 1,
-    Folder = 2,
-    Note = 3
-};
 
 bool isMarkdownFile(const QFileInfo& fileInfo)
 {
@@ -1933,17 +1926,8 @@ void MarkdownEditorWindow::createOutlineDock()
     m_aiDock = createNavigationDock(
         tr("AI 对话"), QStringLiteral("AIConversationDock"));
 
-    m_notebookTree = new HeadingTreeWidget(m_notebookDock);
-    m_notebookTree->setObjectName(QStringLiteral("NotebookTree"));
-    m_notebookTree->setHeaderHidden(true);
-    m_notebookTree->setIndentation(16);
-    m_notebookTree->setUniformRowHeights(true);
-    m_notebookTree->setAnimated(true);
-    m_notebookTree->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_notebookTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_notebookTree->setTextElideMode(Qt::ElideRight);
-    m_notebookTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_notebookDock->setWidget(m_notebookTree);
+    m_notebookPanel = new NotebookPanel(m_notebookDock);
+    m_notebookDock->setWidget(m_notebookPanel);
 
     m_outlineTree = new HeadingTreeWidget(m_outlineDock);
     m_outlineTree->setObjectName(QStringLiteral("HeadingOutline"));
@@ -2005,10 +1989,28 @@ void MarkdownEditorWindow::createOutlineDock()
     aiNavigationLayout->addWidget(m_aiHistoryList, 1);
     m_aiDock->setWidget(aiNavigationPage);
 
-    connect(m_notebookTree, &QTreeWidget::itemClicked,
-            this, &MarkdownEditorWindow::openNotebookItem);
-    connect(m_notebookTree, &QTreeWidget::customContextMenuRequested,
-            this, &MarkdownEditorWindow::showNotebookContextMenu);
+    connect(m_notebookPanel, &NotebookPanel::openNoteRequested,
+            this, &MarkdownEditorWindow::openMarkdownFile);
+    connect(m_notebookPanel, &NotebookPanel::createFolderRequested,
+            this, &MarkdownEditorWindow::createNotebookFolder);
+    connect(m_notebookPanel, &NotebookPanel::createNoteRequested,
+            this, &MarkdownEditorWindow::createNotebookNote);
+    connect(m_notebookPanel, &NotebookPanel::refreshRequested,
+            this, &MarkdownEditorWindow::refreshNotebookTree);
+    connect(m_notebookPanel, &NotebookPanel::openLocationRequested,
+            this, [](const QString& path) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+            });
+    connect(m_notebookPanel, &NotebookPanel::renameRequested,
+            this, [this](const QString& path,
+                         NotebookPanel::NodeType type) {
+                renameNotebookItem(path, static_cast<int>(type));
+            });
+    connect(m_notebookPanel, &NotebookPanel::deleteRequested,
+            this, [this](const QString& path,
+                         NotebookPanel::NodeType type) {
+                deleteNotebookItem(path, static_cast<int>(type));
+            });
 
     connect(m_outlineTree, &QTreeWidget::currentItemChanged,
             this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
@@ -2145,160 +2147,17 @@ void MarkdownEditorWindow::saveNotebooks()
 
 void MarkdownEditorWindow::refreshNotebookTree()
 {
-    if (!m_notebookTree) {
-        return;
-    }
-    QSet<QString> expandedPaths;
-    QString selectedPath;
-    if (QTreeWidgetItem* selected = m_notebookTree->currentItem()) {
-        selectedPath = selected->data(0, kNotebookPathRole).toString();
-    }
-    std::function<void(QTreeWidgetItem*)> collectExpanded =
-        [&](QTreeWidgetItem* item) {
-            if (item->isExpanded()) {
-                expandedPaths.insert(
-                    item->data(0, kNotebookPathRole).toString());
-            }
-            for (int index = 0; index < item->childCount(); ++index) {
-                collectExpanded(item->child(index));
-            }
-        };
-    for (int index = 0; index < m_notebookTree->topLevelItemCount();
-         ++index) {
-        collectExpanded(m_notebookTree->topLevelItem(index));
-    }
-
-    const QSignalBlocker blocker(m_notebookTree);
-    m_notebookTree->clear();
-    const QIcon notebookIcon = themedIcon(
-        QStringLiteral("ic_fluent_notebook_20_regular"), 14);
-    const QIcon folderIcon = themedIcon(
-        QStringLiteral("ic_fluent_folder_20_regular"), 14);
-    const QIcon noteIcon = themedIcon(
-        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
-
-    std::function<void(QTreeWidgetItem*, const QDir&)> addDirectory =
-        [&](QTreeWidgetItem* parent, const QDir& directory) {
-            QFileInfoList entries = directory.entryInfoList(
-                QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
-                QDir::Name | QDir::IgnoreCase);
-            std::sort(
-                entries.begin(), entries.end(),
-                [](const QFileInfo& left, const QFileInfo& right) {
-                    if (left.isDir() != right.isDir()) {
-                        return left.isDir();
-                    }
-                    return QString::compare(
-                        left.fileName(), right.fileName(),
-                        Qt::CaseInsensitive) < 0;
-                });
-            for (const QFileInfo& entry : entries) {
-                if (entry.isHidden()) {
-                    continue;
-                }
-                if (entry.isDir()) {
-                    auto* folder = new QTreeWidgetItem(parent);
-                    folder->setText(0, entry.fileName());
-                    folder->setIcon(0, folderIcon);
-                    folder->setData(
-                        0, kNotebookTypeRole,
-                        static_cast<int>(NotebookNodeType::Folder));
-                    folder->setData(
-                        0, kNotebookPathRole, entry.absoluteFilePath());
-                    folder->setToolTip(
-                        0, QDir::toNativeSeparators(entry.absoluteFilePath()));
-                    addDirectory(folder, QDir(entry.absoluteFilePath()));
-                } else {
-                    const QString suffix = entry.suffix().toLower();
-                    if (suffix != QStringLiteral("md")
-                        && suffix != QStringLiteral("markdown")
-                        && suffix != QStringLiteral("mdown")) {
-                        continue;
-                    }
-                    auto* note = new QTreeWidgetItem(parent);
-                    note->setText(0, entry.fileName());
-                    note->setIcon(0, noteIcon);
-                    note->setData(
-                        0, kNotebookTypeRole,
-                        static_cast<int>(NotebookNodeType::Note));
-                    note->setData(
-                        0, kNotebookPathRole, entry.absoluteFilePath());
-                    note->setToolTip(
-                        0, QDir::toNativeSeparators(entry.absoluteFilePath()));
-                }
-            }
-        };
-
-    for (const NotebookInfo& notebook :
-         m_notebookRepository.notebooks()) {
-        auto* notebookItem = new QTreeWidgetItem(m_notebookTree);
-        notebookItem->setText(0, notebook.name);
-        notebookItem->setIcon(0, notebookIcon);
-        notebookItem->setData(
-            0, kNotebookTypeRole,
-            static_cast<int>(NotebookNodeType::Notebook));
-        notebookItem->setData(
-            0, kNotebookPathRole, notebook.rootPath);
-        notebookItem->setToolTip(
-            0, QDir::toNativeSeparators(notebook.rootPath));
-        addDirectory(notebookItem, QDir(notebook.rootPath));
-    }
-
-    std::function<void(QTreeWidgetItem*)> restoreState =
-        [&](QTreeWidgetItem* item) {
-            const QString path =
-                item->data(0, kNotebookPathRole).toString();
-            item->setExpanded(
-                expandedPaths.isEmpty()
-                    ? (item->parent() == nullptr
-                       || item->parent()->parent() == nullptr)
-                    : expandedPaths.contains(path));
-            for (int index = 0; index < item->childCount(); ++index) {
-                restoreState(item->child(index));
-            }
-        };
-    for (int index = 0; index < m_notebookTree->topLevelItemCount();
-         ++index) {
-        restoreState(m_notebookTree->topLevelItem(index));
-    }
-
-    if (!selectedPath.isEmpty()) {
-        std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findPath =
-            [&](QTreeWidgetItem* item) -> QTreeWidgetItem* {
-                if (item->data(0, kNotebookPathRole).toString()
-                    == selectedPath) {
-                    return item;
-                }
-                for (int index = 0; index < item->childCount(); ++index) {
-                    if (QTreeWidgetItem* found =
-                            findPath(item->child(index))) {
-                        return found;
-                    }
-                }
-                return nullptr;
-            };
-        for (int index = 0; index < m_notebookTree->topLevelItemCount();
-             ++index) {
-            if (QTreeWidgetItem* found =
-                    findPath(m_notebookTree->topLevelItem(index))) {
-                m_notebookTree->setCurrentItem(found);
-                break;
-            }
-        }
+    if (m_notebookPanel) {
+        m_notebookPanel->refresh(m_notebookRepository.notebooks());
     }
 }
 
 QString MarkdownEditorWindow::selectedNotebookDirectory() const
 {
-    QTreeWidgetItem* item =
-        m_notebookTree ? m_notebookTree->currentItem() : nullptr;
-    QString path = item
-        ? item->data(0, kNotebookPathRole).toString() : QString();
-    if (path.isEmpty() && !m_notebookRepository.isEmpty()) {
-        path = m_notebookRepository.firstRootPath();
-    }
-    const QFileInfo info(path);
-    return info.isFile() ? info.absolutePath() : info.absoluteFilePath();
+    return m_notebookPanel
+        ? m_notebookPanel->selectedDirectory(
+              m_notebookRepository.firstRootPath())
+        : QString();
 }
 
 void MarkdownEditorWindow::createNotebook()
@@ -2427,107 +2286,19 @@ void MarkdownEditorWindow::createNotebookNote()
     openMarkdownFile(path);
 }
 
-void MarkdownEditorWindow::openNotebookItem(QTreeWidgetItem* item)
+void MarkdownEditorWindow::renameNotebookItem(
+    const QString& oldPath, int nodeType)
 {
-    if (!item) {
-        return;
-    }
-    const int type = item->data(0, kNotebookTypeRole).toInt();
-    const QString path = item->data(0, kNotebookPathRole).toString();
-    if (type == static_cast<int>(NotebookNodeType::Note)) {
-        openMarkdownFile(path);
-    } else if (type == static_cast<int>(NotebookNodeType::Folder)
-               || type == static_cast<int>(NotebookNodeType::Notebook)) {
-        item->setExpanded(!item->isExpanded());
-    }
-}
-
-void MarkdownEditorWindow::showNotebookContextMenu(const QPoint& position)
-{
-    if (!m_notebookTree) {
-        return;
-    }
-    QTreeWidgetItem* item = m_notebookTree->itemAt(position);
-    if (!item) {
-        return;
-    }
-    m_notebookTree->setCurrentItem(item);
-
-    const auto nodeType = static_cast<NotebookNodeType>(
-        item->data(0, kNotebookTypeRole).toInt());
-    const QString path =
-        item->data(0, kNotebookPathRole).toString();
-    if (path.isEmpty()) {
-        return;
-    }
-
-    QMenu menu(m_notebookTree);
-    if (nodeType == NotebookNodeType::Notebook) {
-        menu.addAction(m_newNotebookFolderAction);
-        menu.addAction(m_newNotebookNoteAction);
-        menu.addSeparator();
-        menu.addAction(tr("在资源管理器中打开"), this, [path] {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-        });
-        menu.addAction(m_refreshNotebooksAction);
-        menu.addSeparator();
-        menu.addAction(tr("重命名"), this, [this, item] {
-            renameNotebookItem(item);
-        });
-        menu.addAction(tr("删除"), this, [this, item] {
-            deleteNotebookItem(item);
-        });
-    } else if (nodeType == NotebookNodeType::Folder) {
-        menu.addAction(m_newNotebookFolderAction);
-        menu.addAction(m_newNotebookNoteAction);
-        menu.addSeparator();
-        menu.addAction(tr("在资源管理器中打开"), this, [path] {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-        });
-        menu.addSeparator();
-        menu.addAction(tr("重命名"), this, [this, item] {
-            renameNotebookItem(item);
-        });
-        menu.addAction(tr("删除"), this, [this, item] {
-            deleteNotebookItem(item);
-        });
-    } else if (nodeType == NotebookNodeType::Note) {
-        menu.addAction(tr("打开"), this, [this, path] {
-            openMarkdownFile(path);
-        });
-        menu.addAction(tr("在资源管理器中显示"), this, [path] {
-            QDesktopServices::openUrl(
-                QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-        });
-        menu.addSeparator();
-        menu.addAction(tr("重命名"), this, [this, item] {
-            renameNotebookItem(item);
-        });
-        menu.addAction(tr("删除"), this, [this, item] {
-            deleteNotebookItem(item);
-        });
-    }
-
-    if (!menu.isEmpty()) {
-        menu.exec(m_notebookTree->viewport()->mapToGlobal(position));
-    }
-}
-
-void MarkdownEditorWindow::renameNotebookItem(QTreeWidgetItem* item)
-{
-    if (!item) {
-        return;
-    }
-    const auto nodeType = static_cast<NotebookNodeType>(
-        item->data(0, kNotebookTypeRole).toInt());
-    const QString oldPath =
-        item->data(0, kNotebookPathRole).toString();
     if (oldPath.isEmpty()) {
         return;
     }
 
-    if (nodeType == NotebookNodeType::Notebook) {
-        const QString currentName = item->text(0);
+    if (nodeType
+        == static_cast<int>(NotebookPanel::NodeType::Notebook)) {
+        const NotebookInfo* notebook =
+            m_notebookRepository.findRoot(oldPath);
+        const QString currentName = notebook
+            ? notebook->name : QFileInfo(oldPath).fileName();
         bool accepted = false;
         const QString newName = QInputDialog::getText(
             this, tr("重命名笔记本"), tr("笔记本名称："),
@@ -2601,48 +2372,22 @@ void MarkdownEditorWindow::renameNotebookItem(QTreeWidgetItem* item)
 
     updateDocumentPathsAfterRename(oldPath, newPath, directory);
     refreshNotebookTree();
-
-    std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findPath =
-        [&](QTreeWidgetItem* candidate) -> QTreeWidgetItem* {
-            if (pathsEqual(
-                    candidate->data(0, kNotebookPathRole).toString(),
-                    newPath)) {
-                return candidate;
-            }
-            for (int index = 0; index < candidate->childCount(); ++index) {
-                if (QTreeWidgetItem* found = findPath(candidate->child(index))) {
-                    return found;
-                }
-            }
-            return nullptr;
-        };
-    for (int index = 0; index < m_notebookTree->topLevelItemCount();
-         ++index) {
-        if (QTreeWidgetItem* renamedItem =
-                findPath(m_notebookTree->topLevelItem(index))) {
-            m_notebookTree->setCurrentItem(renamedItem);
-            m_notebookTree->scrollToItem(renamedItem);
-            break;
-        }
+    if (m_notebookPanel) {
+        m_notebookPanel->selectPath(newPath);
     }
     statusBar()->showMessage(
         tr("已重命名为“%1”").arg(newName), 3000);
 }
 
-void MarkdownEditorWindow::deleteNotebookItem(QTreeWidgetItem* item)
+void MarkdownEditorWindow::deleteNotebookItem(
+    const QString& path, int nodeType)
 {
-    if (!item) {
-        return;
-    }
-    const auto nodeType = static_cast<NotebookNodeType>(
-        item->data(0, kNotebookTypeRole).toInt());
-    const QString path =
-        item->data(0, kNotebookPathRole).toString();
     if (path.isEmpty()) {
         return;
     }
 
-    if (nodeType == NotebookNodeType::Notebook) {
+    if (nodeType
+        == static_cast<int>(NotebookPanel::NodeType::Notebook)) {
         if (const NotebookInfo* notebook =
                 m_notebookRepository.findRoot(path)) {
             const QString notebookName = notebook->name;
@@ -4836,7 +4581,7 @@ void MarkdownEditorWindow::refreshActionIcons()
         refreshAiSendButtonIcon();
     }
     updateWindowChromeIcons();
-    if (m_notebookTree) {
+    if (m_notebookPanel) {
         refreshNotebookTree();
     }
     refreshDocumentTabIcons();

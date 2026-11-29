@@ -2,6 +2,7 @@
 #include "ai/SharedAiConfig.h"
 #include "document/DocumentSessionStore.h"
 #include "notebooks/NotebookRepository.h"
+#include "notebooks/NotebookPanel.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
 
@@ -21,6 +22,7 @@ private slots:
     void roundTripsDocumentSession();
     void managesConversationSelection();
     void resolvesSharedConversationPathOverride();
+    void selectsNotebookDirectory();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -226,6 +228,25 @@ void MarkdownEditorComponentsTest::resolvesSharedConversationPathOverride()
         qputenv(
             "NEBULA_MARKDOWN_AI_CONVERSATIONS_FILE", previous);
     }
+}
+
+void MarkdownEditorComponentsTest::selectsNotebookDirectory()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = directory.filePath(QStringLiteral("notes"));
+    QVERIFY(QDir().mkpath(root));
+    NotebookInfo notebook;
+    notebook.id = QStringLiteral("notebook");
+    notebook.name = QStringLiteral("Notes");
+    notebook.rootPath = root;
+
+    NotebookPanel panel;
+    panel.refresh({notebook});
+    panel.selectPath(root);
+    QCOMPARE(
+        QDir(panel.selectedDirectory()).absolutePath(),
+        QDir(root).absolutePath());
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

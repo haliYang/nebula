@@ -1,0 +1,293 @@
+#include "NotebookPanel.h"
+
+#include "../HeadingTreeWidget.h"
+
+#include <nebula/icons/IconCatalog.h>
+#include <nebula/theme/widget/DesignThemeManager.h>
+
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QMenu>
+#include <QSet>
+#include <QSignalBlocker>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <functional>
+
+namespace {
+constexpr int kNodeTypeRole = Qt::UserRole + 10;
+constexpr int kPathRole = Qt::UserRole + 11;
+
+QIcon themedIcon(const QString& name, int size)
+{
+    return Nebula::Icons::icon(
+        name, size,
+        DesignThemeManager::instance()->color(
+            QStringLiteral("appTextMuted"),
+            QColor(QStringLiteral("#9AA7B8"))));
+}
+} // namespace
+
+NotebookPanel::NotebookPanel(QWidget* parent)
+    : QWidget(parent)
+    , m_tree(new HeadingTreeWidget(this))
+{
+    m_tree->setObjectName(QStringLiteral("NotebookTree"));
+    m_tree->setHeaderHidden(true);
+    m_tree->setIndentation(16);
+    m_tree->setUniformRowHeights(true);
+    m_tree->setAnimated(true);
+    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_tree->setTextElideMode(Qt::ElideRight);
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(m_tree);
+
+    connect(m_tree, &QTreeWidget::itemClicked, this,
+            [this](QTreeWidgetItem* item, int) {
+                if (!item) {
+                    return;
+                }
+                const int type = item->data(0, kNodeTypeRole).toInt();
+                const QString path =
+                    item->data(0, kPathRole).toString();
+                if (type == static_cast<int>(NodeType::Note)) {
+                    emit openNoteRequested(path);
+                } else if (type == static_cast<int>(NodeType::Folder)
+                           || type ==
+                               static_cast<int>(NodeType::Notebook)) {
+                    item->setExpanded(!item->isExpanded());
+                }
+            });
+    connect(m_tree, &QTreeWidget::customContextMenuRequested,
+            this, &NotebookPanel::showContextMenu);
+}
+
+void NotebookPanel::refresh(
+    const QVector<NotebookInfo>& notebooks)
+{
+    QSet<QString> expandedPaths;
+    const QString selectedPath = m_tree->currentItem()
+        ? m_tree->currentItem()->data(0, kPathRole).toString()
+        : QString();
+
+    std::function<void(QTreeWidgetItem*)> collectExpanded =
+        [&](QTreeWidgetItem* item) {
+            if (item->isExpanded()) {
+                expandedPaths.insert(
+                    item->data(0, kPathRole).toString());
+            }
+            for (int index = 0; index < item->childCount(); ++index) {
+                collectExpanded(item->child(index));
+            }
+        };
+    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
+        collectExpanded(m_tree->topLevelItem(index));
+    }
+
+    const QSignalBlocker blocker(m_tree);
+    m_tree->clear();
+    const QIcon notebookIcon = themedIcon(
+        QStringLiteral("ic_fluent_notebook_20_regular"), 14);
+    const QIcon folderIcon = themedIcon(
+        QStringLiteral("ic_fluent_folder_20_regular"), 14);
+    const QIcon noteIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
+
+    std::function<void(QTreeWidgetItem*, const QDir&)> addDirectory =
+        [&](QTreeWidgetItem* parent, const QDir& directory) {
+            QFileInfoList entries = directory.entryInfoList(
+                QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
+                QDir::Name | QDir::IgnoreCase);
+            std::sort(
+                entries.begin(), entries.end(),
+                [](const QFileInfo& left, const QFileInfo& right) {
+                    if (left.isDir() != right.isDir()) {
+                        return left.isDir();
+                    }
+                    return QString::compare(
+                               left.fileName(), right.fileName(),
+                               Qt::CaseInsensitive) < 0;
+                });
+            for (const QFileInfo& entry : entries) {
+                if (entry.isHidden()) {
+                    continue;
+                }
+                if (entry.isDir()) {
+                    auto* folder = new QTreeWidgetItem(parent);
+                    folder->setText(0, entry.fileName());
+                    folder->setIcon(0, folderIcon);
+                    folder->setData(
+                        0, kNodeTypeRole,
+                        static_cast<int>(NodeType::Folder));
+                    folder->setData(
+                        0, kPathRole, entry.absoluteFilePath());
+                    folder->setToolTip(
+                        0,
+                        QDir::toNativeSeparators(
+                            entry.absoluteFilePath()));
+                    addDirectory(
+                        folder, QDir(entry.absoluteFilePath()));
+                    continue;
+                }
+                const QString suffix = entry.suffix().toLower();
+                if (suffix != QStringLiteral("md")
+                    && suffix != QStringLiteral("markdown")
+                    && suffix != QStringLiteral("mdown")) {
+                    continue;
+                }
+                auto* note = new QTreeWidgetItem(parent);
+                note->setText(0, entry.fileName());
+                note->setIcon(0, noteIcon);
+                note->setData(
+                    0, kNodeTypeRole,
+                    static_cast<int>(NodeType::Note));
+                note->setData(
+                    0, kPathRole, entry.absoluteFilePath());
+                note->setToolTip(
+                    0,
+                    QDir::toNativeSeparators(
+                        entry.absoluteFilePath()));
+            }
+        };
+
+    for (const NotebookInfo& notebook : notebooks) {
+        auto* notebookItem = new QTreeWidgetItem(m_tree);
+        notebookItem->setText(0, notebook.name);
+        notebookItem->setIcon(0, notebookIcon);
+        notebookItem->setData(
+            0, kNodeTypeRole,
+            static_cast<int>(NodeType::Notebook));
+        notebookItem->setData(0, kPathRole, notebook.rootPath);
+        notebookItem->setToolTip(
+            0, QDir::toNativeSeparators(notebook.rootPath));
+        addDirectory(notebookItem, QDir(notebook.rootPath));
+    }
+
+    std::function<void(QTreeWidgetItem*)> restoreState =
+        [&](QTreeWidgetItem* item) {
+            const QString path =
+                item->data(0, kPathRole).toString();
+            item->setExpanded(
+                expandedPaths.isEmpty()
+                    ? (item->parent() == nullptr
+                       || item->parent()->parent() == nullptr)
+                    : expandedPaths.contains(path));
+            for (int index = 0; index < item->childCount(); ++index) {
+                restoreState(item->child(index));
+            }
+        };
+    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
+        restoreState(m_tree->topLevelItem(index));
+    }
+    if (!selectedPath.isEmpty()) {
+        selectPath(selectedPath);
+    }
+}
+
+QString NotebookPanel::selectedDirectory(
+    const QString& fallback) const
+{
+    QString path;
+    if (QTreeWidgetItem* item = m_tree->currentItem()) {
+        path = item->data(0, kPathRole).toString();
+    }
+    if (path.isEmpty()) {
+        path = fallback;
+    }
+    const QFileInfo info(path);
+    return info.isFile() ? info.absolutePath() : info.absoluteFilePath();
+}
+
+void NotebookPanel::selectPath(const QString& path)
+{
+    if (QTreeWidgetItem* item = findPath(path)) {
+        m_tree->setCurrentItem(item);
+        m_tree->scrollToItem(item);
+    }
+}
+
+QTreeWidgetItem* NotebookPanel::findPath(
+    const QString& path) const
+{
+    std::function<QTreeWidgetItem*(QTreeWidgetItem*)> find =
+        [&](QTreeWidgetItem* item) -> QTreeWidgetItem* {
+            if (item->data(0, kPathRole).toString() == path) {
+                return item;
+            }
+            for (int index = 0; index < item->childCount(); ++index) {
+                if (QTreeWidgetItem* found = find(item->child(index))) {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
+        if (QTreeWidgetItem* found =
+                find(m_tree->topLevelItem(index))) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+void NotebookPanel::showContextMenu(const QPoint& position)
+{
+    QTreeWidgetItem* item = m_tree->itemAt(position);
+    if (!item) {
+        return;
+    }
+    m_tree->setCurrentItem(item);
+    const auto type =
+        static_cast<NodeType>(item->data(0, kNodeTypeRole).toInt());
+    const QString path =
+        item->data(0, kPathRole).toString();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    QMenu menu(m_tree);
+    if (type == NodeType::Notebook
+        || type == NodeType::Folder) {
+        menu.addAction(tr("新建文件夹"), this,
+                       &NotebookPanel::createFolderRequested);
+        menu.addAction(tr("新建笔记"), this,
+                       &NotebookPanel::createNoteRequested);
+        menu.addSeparator();
+        menu.addAction(tr("在资源管理器中打开"), this,
+                       [this, path] {
+                           emit openLocationRequested(path);
+                       });
+        if (type == NodeType::Notebook) {
+            menu.addAction(tr("刷新"), this,
+                           &NotebookPanel::refreshRequested);
+        }
+        menu.addSeparator();
+    } else {
+        menu.addAction(tr("打开"), this, [this, path] {
+            emit openNoteRequested(path);
+        });
+        menu.addAction(tr("在资源管理器中显示"), this,
+                       [this, path] {
+                           emit openLocationRequested(
+                               QFileInfo(path).absolutePath());
+                       });
+        menu.addSeparator();
+    }
+    menu.addAction(tr("重命名"), this, [this, path, type] {
+        emit renameRequested(path, type);
+    });
+    menu.addAction(tr("删除"), this, [this, path, type] {
+        emit deleteRequested(path, type);
+    });
+    menu.exec(m_tree->viewport()->mapToGlobal(position));
+}

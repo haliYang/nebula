@@ -31,6 +31,7 @@ class QHBoxLayout;
 class QLabel;
 class QListWidget;
 class MarkdownHighlighter;
+class NotebookPanel;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class MarkdownRuntime;
@@ -143,10 +144,10 @@ private:
     void addExistingNotebook();
     void createNotebookFolder();
     void createNotebookNote();
-    void openNotebookItem(QTreeWidgetItem* item);
-    void showNotebookContextMenu(const QPoint& position);
-    void renameNotebookItem(QTreeWidgetItem* item);
-    void deleteNotebookItem(QTreeWidgetItem* item);
+    void renameNotebookItem(
+        const QString& path, int nodeType);
+    void deleteNotebookItem(
+        const QString& path, int nodeType);
     void updateDocumentPathsAfterRename(const QString& oldPath,
                                         const QString& newPath,
                                         bool directory);
@@ -310,7 +311,7 @@ private:
     QAction* m_aiNavAction = nullptr;
     QToolBar* m_navigationActivityBar = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
-    QTreeWidget* m_notebookTree = nullptr;
+    NotebookPanel* m_notebookPanel = nullptr;
     QPushButton* m_aiNewConversationButton = nullptr;
     QListWidget* m_aiHistoryList = nullptr;
     QDockWidget* m_openDocumentsDock = nullptr;
