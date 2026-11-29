@@ -136,6 +136,11 @@ void MarkdownHighlighter::setThemePalette(
     const QColor& string,
     const QColor& codeBackground)
 {
+    if (m_text == text && m_accent == accent && m_muted == muted
+        && m_code == code && m_string == string
+        && m_codeBackground == codeBackground) {
+        return;
+    }
     m_text = text;
     m_accent = accent;
     m_muted = muted;
@@ -158,6 +163,8 @@ void MarkdownHighlighter::applyRule(const Rule& rule, const QString& text)
 void MarkdownHighlighter::highlightBlock(const QString& text)
 {
     static constexpr int insideFenceState = 1;
+    static const QRegularExpression listMarker(
+        QStringLiteral("^\\s*(?:[-*+]|\\d+\\.)\\s+"));
     const QString trimmed = text.trimmed();
 
     if (previousBlockState() == insideFenceState) {
@@ -180,16 +187,14 @@ void MarkdownHighlighter::highlightBlock(const QString& text)
 
     setCurrentBlockState(0);
 
-    if (text.trimmed().startsWith(QLatin1Char('#'))) {
+    if (trimmed.startsWith(QLatin1Char('#'))) {
         setFormat(0, text.size(), m_headingFormat);
     }
 
-    if (text.trimmed().startsWith(QLatin1Char('>'))) {
+    if (trimmed.startsWith(QLatin1Char('>'))) {
         setFormat(0, text.size(), m_quoteFormat);
     }
 
-    const QRegularExpression listMarker(
-        QStringLiteral("^\\s*(?:[-*+]|\\d+\\.)\\s+"));
     const QRegularExpressionMatch listMatch = listMarker.match(text);
     if (listMatch.hasMatch()) {
         setFormat(listMatch.capturedStart(), listMatch.capturedLength(),

@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QPixmap>
 #include <QPointer>
+#include <QStringList>
 #include <QVector>
 
 #include <functional>
@@ -76,6 +77,10 @@ public slots:
     {
         emit mermaidExportRequested(svg, suggestedName);
     }
+    void requestMorePreviewContent()
+    {
+        emit morePreviewContentRequested();
+    }
 
     void reportCurrentHeading(int headingIndex)
     {
@@ -87,6 +92,7 @@ signals:
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
+    void morePreviewContentRequested();
 };
 
 class MarkdownEditorWindow final : public QMainWindow
@@ -130,6 +136,9 @@ private:
     void createOpenDocumentsDock();
     void createStatusBar();
     void setupDocumentTabs();
+    void showDocumentTabContextMenu(const QPoint& position);
+    void showOpenDocumentContextMenu(int row, const QPoint& position);
+    void openPathLocation(const QString& path);
     enum class DocumentTabType {
         Markdown,
         AiConversation,
@@ -140,12 +149,15 @@ private:
                        const QString& title = QString(),
                        bool activate = true,
                        DocumentTabType type = DocumentTabType::Markdown,
-                       const QString& conversationId = QString());
+                       const QString& conversationId = QString(),
+                       bool loading = false);
+    void continueLargeDocumentLoad(quint64 loadSerial);
     void activateDocumentTab(int index);
     void closeDocumentTab(int index);
     void updateDocumentTabPresentation(int index);
     void refreshOpenDocumentsDock();
     void configureDocumentTab(int index);
+    void connectDocumentDirtyTracking(QTextDocument* document);
     void refreshDocumentTabIcons();
     void storeActiveDocumentState();
     void applyHighlighterTheme();
@@ -176,6 +188,7 @@ private:
     void loadAiConversations();
     void saveAiConversations();
     void refreshAiHistoryList();
+    void deleteAiConversation(int index);
     int ensureAiConversationTab(
         bool activate,
         const QString& conversationId = QString());
@@ -208,6 +221,13 @@ private:
     void refreshActionIcons();
     void schedulePreview();
     void renderPreview();
+    void renderWebPreviewHtml(const QString& html,
+                              const QUrl& baseUrl,
+                              bool forceFastMode = false,
+                              int* nextHeadingIndex = nullptr);
+    bool isPreviewVisible() const;
+    void showLargeDocumentPreviewHint();
+    void showLoadingDocumentPreviewHint(int percentage);
     void exportHtml();
     void exportPdf();
     void renderExportPage(
@@ -226,9 +246,17 @@ private:
     void toggleWebEngineDevTools();
     MarkdownRenderer::RenderOptions renderOptions() const;
     QString buildWebPreviewDocument(const QString& html) const;
+    QString buildFastWebPreviewDocument(const QString& html) const;
     QString buildQmlPreviewFragment(const QString& html) const;
-    QString injectHeadingAnchors(const QString& html) const;
+    QString injectHeadingAnchors(
+        const QString& html, int* nextHeadingIndex = nullptr) const;
     QString buildPreviewDocument(const QString& html) const;
+    void scheduleFastPreviewAppend();
+    void appendNextFastPreviewChunk();
+    bool updateFastPreviewSections(
+        const QStringList& sections, const QUrl& baseUrl);
+    void startFastPreviewFromSource(
+        const QString& markdown, bool autoAppend);
     void updateHeadingOutline();
     void jumpToHeading(QTreeWidgetItem* item);
     void jumpPreviewToHeading(int headingIndex, const QString& title);
@@ -269,6 +297,8 @@ private:
     MarkdownPreviewBridge* m_previewBridge = nullptr;
     QQuickWidget* m_qmlPreview = nullptr;
     QStackedWidget* m_previewStack = nullptr;
+    QWidget* m_previewNoticePage = nullptr;
+    QLabel* m_previewNoticeLabel = nullptr;
     QSplitter* m_previewSplitter = nullptr;
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
@@ -280,6 +310,7 @@ private:
     QHBoxLayout* m_editorHeaderLayout = nullptr;
     QPixmap m_themeSnapshot;
     QTimer* m_renderTimer = nullptr;
+    QTimer* m_outlineTimer = nullptr;
     QTimer* m_scrollSyncTimer = nullptr;
     QTimer* m_aiTranscriptTimer = nullptr;
 
@@ -324,8 +355,9 @@ private:
     QLabel* m_documentLabel = nullptr;
     QLabel* m_rendererLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;
+    QDockWidget* m_notebookDock = nullptr;
+    QDockWidget* m_aiDock = nullptr;
     QActionGroup* m_navigationActionGroup = nullptr;
-    QStackedWidget* m_navigationStack = nullptr;
     QAction* m_notebooksNavAction = nullptr;
     QAction* m_outlineNavAction = nullptr;
     QAction* m_aiNavAction = nullptr;
@@ -375,6 +407,10 @@ private:
         int cursorPosition = 0;
         int scrollValue = 0;
         bool dirty = false;
+        bool loading = false;
+        quint64 loadSerial = 0;
+        QString loadContent;
+        int loadOffset = 0;
     };
     QVector<DocumentTab*> m_documents;
     int m_currentDocumentIndex = -1;
@@ -392,6 +428,7 @@ private:
     bool m_aiBusy = false;
     MarkdownRenderer::Backend m_backend =
         MarkdownRenderer::Backend::WebEngine;
+    LayoutMode m_layoutMode = LayoutMode::Split;
     struct OutlineEntry {
         int line = 0;
         int level = 1;
@@ -407,11 +444,28 @@ private:
         }
     };
     QVector<OutlineEntry> m_outlineEntries;
-    bool m_outlineNeedsRefresh = false;
+    bool m_outlineNeedsRefresh = true;
     QString m_qmlPreviewHtml;
     int m_qmlJumpSerial = 0;
     int m_qmlScrollSerial = 0;
     int m_pendingWebHeading = -1;
+    bool m_previewStale = true;
+    bool m_largePreviewPlaceholderShown = false;
+    bool m_largeOutlinePlaceholderShown = false;
+    bool m_webPreviewReady = false;
+    bool m_webPreviewShellDirty = true;
+    bool m_webPreviewFastMode = false;
+    QString m_pendingWebPreviewHtml;
+    QStringList m_pendingFastPreviewChunks;
+    QStringList m_fastPreviewSources;
+    quint64 m_fastPreviewSerial = 0;
+    int m_nextFastHeadingIndex = 0;
+    int m_fastPreviewRenderedCount = 0;
+    bool m_fastPreviewComplete = false;
+    bool m_fastPreviewAppendScheduled = false;
+    bool m_fastPreviewAutoAppend = false;
+    int m_fastPreviewAppendBatchRemaining = 0;
+    quint64 m_nextLoadSerial = 1;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_dirty = false;

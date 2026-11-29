@@ -19,6 +19,7 @@
 #include <QColor>
 #include <QCloseEvent>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -27,6 +28,7 @@
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -73,6 +75,8 @@
 #include <QStatusBar>
 #include <QTabBar>
 #include <QStyle>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
 #include <QTextBlock>
 #include <QTextBlockFormat>
 #include <QTextBrowser>
@@ -118,6 +122,285 @@
 #endif
 
 namespace {
+constexpr int kMediumDocumentCharacters = 250000;
+constexpr int kAutomaticPreviewCharacterLimit = 1500000;
+constexpr int kFastPreviewCharacterLimit = 128000;
+constexpr int kChunkedLoadCharacterLimit = 500000;
+constexpr int kSyntaxHighlightCharacterLimit = 250000;
+constexpr int kInitialLoadChunkCharacters = 65536;
+constexpr int kLoadChunkCharacters = 131072;
+constexpr int kLoadFrameBudgetMs = 10;
+constexpr int kFastPreviewChunkCharacters = 65536;
+
+bool isAtxHeading(const QString& line)
+{
+    int index = 0;
+    while (index < line.size() && index < 3
+           && line.at(index) == QLatin1Char(' ')) {
+        ++index;
+    }
+    if (index >= line.size() || line.at(index) != QLatin1Char('#')) {
+        return false;
+    }
+    int markers = 0;
+    while (index < line.size() && line.at(index) == QLatin1Char('#')) {
+        ++index;
+        ++markers;
+    }
+    return markers >= 1 && markers <= 6
+        && index < line.size()
+        && line.at(index).isSpace();
+}
+
+QStringList splitMarkdownForFastPreview(
+    const QString& markdown, int targetCharacters)
+{
+    QStringList chunks;
+    QString current;
+    current.reserve(qMax(targetCharacters * 2, 4096));
+    int lineStart = 0;
+    bool insideFence = false;
+    QChar fenceCharacter;
+    while (lineStart < markdown.size()) {
+        int lineEnd = markdown.indexOf(QLatin1Char('\n'), lineStart);
+        const bool hasNewline = lineEnd >= 0;
+        if (!hasNewline) {
+            lineEnd = markdown.size();
+        }
+        const QString line =
+            markdown.mid(lineStart, lineEnd - lineStart);
+        const QString trimmed = line.trimmed();
+        const bool fenceLine =
+            trimmed.startsWith(QStringLiteral("```"))
+            || trimmed.startsWith(QStringLiteral("~~~"));
+        if (!insideFence && current.size() >= targetCharacters
+            && isAtxHeading(line)) {
+            chunks.append(current);
+            current.clear();
+        }
+        current += line;
+        if (hasNewline) {
+            current += QLatin1Char('\n');
+        }
+        if (fenceLine) {
+            const QChar marker = trimmed.at(0);
+            if (!insideFence) {
+                insideFence = true;
+                fenceCharacter = marker;
+            } else if (marker == fenceCharacter) {
+                insideFence = false;
+            }
+        }
+        lineStart = lineEnd + (hasNewline ? 1 : 0);
+    }
+    if (!current.isEmpty()) {
+        chunks.append(current);
+    }
+    return chunks;
+}
+
+QString fastPreviewSectionHtml(const QString& html, int index)
+{
+    return QStringLiteral(
+        "<section class=\"nebula-preview-section\" "
+        "data-nebula-section-index=\"%1\">%2</section>")
+        .arg(index)
+        .arg(html);
+}
+
+class ClosableListWidget;
+
+class ClosableListDelegate final : public QStyledItemDelegate
+{
+public:
+    explicit ClosableListDelegate(
+        ClosableListWidget* list)
+        : m_list(list)
+    {
+    }
+
+    void paint(QPainter* painter,
+               const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override;
+
+private:
+    ClosableListWidget* m_list;
+};
+
+class ClosableListWidget final : public QListWidget
+{
+public:
+    using CloseHandler = std::function<void(int)>;
+    using ContextMenuHandler =
+        std::function<void(int, const QPoint&)>;
+
+    explicit ClosableListWidget(QWidget* parent = nullptr)
+        : QListWidget(parent)
+        , m_delegate(new ClosableListDelegate(this))
+    {
+        setMouseTracking(true);
+        setContextMenuPolicy(Qt::CustomContextMenu);
+        setItemDelegate(m_delegate);
+        connect(this, &QWidget::customContextMenuRequested, this,
+                [this](const QPoint& position) {
+                    const int row = indexAt(position).row();
+                    if (row >= 0 && m_contextMenuHandler) {
+                        m_contextMenuHandler(row, mapToGlobal(position));
+                    }
+                });
+    }
+
+    void setCloseHandler(CloseHandler handler)
+    {
+        m_closeHandler = std::move(handler);
+    }
+
+    void setAlwaysShowClose(bool always)
+    {
+        m_alwaysShowClose = always;
+        viewport()->update();
+    }
+
+    bool alwaysShowClose() const
+    {
+        return m_alwaysShowClose;
+    }
+
+    int hoveredRow() const
+    {
+        return m_hoveredRow;
+    }
+
+    void setCloseIcon(const QIcon& icon)
+    {
+        m_closeIcon = icon;
+        viewport()->update();
+    }
+
+    const QIcon& closeIcon() const
+    {
+        return m_closeIcon;
+    }
+
+    bool hoveredCloseButton() const
+    {
+        return m_hoveredCloseButton;
+    }
+
+    void setContextMenuHandler(ContextMenuHandler handler)
+    {
+        m_contextMenuHandler = std::move(handler);
+    }
+
+    QRect closeButtonRect(const QRect& itemRect) const
+    {
+        const int size = 16;
+        return QRect(itemRect.right() - size - 7,
+                     itemRect.center().y() - size / 2,
+                     size, size);
+    }
+
+protected:
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        const QModelIndex index = indexAt(event->pos());
+        const int row = index.row();
+        const bool overClose =
+            index.isValid()
+            && closeButtonRect(visualRect(index)).contains(event->pos());
+        if (row != m_hoveredRow || overClose != m_hoveredCloseButton) {
+            m_hoveredRow = row;
+            m_hoveredCloseButton = overClose;
+            viewport()->update();
+        }
+        QListWidget::mouseMoveEvent(event);
+    }
+
+    void leaveEvent(QEvent* event) override
+    {
+        if (m_hoveredRow >= 0 || m_hoveredCloseButton) {
+            m_hoveredRow = -1;
+            m_hoveredCloseButton = false;
+            viewport()->update();
+        }
+        QListWidget::leaveEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        const QModelIndex index = indexAt(event->pos());
+        if (event->button() == Qt::LeftButton && index.isValid()
+            && closeButtonRect(visualRect(index)).contains(event->pos())
+            && m_closeHandler) {
+            m_closeHandler(index.row());
+            event->accept();
+            return;
+        }
+        QListWidget::mouseReleaseEvent(event);
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        const QModelIndex index = indexAt(event->pos());
+        if (event->button() == Qt::LeftButton && index.isValid()
+            && closeButtonRect(visualRect(index)).contains(event->pos())) {
+            event->accept();
+            return;
+        }
+        if (event->button() == Qt::RightButton) {
+            event->accept();
+            return;
+        }
+        QListWidget::mousePressEvent(event);
+    }
+
+private:
+    ClosableListDelegate* m_delegate;
+    CloseHandler m_closeHandler;
+    ContextMenuHandler m_contextMenuHandler;
+    QIcon m_closeIcon;
+    int m_hoveredRow = -1;
+    bool m_alwaysShowClose = false;
+    bool m_hoveredCloseButton = false;
+};
+
+void ClosableListDelegate::paint(
+    QPainter* painter,
+    const QStyleOptionViewItem& option,
+    const QModelIndex& index) const
+{
+    QStyledItemDelegate::paint(painter, option, index);
+    if (!m_list
+        || (!m_list->alwaysShowClose()
+            && index.row() != m_list->hoveredRow())) {
+        return;
+    }
+    const QRect button = m_list->closeButtonRect(option.rect);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    if (m_list->hoveredCloseButton()) {
+        QColor background = option.palette.color(QPalette::Highlight);
+        background.setAlpha(165);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(background);
+        painter->drawRoundedRect(button, 3, 3);
+    }
+    if (!m_list->closeIcon().isNull()) {
+        m_list->closeIcon().paint(
+            painter, button, Qt::AlignCenter, QIcon::Normal);
+    } else {
+        QPen pen(option.palette.color(QPalette::ButtonText), 1.2);
+        pen.setCapStyle(Qt::RoundCap);
+        painter->setPen(pen);
+        const int inset = 5;
+        painter->drawLine(button.topLeft() + QPoint(inset, inset),
+                          button.bottomRight() - QPoint(inset, inset));
+        painter->drawLine(button.topRight() + QPoint(-inset, inset),
+                          button.bottomLeft() + QPoint(inset, -inset));
+    }
+    painter->restore();
+}
+
 class MarkdownPreviewBrowser final : public QTextBrowser
 {
 public:
@@ -717,6 +1000,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
           QCoreApplication::applicationDirPath(), this))
     , m_aiStore(new ConversationStore(sharedAiConversationPath()))
     , m_renderTimer(new QTimer(this))
+    , m_outlineTimer(new QTimer(this))
     , m_scrollSyncTimer(new QTimer(this))
     , m_aiTranscriptTimer(new QTimer(this))
 {
@@ -756,9 +1040,13 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     loadNotebooks();
 
     m_renderTimer->setSingleShot(true);
-    m_renderTimer->setInterval(110);
+    m_renderTimer->setInterval(120);
     connect(m_renderTimer, &QTimer::timeout,
             this, &MarkdownEditorWindow::renderPreview);
+    m_outlineTimer->setSingleShot(true);
+    m_outlineTimer->setInterval(600);
+    connect(m_outlineTimer, &QTimer::timeout,
+            this, &MarkdownEditorWindow::updateHeadingOutline);
     m_scrollSyncTimer->setSingleShot(true);
     m_scrollSyncTimer->setInterval(16);
     connect(m_scrollSyncTimer, &QTimer::timeout,
@@ -845,6 +1133,11 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         }
         finishAiRequest(tr("已停止"));
     });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        ++m_fastPreviewSerial;
+        m_pendingFastPreviewChunks.clear();
+        m_pendingWebPreviewHtml.clear();
+    });
 
     m_editor->setPlainText(QString::fromUtf8(kWelcomeDocument));
     m_savedContent = m_editor->toPlainText();
@@ -860,25 +1153,20 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         if (m_switchingDocument) {
             return;
         }
-        const QString content = m_editor->toPlainText();
-        m_dirty = content != m_savedContent;
+        bool hasMarkdownTab = false;
         if (m_currentDocumentIndex >= 0) {
             DocumentTab* tab = m_documents.at(m_currentDocumentIndex);
-            if (tab->type == DocumentTabType::AiConversation) {
-                m_savedContent = content;
-                m_dirty = false;
-                tab->savedContent = content;
-                tab->dirty = false;
-            } else {
+            hasMarkdownTab = tab->type == DocumentTabType::Markdown;
+            if (hasMarkdownTab) {
                 tab->filePath = m_currentFile;
-                tab->savedContent = m_savedContent;
-                tab->dirty = m_dirty;
             }
             updateDocumentTabPresentation(m_currentDocumentIndex);
         }
         updateWindowTitle();
         updateDocumentStatus();
-        schedulePreview();
+        if (hasMarkdownTab) {
+            schedulePreview();
+        }
     });
     connect(m_editor, &QPlainTextEdit::cursorPositionChanged,
             this, &MarkdownEditorWindow::updateCursorStatus);
@@ -898,7 +1186,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         updateDocumentTabPresentation(m_currentDocumentIndex);
     }
     restoreSession();
-    ensureAiConversationTab(false);
     refreshAiHistoryList();
 
     m_windowBorderOverlay = new MarkdownWindowBorderOverlay(this);
@@ -961,11 +1248,128 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
 #endif
     const QString content = stream.readAll();
 
+    if (content.size() > kChunkedLoadCharacterLimit) {
+        const QString title = QFileInfo(filePath).fileName();
+        const int index = addDocumentTab(
+            content.left(kInitialLoadChunkCharacters),
+            absolutePath,
+            title,
+            true,
+            DocumentTabType::Markdown,
+            QString(),
+            true);
+        DocumentTab* tab = m_documents.at(index);
+        tab->savedContent = content;
+        tab->dirty = false;
+        tab->loadContent = content;
+        tab->loadOffset = qMin(content.size(), kInitialLoadChunkCharacters);
+        tab->loadSerial = m_nextLoadSerial++;
+        startFastPreviewFromSource(
+            content,
+            content.size() <= kAutomaticPreviewCharacterLimit);
+        showLoadingDocumentPreviewHint(
+            tab->loadOffset * 100 / qMax(1, content.size()));
+        statusBar()->showMessage(
+            tr("正在加载 %1：%2%")
+                .arg(title)
+                .arg(tab->loadOffset * 100 / qMax(1, content.size())),
+            0);
+        const quint64 loadSerial = tab->loadSerial;
+        QTimer::singleShot(0, this, [this, loadSerial] {
+            continueLargeDocumentLoad(loadSerial);
+        });
+        return true;
+    }
+
     addDocumentTab(
         content, absolutePath, QFileInfo(filePath).fileName());
     statusBar()->showMessage(
         tr("已打开 %1").arg(QFileInfo(filePath).fileName()), 3000);
     return true;
+}
+
+void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
+{
+    DocumentTab* tab = nullptr;
+    int tabIndex = -1;
+    for (int index = 0; index < m_documents.size(); ++index) {
+        if (m_documents.at(index)->loadSerial == loadSerial) {
+            tab = m_documents.at(index);
+            tabIndex = index;
+            break;
+        }
+    }
+    if (!tab || !tab->loading) {
+        return;
+    }
+
+    QElapsedTimer frameBudget;
+    frameBudget.start();
+    m_switchingDocument = true;
+    while (tab->loadOffset < tab->loadContent.size()
+           && frameBudget.elapsed() < kLoadFrameBudgetMs) {
+        const int end = qMin(
+            tab->loadContent.size(),
+            tab->loadOffset + kLoadChunkCharacters);
+        QTextCursor cursor(tab->document);
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText(
+            tab->loadContent.mid(tab->loadOffset, end - tab->loadOffset));
+        tab->loadOffset = end;
+    }
+    m_switchingDocument = false;
+
+    const int percentage =
+        tab->loadOffset * 100 / qMax(1, tab->loadContent.size());
+    if (tabIndex == m_currentDocumentIndex) {
+        updateDocumentStatus();
+        showLoadingDocumentPreviewHint(percentage);
+        statusBar()->showMessage(
+            tr("正在加载 %1：%2%")
+                .arg(tab->title)
+                .arg(percentage),
+            0);
+    }
+
+    if (tab->loadOffset < tab->loadContent.size()) {
+        QTimer::singleShot(0, this, [this, loadSerial] {
+            continueLargeDocumentLoad(loadSerial);
+        });
+        return;
+    }
+
+    tab->loading = false;
+    tab->loadSerial = 0;
+    tab->loadContent.clear();
+    tab->loadOffset = 0;
+    tab->dirty = false;
+    tab->savedContent.clear();
+    updateDocumentTabPresentation(tabIndex);
+
+    if (tabIndex == m_currentDocumentIndex) {
+        m_savedContent.clear();
+        m_dirty = false;
+        m_editor->setReadOnly(false);
+        updateDocumentStatus();
+        m_outlineNeedsRefresh = true;
+        m_previewStale = true;
+        if (isPreviewVisible()) {
+            if (m_backend == MarkdownRenderer::Backend::WebEngine
+                && m_fastPreviewRenderedCount > 0) {
+                m_previewStale = false;
+                if (m_outlineDock && m_outlineDock->isVisible()) {
+                    m_outlineTimer->start(600);
+                }
+            } else if (tab->document->characterCount()
+                       > kAutomaticPreviewCharacterLimit) {
+                showLargeDocumentPreviewHint();
+            } else {
+                renderPreview();
+            }
+        }
+        statusBar()->showMessage(
+            tr("已打开 %1").arg(tab->title), 3000);
+    }
 }
 
 void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
@@ -1430,8 +1834,32 @@ void MarkdownEditorWindow::createActions()
     m_outlineAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     connect(m_outlineAction, &QAction::toggled, this, [this](bool visible) {
-        if (m_outlineDock) {
-            m_outlineDock->setVisible(visible);
+        if (!visible) {
+            if (m_notebookDock) {
+                m_notebookDock->hide();
+            }
+            if (m_outlineDock) {
+                m_outlineDock->hide();
+            }
+            if (m_aiDock) {
+                m_aiDock->hide();
+            }
+            return;
+        }
+        QDockWidget* dock = nullptr;
+        if (m_outlineNavAction && m_outlineNavAction->isChecked()) {
+            dock = m_outlineDock;
+        } else if (m_aiNavAction && m_aiNavAction->isChecked()) {
+            dock = m_aiDock;
+        } else {
+            dock = m_notebookDock;
+        }
+        if (dock) {
+            dock->show();
+            dock->raise();
+        }
+        if (dock == m_outlineDock) {
+            updateHeadingOutline();
         }
     });
 
@@ -1926,21 +2354,41 @@ void MarkdownEditorWindow::createOutlineDock()
     setDockOptions(QMainWindow::AnimatedDocks
                    | QMainWindow::AllowTabbedDocks);
 
-    m_outlineDock = new QDockWidget(tr("笔记本"), this);
-    m_outlineDock->setObjectName(QStringLiteral("OutlineDock"));
-    m_outlineDock->setAllowedAreas(
-        Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    m_outlineDock->setFeatures(
-        QDockWidget::DockWidgetClosable
-        | QDockWidget::DockWidgetMovable
-        | QDockWidget::DockWidgetFloatable);
-    m_outlineDock->setMinimumWidth(210);
+    auto createNavigationDock = [this](
+                                    const QString& title,
+                                    const QString& objectName) {
+        auto* dock = new QDockWidget(title, this);
+        dock->setObjectName(objectName);
+        dock->setAllowedAreas(
+            Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea
+            | Qt::TopDockWidgetArea | Qt::BottomDockWidgetArea);
+        dock->setFeatures(
+            QDockWidget::DockWidgetClosable
+            | QDockWidget::DockWidgetMovable
+            | QDockWidget::DockWidgetFloatable);
+        dock->setMinimumWidth(210);
+        return dock;
+    };
+    auto syncLeftNavigationAction = [this] {
+        if (!m_outlineAction) {
+            return;
+        }
+        const bool visible =
+            (m_notebookDock && m_notebookDock->isVisible())
+            || (m_outlineDock && m_outlineDock->isVisible())
+            || (m_aiDock && m_aiDock->isVisible());
+        const QSignalBlocker blocker(m_outlineAction);
+        m_outlineAction->setChecked(visible);
+    };
 
-    m_navigationStack = new QStackedWidget(m_outlineDock);
-    m_navigationStack->setObjectName(
-        QStringLiteral("NavigationStack"));
+    m_notebookDock = createNavigationDock(
+        tr("笔记本"), QStringLiteral("NotebookDock"));
+    m_outlineDock = createNavigationDock(
+        tr("大纲"), QStringLiteral("OutlineDock"));
+    m_aiDock = createNavigationDock(
+        tr("AI 对话"), QStringLiteral("AIConversationDock"));
 
-    m_notebookTree = new HeadingTreeWidget(m_navigationStack);
+    m_notebookTree = new HeadingTreeWidget(m_notebookDock);
     m_notebookTree->setObjectName(QStringLiteral("NotebookTree"));
     m_notebookTree->setHeaderHidden(true);
     m_notebookTree->setIndentation(16);
@@ -1950,8 +2398,9 @@ void MarkdownEditorWindow::createOutlineDock()
     m_notebookTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_notebookTree->setTextElideMode(Qt::ElideRight);
     m_notebookTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_notebookDock->setWidget(m_notebookTree);
 
-    m_outlineTree = new HeadingTreeWidget(m_navigationStack);
+    m_outlineTree = new HeadingTreeWidget(m_outlineDock);
     m_outlineTree->setObjectName(QStringLiteral("HeadingOutline"));
     m_outlineTree->setHeaderHidden(true);
     m_outlineTree->setIndentation(16);
@@ -1960,10 +2409,9 @@ void MarkdownEditorWindow::createOutlineDock()
     m_outlineTree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_outlineTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_outlineTree->setTextElideMode(Qt::ElideRight);
-    m_navigationStack->addWidget(m_notebookTree);
-    m_navigationStack->addWidget(m_outlineTree);
+    m_outlineDock->setWidget(m_outlineTree);
 
-    auto* aiNavigationPage = new QWidget(m_navigationStack);
+    auto* aiNavigationPage = new QWidget(m_aiDock);
     aiNavigationPage->setObjectName(
         QStringLiteral("AiNavigationPage"));
     auto* aiNavigationLayout = new QVBoxLayout(aiNavigationPage);
@@ -1983,7 +2431,8 @@ void MarkdownEditorWindow::createOutlineDock()
     auto* aiHistoryLabel = new QLabel(tr("最近对话"), aiNavigationPage);
     aiHistoryLabel->setObjectName(QStringLiteral("sectionLabel"));
     aiNavigationLayout->addWidget(aiHistoryLabel);
-    m_aiHistoryList = new QListWidget(aiNavigationPage);
+    auto* historyList = new ClosableListWidget(aiNavigationPage);
+    m_aiHistoryList = historyList;
     m_aiHistoryList->setObjectName(QStringLiteral("historyList"));
     m_aiHistoryList->setFrameShape(QFrame::NoFrame);
     m_aiHistoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -1991,6 +2440,11 @@ void MarkdownEditorWindow::createOutlineDock()
     m_aiHistoryList->setWordWrap(false);
     m_aiHistoryList->setSpacing(1);
     m_aiHistoryList->setUniformItemSizes(true);
+    historyList->setCloseIcon(themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12));
+    historyList->setCloseHandler([this](int index) {
+        deleteAiConversation(index);
+    });
     connect(m_aiHistoryList, &QListWidget::currentRowChanged,
             this, [this](int row) {
                 if (!m_refreshingAiHistory && row >= 0) {
@@ -2004,9 +2458,7 @@ void MarkdownEditorWindow::createOutlineDock()
                 }
             });
     aiNavigationLayout->addWidget(m_aiHistoryList, 1);
-    m_navigationStack->addWidget(aiNavigationPage);
-
-    m_outlineDock->setWidget(m_navigationStack);
+    m_aiDock->setWidget(aiNavigationPage);
 
     connect(m_notebookTree, &QTreeWidget::itemClicked,
             this, &MarkdownEditorWindow::openNotebookItem);
@@ -2017,29 +2469,39 @@ void MarkdownEditorWindow::createOutlineDock()
             this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
                 jumpToHeading(current);
             });
+    connect(m_notebookDock, &QDockWidget::visibilityChanged,
+            this, [syncLeftNavigationAction](bool) {
+                syncLeftNavigationAction();
+            });
     connect(m_outlineDock, &QDockWidget::visibilityChanged,
-            this, [this](bool visible) {
-                if (m_outlineAction) {
-                    const QSignalBlocker blocker(m_outlineAction);
-                    m_outlineAction->setChecked(visible);
+            this, [this, syncLeftNavigationAction](bool visible) {
+                syncLeftNavigationAction();
+                if (visible) {
+                    updateHeadingOutline();
                 }
             });
+    connect(m_aiDock, &QDockWidget::visibilityChanged,
+            this, [syncLeftNavigationAction](bool) {
+                syncLeftNavigationAction();
+            });
 
+    addDockWidget(Qt::LeftDockWidgetArea, m_notebookDock);
     addDockWidget(Qt::LeftDockWidgetArea, m_outlineDock);
+    addDockWidget(Qt::LeftDockWidgetArea, m_aiDock);
+    tabifyDockWidget(m_notebookDock, m_outlineDock);
+    tabifyDockWidget(m_notebookDock, m_aiDock);
+    m_outlineDock->hide();
+    m_aiDock->hide();
+    syncLeftNavigationAction();
 }
 
 void MarkdownEditorWindow::selectNavigationPage(int index)
 {
-    if (!m_navigationStack || index < 0
-        || index >= m_navigationStack->count()) {
+    QDockWidget* dock = index == 0
+        ? m_notebookDock
+        : (index == 1 ? m_outlineDock : m_aiDock);
+    if (!dock) {
         return;
-    }
-    m_navigationStack->setCurrentIndex(index);
-    if (m_outlineDock) {
-        m_outlineDock->setWindowTitle(
-            index == 0
-                ? tr("笔记本")
-                : (index == 1 ? tr("大纲") : tr("AI 对话")));
     }
     QAction* action = index == 0
         ? m_notebooksNavAction
@@ -2048,8 +2510,10 @@ void MarkdownEditorWindow::selectNavigationPage(int index)
         const QSignalBlocker blocker(m_navigationActionGroup);
         action->setChecked(true);
     }
-    if (m_outlineDock) {
-        m_outlineDock->show();
+    dock->show();
+    dock->raise();
+    if (dock == m_outlineDock) {
+        updateHeadingOutline();
     }
     if (m_outlineAction) {
         const QSignalBlocker blocker(m_outlineAction);
@@ -2070,7 +2534,9 @@ void MarkdownEditorWindow::createOpenDocumentsDock()
         | QDockWidget::DockWidgetFloatable);
     m_openDocumentsDock->setMinimumWidth(190);
 
-    m_openDocumentsList = new QListWidget(m_openDocumentsDock);
+    auto* openDocumentsList =
+        new ClosableListWidget(m_openDocumentsDock);
+    m_openDocumentsList = openDocumentsList;
     m_openDocumentsList->setObjectName(
         QStringLiteral("OpenDocumentsList"));
     m_openDocumentsList->setIconSize(QSize(14, 14));
@@ -2080,6 +2546,18 @@ void MarkdownEditorWindow::createOpenDocumentsDock()
         Qt::ScrollBarAlwaysOff);
     m_openDocumentsList->setUniformItemSizes(true);
     m_openDocumentsList->setSpacing(0);
+    openDocumentsList->setCloseIcon(themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12));
+    openDocumentsList->setAlwaysShowClose(true);
+    openDocumentsList->setCloseHandler([this](int row) {
+        if (row >= 0 && row < m_documents.size()) {
+            closeDocumentTab(row);
+        }
+    });
+    openDocumentsList->setContextMenuHandler(
+        [this](int row, const QPoint& position) {
+            showOpenDocumentContextMenu(row, position);
+        });
     m_openDocumentsDock->setWidget(m_openDocumentsList);
 
     connect(m_openDocumentsList, &QListWidget::currentRowChanged,
@@ -2924,6 +3402,47 @@ void MarkdownEditorWindow::refreshAiHistoryList()
     m_refreshingAiHistory = false;
 }
 
+void MarkdownEditorWindow::deleteAiConversation(int index)
+{
+    if (m_aiBusy || index < 0 || index >= m_aiConversations.size()) {
+        return;
+    }
+    const Conversation conversation = m_aiConversations.at(index);
+    const QString title = conversation.title.trimmed().isEmpty()
+        ? tr("新对话") : conversation.title;
+    if (QMessageBox::question(
+            this,
+            tr("删除对话"),
+            tr("确定删除“%1”吗？此操作无法撤销。").arg(title),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    for (int documentIndex = m_documents.size() - 1;
+         documentIndex >= 0; --documentIndex) {
+        const DocumentTab* tab = m_documents.at(documentIndex);
+        if (tab->type == DocumentTabType::AiConversation
+            && tab->conversationId == conversation.id) {
+            closeDocumentTab(documentIndex);
+        }
+    }
+
+    const int previousIndex = m_aiConversationIndex;
+    m_aiConversations.removeAt(index);
+    if (m_aiConversations.isEmpty()) {
+        m_aiConversationIndex = -1;
+    } else if (index < previousIndex) {
+        m_aiConversationIndex = previousIndex - 1;
+    } else if (index == previousIndex) {
+        m_aiConversationIndex = qMin(index, m_aiConversations.size() - 1);
+    }
+    m_aiAssistantMessageIndex = -1;
+    saveAiConversations();
+    refreshAiHistoryList();
+    statusBar()->showMessage(tr("已删除对话：%1").arg(title), 2500);
+}
+
 int MarkdownEditorWindow::ensureAiConversationTab(
     bool activate, const QString& conversationId)
 {
@@ -3421,6 +3940,13 @@ void MarkdownEditorWindow::createWorkspace()
             this, &MarkdownEditorWindow::toggleTaskAtIndex);
     connect(m_previewBridge, &MarkdownPreviewBridge::mermaidExportRequested,
             this, &MarkdownEditorWindow::exportMermaidSvg);
+    connect(m_previewBridge,
+            &MarkdownPreviewBridge::morePreviewContentRequested,
+            this, [this] {
+                m_fastPreviewAppendBatchRemaining =
+                    qMax(m_fastPreviewAppendBatchRemaining, 4);
+                scheduleFastPreviewAppend();
+            });
     QWebEngineSettings* webSettings = m_webPreview->settings();
     webSettings->setAttribute(
         QWebEngineSettings::LocalContentCanAccessFileUrls, true);
@@ -3432,8 +3958,19 @@ void MarkdownEditorWindow::createWorkspace()
     webSettings->setAttribute(QWebEngineSettings::PluginsEnabled, false);
     connect(m_webPreview, &QWebEngineView::loadFinished,
             this, [this](bool ok) {
+                m_webPreviewReady = ok;
                 if (!ok) {
                     return;
+                }
+                if (m_backend == MarkdownRenderer::Backend::WebEngine
+                    && !m_pendingWebPreviewHtml.isEmpty()) {
+                    const QString pendingHtml = m_pendingWebPreviewHtml;
+                    m_pendingWebPreviewHtml.clear();
+                    renderWebPreviewHtml(
+                        pendingHtml, QUrl(), m_webPreviewFastMode);
+                } else if (m_backend == MarkdownRenderer::Backend::WebEngine
+                           && m_previewStack) {
+                    m_previewStack->setCurrentWidget(m_webPreview);
                 }
                 if (m_pendingWebHeading >= 0) {
                     scrollWebPreviewToHeading(m_pendingWebHeading);
@@ -3457,6 +3994,20 @@ void MarkdownEditorWindow::createWorkspace()
     m_previewStack->addWidget(m_preview);
     m_previewStack->addWidget(m_webPreview);
     m_previewStack->addWidget(m_qmlPreview);
+    m_previewNoticePage = new QWidget(m_previewStack);
+    m_previewNoticePage->setObjectName(
+        QStringLiteral("MarkdownPreviewNotice"));
+    auto* noticeLayout = new QVBoxLayout(m_previewNoticePage);
+    noticeLayout->setContentsMargins(32, 28, 32, 28);
+    m_previewNoticeLabel = new QLabel(m_previewNoticePage);
+    m_previewNoticeLabel->setObjectName(
+        QStringLiteral("MarkdownPreviewNoticeLabel"));
+    m_previewNoticeLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_previewNoticeLabel->setWordWrap(true);
+    m_previewNoticeLabel->setTextFormat(Qt::RichText);
+    noticeLayout->addWidget(m_previewNoticeLabel);
+    noticeLayout->addStretch(1);
+    m_previewStack->addWidget(m_previewNoticePage);
     m_previewStack->setCurrentWidget(m_preview);
 
     m_previewSplitter = new QSplitter(Qt::Vertical, m_previewPane);
@@ -3508,6 +4059,9 @@ void MarkdownEditorWindow::createWorkspace()
     m_documentTabs->setUsesScrollButtons(true);
     m_documentTabs->setElideMode(Qt::ElideRight);
     m_documentTabs->setIconSize(QSize(14, 14));
+    m_documentTabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_documentTabs, &QTabBar::customContextMenuRequested,
+            this, &MarkdownEditorWindow::showDocumentTabContextMenu);
     tabStripLayout->addWidget(m_documentTabs, 1);
 
     m_aiComposerPanel = new QFrame(workspace);
@@ -3596,6 +4150,7 @@ void MarkdownEditorWindow::setupDocumentTabs()
     tab->highlighter = new MarkdownHighlighter(tab->document);
     tab->title = nextUntitledTitle();
     m_documents.append(tab);
+    connectDocumentDirtyTracking(tab->document);
     m_editor->setDocument(tab->document);
     m_highlighter = tab->highlighter;
     m_documentTabs->addTab(tab->title);
@@ -3619,6 +4174,205 @@ void MarkdownEditorWindow::setupDocumentTabs()
             });
 }
 
+void MarkdownEditorWindow::showDocumentTabContextMenu(
+    const QPoint& position)
+{
+    if (!m_documentTabs || m_documents.isEmpty()) {
+        return;
+    }
+    int targetIndex = m_documentTabs->tabAt(position);
+    if (targetIndex < 0 || targetIndex >= m_documents.size()) {
+        targetIndex = m_currentDocumentIndex;
+    }
+    if (targetIndex < 0 || targetIndex >= m_documents.size()) {
+        return;
+    }
+    m_documentTabs->setCurrentIndex(targetIndex);
+    DocumentTab* targetTab = m_documents.at(targetIndex);
+    const QString targetPath = targetTab->filePath;
+
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("DocumentTabContextMenu"));
+    QAction* closeAction = menu.addAction(tr("关闭标签页"));
+    QAction* closeAllAction = menu.addAction(tr("关闭所有标签页"));
+    QAction* closeOthersAction = menu.addAction(tr("关闭其他标签页"));
+    QAction* closeLeftAction = menu.addAction(tr("关闭左侧标签页"));
+    QAction* closeRightAction = menu.addAction(tr("关闭右侧标签页"));
+    closeLeftAction->setEnabled(targetIndex > 0);
+    closeRightAction->setEnabled(targetIndex + 1 < m_documents.size());
+    closeOthersAction->setEnabled(m_documents.size() > 1);
+    menu.addSeparator();
+    QAction* copyPathAction = menu.addAction(tr("复制路径"));
+    QAction* openPathAction = menu.addAction(tr("打开所在路径"));
+    copyPathAction->setEnabled(!targetPath.isEmpty());
+    openPathAction->setEnabled(
+        !targetPath.isEmpty() && QFileInfo::exists(targetPath));
+
+    connect(closeAction, &QAction::triggered, this, [this, targetIndex] {
+        if (targetIndex >= 0 && targetIndex < m_documents.size()) {
+            closeDocumentTab(targetIndex);
+        }
+    });
+    connect(closeAllAction, &QAction::triggered, this, [this] {
+        while (m_documents.size() > 1) {
+            const int before = m_documents.size();
+            closeDocumentTab(0);
+            if (m_documents.size() == before) {
+                return;
+            }
+        }
+        if (m_documents.size() == 1) {
+            closeDocumentTab(0);
+        }
+    });
+    connect(closeOthersAction, &QAction::triggered,
+            this, [this, targetTab] {
+                while (m_documents.size() > 1) {
+                    int keepIndex = m_documents.indexOf(targetTab);
+                    if (keepIndex < 0) {
+                        return;
+                    }
+                    const int closingIndex = keepIndex == 0 ? 1 : 0;
+                    const int before = m_documents.size();
+                    closeDocumentTab(closingIndex);
+                    if (m_documents.size() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(closeLeftAction, &QAction::triggered,
+            this, [this, targetTab] {
+                while (true) {
+                    const int keepIndex = m_documents.indexOf(targetTab);
+                    if (keepIndex <= 0) {
+                        return;
+                    }
+                    const int before = m_documents.size();
+                    closeDocumentTab(0);
+                    if (m_documents.size() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(closeRightAction, &QAction::triggered,
+            this, [this, targetTab] {
+                while (true) {
+                    const int keepIndex = m_documents.indexOf(targetTab);
+                    if (keepIndex < 0
+                        || keepIndex + 1 >= m_documents.size()) {
+                        return;
+                    }
+                    const int before = m_documents.size();
+                    closeDocumentTab(m_documents.size() - 1);
+                    if (m_documents.size() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(copyPathAction, &QAction::triggered, this,
+            [this, targetPath] {
+                QApplication::clipboard()->setText(
+                    QDir::toNativeSeparators(targetPath));
+                statusBar()->showMessage(tr("路径已复制"), 2000);
+            });
+    connect(openPathAction, &QAction::triggered, this,
+            [this, targetPath] {
+                openPathLocation(targetPath);
+            });
+    menu.exec(m_documentTabs->mapToGlobal(position));
+}
+
+void MarkdownEditorWindow::showOpenDocumentContextMenu(
+    int row, const QPoint& position)
+{
+    if (row < 0 || row >= m_documents.size()) {
+        return;
+    }
+    DocumentTab* targetTab = m_documents.at(row);
+    const QString targetPath = targetTab->filePath;
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("OpenDocumentsContextMenu"));
+    QAction* closeAction = menu.addAction(tr("关闭标签页"));
+    QAction* closeAllAction = menu.addAction(tr("关闭所有标签页"));
+    QAction* closeBelowAction = menu.addAction(tr("关闭下方标签页"));
+    QAction* closeAboveAction = menu.addAction(tr("关闭上方标签页"));
+    closeBelowAction->setEnabled(row + 1 < m_documents.size());
+    closeAboveAction->setEnabled(row > 0);
+    menu.addSeparator();
+    QAction* openPathAction = menu.addAction(tr("打开所在路径"));
+    openPathAction->setEnabled(
+        !targetPath.isEmpty() && QFileInfo::exists(targetPath));
+
+    connect(closeAction, &QAction::triggered, this, [this, targetTab] {
+        const int index = m_documents.indexOf(targetTab);
+        if (index >= 0) {
+            closeDocumentTab(index);
+        }
+    });
+    connect(closeAllAction, &QAction::triggered, this, [this] {
+        while (m_documents.size() > 1) {
+            const int before = m_documents.size();
+            closeDocumentTab(0);
+            if (m_documents.size() == before) {
+                return;
+            }
+        }
+        if (m_documents.size() == 1) {
+            closeDocumentTab(0);
+        }
+    });
+    connect(closeBelowAction, &QAction::triggered,
+            this, [this, targetTab] {
+                while (true) {
+                    const int index = m_documents.indexOf(targetTab);
+                    if (index < 0 || index + 1 >= m_documents.size()) {
+                        return;
+                    }
+                    const int before = m_documents.size();
+                    closeDocumentTab(index + 1);
+                    if (m_documents.size() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(closeAboveAction, &QAction::triggered,
+            this, [this, targetTab] {
+                while (true) {
+                    const int index = m_documents.indexOf(targetTab);
+                    if (index <= 0) {
+                        return;
+                    }
+                    const int before = m_documents.size();
+                    closeDocumentTab(0);
+                    if (m_documents.size() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(openPathAction, &QAction::triggered, this,
+            [this, targetPath] {
+                openPathLocation(targetPath);
+            });
+    menu.exec(position);
+}
+
+void MarkdownEditorWindow::openPathLocation(const QString& path)
+{
+    if (path.trimmed().isEmpty()) {
+        return;
+    }
+    const QFileInfo info(path);
+    const QString directory = info.isDir()
+        ? info.absoluteFilePath()
+        : info.absolutePath();
+    if (directory.isEmpty()
+        || !QDesktopServices::openUrl(
+            QUrl::fromLocalFile(directory))) {
+        statusBar()->showMessage(
+            tr("无法打开路径：%1").arg(directory), 3000);
+    }
+}
+
 QString MarkdownEditorWindow::nextUntitledTitle()
 {
     return tr("未命名 %1.md").arg(m_untitledSequence++);
@@ -3630,18 +4384,19 @@ int MarkdownEditorWindow::addDocumentTab(
     const QString& title,
     bool activate,
     DocumentTabType type,
-    const QString& conversationId)
+    const QString& conversationId,
+    bool loading)
 {
     auto* tab = new DocumentTab;
     tab->document = new QTextDocument;
     tab->document->setDocumentLayout(
         new QPlainTextDocumentLayout(tab->document));
     tab->document->setDefaultFont(m_editor->font());
-    tab->highlighter = new MarkdownHighlighter(tab->document);
     tab->type = type;
     tab->conversationId = conversationId;
     tab->filePath = filePath;
     tab->savedContent = content;
+    tab->loading = loading;
     if (type == DocumentTabType::AiConversation) {
         tab->title = tr("NEBULA");
     } else if (type == DocumentTabType::Settings) {
@@ -3656,6 +4411,7 @@ int MarkdownEditorWindow::addDocumentTab(
     tab->document->setPlainText(content);
 
     m_documents.append(tab);
+    connectDocumentDirtyTracking(tab->document);
     const int index = m_documents.size() - 1;
     m_documentTabs->addTab(tab->title);
     configureDocumentTab(index);
@@ -3664,6 +4420,41 @@ int MarkdownEditorWindow::addDocumentTab(
     }
     updateDocumentTabPresentation(index);
     return index;
+}
+
+void MarkdownEditorWindow::connectDocumentDirtyTracking(
+    QTextDocument* document)
+{
+    if (!document) {
+        return;
+    }
+    connect(document, &QTextDocument::contentsChange, this,
+            [this, document](int, int charsRemoved, int charsAdded) {
+                if (m_switchingDocument
+                    || (charsRemoved == 0 && charsAdded == 0)) {
+                    return;
+                }
+                int tabIndex = -1;
+                for (int index = 0; index < m_documents.size(); ++index) {
+                    if (m_documents.at(index)->document == document) {
+                        tabIndex = index;
+                        break;
+                    }
+                }
+                if (tabIndex < 0 || tabIndex != m_currentDocumentIndex) {
+                    return;
+                }
+                DocumentTab* tab = m_documents.at(tabIndex);
+                if (tab->loading
+                    || tab->type != DocumentTabType::Markdown) {
+                    return;
+                }
+                m_dirty = true;
+                tab->filePath = m_currentFile;
+                tab->dirty = true;
+                updateDocumentTabPresentation(tabIndex);
+                updateWindowTitle();
+            });
 }
 
 void MarkdownEditorWindow::configureDocumentTab(int index)
@@ -3712,6 +4503,14 @@ void MarkdownEditorWindow::refreshDocumentTabIcons()
         QStringLiteral("ic_fluent_settings_20_regular"), 14);
     const QIcon closeIcon = themedIcon(
         QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
+    if (auto* historyList =
+            dynamic_cast<ClosableListWidget*>(m_aiHistoryList)) {
+        historyList->setCloseIcon(closeIcon);
+    }
+    if (auto* documentsList =
+            dynamic_cast<ClosableListWidget*>(m_openDocumentsList)) {
+        documentsList->setCloseIcon(closeIcon);
+    }
     for (int index = 0; index < m_documents.size(); ++index) {
         DocumentTab* tab = m_documents.at(index);
         m_documentTabs->setTabIcon(
@@ -3754,6 +4553,11 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     DocumentTab* tab = m_documents.at(index);
     m_switchingDocument = true;
     m_editor->setDocument(tab->document);
+    if (!tab->loading && !tab->highlighter
+        && tab->document->characterCount()
+            <= kSyntaxHighlightCharacterLimit) {
+        tab->highlighter = new MarkdownHighlighter(tab->document);
+    }
     m_highlighter = tab->highlighter;
     m_currentDocumentIndex = index;
     m_currentFile = tab->filePath;
@@ -3765,7 +4569,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         tab->type == DocumentTabType::Settings;
     const bool markdownDocument =
         tab->type == DocumentTabType::Markdown;
-    m_editor->setReadOnly(!markdownDocument);
+    m_editor->setReadOnly(!markdownDocument || tab->loading);
     if (m_aiComposerPanel) {
         m_aiComposerPanel->setVisible(aiConversation);
     }
@@ -3811,6 +4615,8 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     m_outlineEntries.clear();
     m_outlineNeedsRefresh = true;
     m_pendingWebHeading = -1;
+    m_largePreviewPlaceholderShown = false;
+    m_largeOutlinePlaceholderShown = false;
     m_qmlPreviewHtml.clear();
     updateWindowTitle();
     updateDocumentStatus();
@@ -3824,7 +4630,31 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
             m_settingsPage->setFocus();
         }
     } else {
-        renderPreview();
+        m_previewStale = true;
+        if (tab->loading) {
+            if (m_backend == MarkdownRenderer::Backend::WebEngine
+                && !tab->loadContent.isEmpty()) {
+                startFastPreviewFromSource(
+                    tab->loadContent,
+                    tab->loadContent.size()
+                        <= kAutomaticPreviewCharacterLimit);
+            }
+            showLoadingDocumentPreviewHint(
+                tab->loadOffset * 100 / qMax(1, tab->loadContent.size()));
+        } else if (isPreviewVisible()) {
+            if (m_editor->document()->characterCount()
+                > kAutomaticPreviewCharacterLimit) {
+                if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+                    renderPreview();
+                } else {
+                    showLargeDocumentPreviewHint();
+                }
+            } else {
+                renderPreview();
+            }
+        } else if (m_outlineDock && m_outlineDock->isVisible()) {
+            updateHeadingOutline();
+        }
     }
 }
 
@@ -3908,7 +4738,20 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     updateDocumentStatus();
     updateCursorStatus();
     refreshOpenDocumentsDock();
-    renderPreview();
+    m_previewStale = true;
+    m_largePreviewPlaceholderShown = false;
+    if (isPreviewVisible()) {
+        if (m_editor->document()->characterCount()
+            > kAutomaticPreviewCharacterLimit) {
+            if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+                renderPreview();
+            } else {
+                showLargeDocumentPreviewHint();
+            }
+        } else {
+            renderPreview();
+        }
+    }
 }
 
 void MarkdownEditorWindow::updateDocumentTabPresentation(int index)
@@ -4054,9 +4897,15 @@ void MarkdownEditorWindow::saveSession()
         object.insert(QStringLiteral("conversationId"), tab->conversationId);
         object.insert(QStringLiteral("title"), tab->title);
         object.insert(QStringLiteral("filePath"), tab->filePath);
-        object.insert(QStringLiteral("content"),
-                      tab->document->toPlainText());
-        object.insert(QStringLiteral("savedContent"), tab->savedContent);
+        const bool needsStoredContent =
+            tab->type == DocumentTabType::Markdown
+            && (tab->dirty || tab->filePath.isEmpty());
+        if (needsStoredContent) {
+            object.insert(QStringLiteral("content"),
+                          tab->document->toPlainText());
+            object.insert(QStringLiteral("savedContent"),
+                          tab->savedContent);
+        }
         object.insert(QStringLiteral("cursor"), tab->cursorPosition);
         object.insert(QStringLiteral("scroll"), tab->scrollValue);
         object.insert(QStringLiteral("dirty"), tab->dirty);
@@ -4064,8 +4913,19 @@ void MarkdownEditorWindow::saveSession()
     }
 
     QJsonObject root;
-    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("version"), 2);
     root.insert(QStringLiteral("activeTab"), activeSavedTab);
+    root.insert(QStringLiteral("layoutMode"),
+                static_cast<int>(m_layoutMode));
+    root.insert(
+        QStringLiteral("themeId"),
+        DesignThemeManager::instance()->currentThemeId());
+    root.insert(
+        QStringLiteral("windowState"),
+        QString::fromLatin1(saveState(4).toBase64()));
+    root.insert(
+        QStringLiteral("windowGeometry"),
+        QString::fromLatin1(saveGeometry().toBase64()));
     root.insert(QStringLiteral("tabs"), tabs);
 
     const QString path = sessionFilePath();
@@ -4145,8 +5005,8 @@ bool MarkdownEditorWindow::restoreSession()
                     const QString fileContent = stream.readAll();
                     if (!dirty) {
                         content = fileContent;
-                    }
-                    if (savedContent.isEmpty()) {
+                        savedContent = fileContent;
+                    } else if (savedContent.isEmpty()) {
                         savedContent = fileContent;
                     }
                 }
@@ -4156,16 +5016,32 @@ bool MarkdownEditorWindow::restoreSession()
             }
             dirty = dirty || content != savedContent;
 
+            const bool chunkedLoad =
+                content.size() > kChunkedLoadCharacterLimit;
             const int index = addDocumentTab(
-                content, aiConversation ? QString() : filePath,
+                chunkedLoad
+                    ? content.left(kInitialLoadChunkCharacters)
+                    : content,
+                aiConversation ? QString() : filePath,
                 aiConversation ? QStringLiteral("NEBULA") : title, false,
                 aiConversation
                     ? DocumentTabType::AiConversation
                     : DocumentTabType::Markdown,
-                aiConversation ? conversationId : QString());
+                aiConversation ? conversationId : QString(),
+                chunkedLoad);
             DocumentTab* tab = m_documents.at(index);
             tab->savedContent = savedContent;
             tab->dirty = dirty;
+            if (chunkedLoad) {
+                tab->loadContent = content;
+                tab->loadOffset =
+                    qMin(content.size(), kInitialLoadChunkCharacters);
+                tab->loadSerial = m_nextLoadSerial++;
+                const quint64 loadSerial = tab->loadSerial;
+                QTimer::singleShot(0, this, [this, loadSerial] {
+                    continueLargeDocumentLoad(loadSerial);
+                });
+            }
             tab->cursorPosition =
                 object.value(QStringLiteral("cursor")).toInt();
             tab->scrollValue =
@@ -4186,6 +5062,26 @@ bool MarkdownEditorWindow::restoreSession()
     }
     m_untitledSequence = qMax(m_untitledSequence, maximumUntitled + 1);
 
+    const QString sessionTheme =
+        root.value(QStringLiteral("themeId")).toString();
+    if (!sessionTheme.isEmpty()
+        && !qApp->property(
+               "nebula.markdownEditor.themeOverride").toBool()
+        && sessionTheme
+            != DesignThemeManager::instance()->currentThemeId()) {
+        DesignThemeManager::instance()->selectTheme(sessionTheme);
+    }
+    const QByteArray windowGeometry = QByteArray::fromBase64(
+        root.value(QStringLiteral("windowGeometry")).toString().toLatin1());
+    if (!windowGeometry.isEmpty()) {
+        restoreGeometry(windowGeometry);
+    }
+    const QByteArray windowState = QByteArray::fromBase64(
+        root.value(QStringLiteral("windowState")).toString().toLatin1());
+    if (!windowState.isEmpty()) {
+        restoreState(windowState, 4);
+    }
+
     const int activeTab = qBound(
         0,
         root.value(QStringLiteral("activeTab")).toInt(),
@@ -4198,6 +5094,10 @@ bool MarkdownEditorWindow::restoreSession()
         m_documentTabs->setCurrentIndex(activeTab);
     }
     activateDocumentTab(activeTab);
+    const int layoutMode = qBound(
+        0, root.value(QStringLiteral("layoutMode")).toInt(),
+        static_cast<int>(LayoutMode::Split));
+    applyLayoutMode(static_cast<LayoutMode>(layoutMode));
     return true;
 }
 
@@ -4324,6 +5224,7 @@ void MarkdownEditorWindow::selectTheme(const QString& themeId)
 
 void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
 {
+    m_layoutMode = mode;
     const bool showEditor =
         mode == LayoutMode::Edit || mode == LayoutMode::Split;
     const bool showPreview =
@@ -4367,6 +5268,24 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
         m_splitter->setSizes({1, 0});
     } else if (showPreview) {
         m_splitter->setSizes({0, 1});
+    }
+    if (showPreview) {
+        if (m_previewStale
+            && m_editor->document()->characterCount()
+                > kAutomaticPreviewCharacterLimit) {
+            if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+                renderPreview();
+            } else {
+                showLargeDocumentPreviewHint();
+            }
+        } else if (m_previewStale) {
+            renderPreview();
+        } else {
+            schedulePreview();
+        }
+    } else {
+        m_renderTimer->stop();
+        m_previewStale = true;
     }
     const QString modeName =
         mode == LayoutMode::Edit
@@ -4469,19 +5388,22 @@ QTabBar#DocumentTabs { background: transparent; }
 QTabBar#DocumentTabs::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-radius: 0; padding: 3px 7px; margin: 0; min-width: 100px; max-width: 220px; }
 QTabBar#DocumentTabs::tab:hover { background: @HOVER@; color: @TEXT@; }
 QTabBar#DocumentTabs::tab:selected { background: @PANE_BG@; color: @TEXT@; border-color: @ACCENT@ @BORDER@ @PANE_BG@ @BORDER@; }
+QTabBar#qt_dockwidget_tabbar, QMainWindow > QTabBar { background: @TOOLBAR_BG@; color: @MUTED@; }
+QTabBar#qt_dockwidget_tabbar::tab, QMainWindow > QTabBar::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-bottom-color: @BORDER_STRONG@; border-radius: 0; padding: 6px 14px; margin: 0 1px 0 0; min-width: 64px; }
+QTabBar#qt_dockwidget_tabbar::tab:hover, QMainWindow > QTabBar::tab:hover { background: @HOVER@; color: @TEXT@; }
+QTabBar#qt_dockwidget_tabbar::tab:selected, QMainWindow > QTabBar::tab:selected { background: @PANE_BG@; color: @TEXT@; border-top-color: @ACCENT@; border-bottom-color: @PANE_BG@; }
 QToolButton#TabCloseButton { background: transparent; border: 0; border-radius: 2px; padding: 0; margin: 0 1px; min-width: 14px; min-height: 14px; }
 QToolButton#TabCloseButton:hover { background: @SELECTION@; }
 QToolButton#EditModeButton, QToolButton#PreviewModeButton, QToolButton#SplitModeButton { background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 3px; padding: 2px 7px; min-height: 20px; }
 QToolButton#EditModeButton:hover, QToolButton#PreviewModeButton:hover, QToolButton#SplitModeButton:hover { background: @HOVER@; color: @TEXT@; border-color: @BORDER@; }
 QToolButton#EditModeButton:checked, QToolButton#PreviewModeButton:checked, QToolButton#SplitModeButton:checked { background: @SELECTION@; color: @TEXT@; border-color: transparent; }
-QDockWidget#OutlineDock { color: @TEXT@; background: @PANE_BG@; }
-QDockWidget#OutlineDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER@; padding: 4px 8px; text-align: left; }
+QMainWindow::separator { background: @BORDER_STRONG@; width: 2px; height: 2px; }
+QDockWidget#NotebookDock, QDockWidget#OutlineDock, QDockWidget#AIConversationDock, QDockWidget#OpenDocumentsDock { color: @TEXT@; background: @PANE_BG@; border: 1px solid @BORDER_STRONG@; }
+QDockWidget#NotebookDock::title, QDockWidget#OutlineDock::title, QDockWidget#AIConversationDock::title, QDockWidget#OpenDocumentsDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER_STRONG@; padding: 4px 8px; text-align: left; }
 QToolBar#NavigationActivityBar { background: @TOOLBAR_BG@; border: 0; border-right: 1px solid @BORDER@; padding: 6px 2px; spacing: 4px; }
 QToolBar#NavigationActivityBar QToolButton { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px; min-width: 30px; min-height: 30px; }
 QToolBar#NavigationActivityBar QToolButton:hover { background: @HOVER@; }
 QToolBar#NavigationActivityBar QToolButton:checked { background: @SELECTION@; border-left-color: @ACCENT@; }
-QDockWidget#OpenDocumentsDock { color: @TEXT@; background: @PANE_BG@; }
-QDockWidget#OpenDocumentsDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER@; padding: 4px 8px; text-align: left; }
 QFrame#AiComposerArea { background: @TOOLBAR_BG@; border-top: 1px solid @BORDER@; }
 QToolButton#sendButton { min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
 QTreeWidget#HeadingOutline { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 6px; outline: 0; }
@@ -4561,6 +5483,14 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         hover.alpha() == 0 ? raised : hover,
         muted,
         accent);
+    if (m_previewNoticeLabel) {
+        m_previewNoticeLabel->setStyleSheet(
+            QStringLiteral(
+                "QLabel#MarkdownPreviewNoticeLabel{"
+                "color:%1;background:transparent;"
+                "font-family:'%2';font-size:%3;line-height:1.7;}")
+                .arg(text.name(), sansFamily, bodySize));
+    }
 
     if (m_background) {
         m_background->refreshFromTheme();
@@ -4571,9 +5501,22 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
     }
     if (m_webPreview && m_webPreview->page()) {
         m_webPreview->page()->setBackgroundColor(surface);
+        m_webPreviewShellDirty = true;
     }
     refreshActionIcons();
-    renderPreview();
+    m_previewStale = true;
+    m_largePreviewPlaceholderShown = false;
+    if (isPreviewVisible()
+        && m_editor->document()->characterCount()
+            <= kAutomaticPreviewCharacterLimit) {
+        renderPreview();
+    } else if (isPreviewVisible()) {
+        if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+            renderPreview();
+        } else {
+            showLargeDocumentPreviewHint();
+        }
+    }
 }
 
 void MarkdownEditorWindow::bindActionIcon(
@@ -4650,9 +5593,12 @@ void MarkdownEditorWindow::toggleMaximized()
 
 void MarkdownEditorWindow::updateDocumentStatus()
 {
-    const QString text = m_editor->toPlainText();
+    const int characterCount =
+        qMax(0, m_editor->document()->characterCount() - 1);
     m_documentLabel->setText(
-        tr("%1 字符 · %2 行").arg(text.size()).arg(m_editor->blockCount()));
+        tr("%1 字符 · %2 行")
+            .arg(characterCount)
+            .arg(m_editor->blockCount()));
 }
 
 void MarkdownEditorWindow::updateCursorStatus()
@@ -4665,7 +5611,120 @@ void MarkdownEditorWindow::updateCursorStatus()
 
 void MarkdownEditorWindow::schedulePreview()
 {
+    const int characterCount = m_editor->document()->characterCount();
+    if (characterCount > kAutomaticPreviewCharacterLimit) {
+        showLargeDocumentPreviewHint();
+        return;
+    }
+    if (!isPreviewVisible()) {
+        m_renderTimer->stop();
+        m_previewStale = true;
+        return;
+    }
+
+    if (m_outlineDock && m_outlineDock->isVisible()
+        && m_outlineTimer) {
+        m_outlineTimer->start();
+    }
+    m_previewStale = true;
+    m_scrollSyncTimer->setInterval(
+        characterCount > kMediumDocumentCharacters ? 32 : 16);
+    m_renderTimer->setInterval(
+        characterCount > kMediumDocumentCharacters ? 450 : 120);
     m_renderTimer->start();
+}
+
+bool MarkdownEditorWindow::isPreviewVisible() const
+{
+    return m_layoutMode != LayoutMode::Edit
+        && m_previewPane
+        && !m_previewPane->isHidden();
+}
+
+void MarkdownEditorWindow::showLargeDocumentPreviewHint()
+{
+    m_renderTimer->stop();
+    m_previewStale = true;
+    if (m_rendererLabel) {
+        m_rendererLabel->setText(
+            tr("Markdown: 大文件模式 · F5 刷新"));
+        m_rendererLabel->setToolTip(
+            tr("文档较大，已暂停自动预览；按 F5 可立即刷新。"));
+    }
+    if (m_outlineNeedsRefresh && m_outlineTree
+        && !m_largeOutlinePlaceholderShown) {
+        m_largeOutlinePlaceholderShown = true;
+        const QSignalBlocker blocker(m_outlineTree);
+        m_outlineTree->clear();
+        auto* notice = new QTreeWidgetItem(m_outlineTree);
+        notice->setText(0, tr("大文件模式已暂停目录更新"));
+        notice->setToolTip(0, tr("按 F5 可刷新预览和标题目录。"));
+        notice->setFlags(Qt::NoItemFlags);
+    }
+    if (m_largePreviewPlaceholderShown || !m_previewStack
+        || !m_previewNoticePage || !m_previewNoticeLabel) {
+        return;
+    }
+    m_largePreviewPlaceholderShown = true;
+    const QString accent = themeColor(
+        QStringLiteral("appAccent"), "#84B4FF").name();
+    m_previewNoticeLabel->setText(tr(
+        "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
+        "大文件实时预览已暂停</h3>"
+        "<p style=\"margin:0 0 8px 0;\">"
+        "为避免编辑卡顿，当前文档不会自动重新渲染。</p>"
+        "<p style=\"margin:0;\">按 F5 可立即刷新预览。</p>")
+        .arg(accent));
+    m_previewStack->setCurrentWidget(m_previewNoticePage);
+}
+
+void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
+{
+    m_renderTimer->stop();
+    m_previewStale = true;
+    if (m_rendererLabel) {
+        if (m_fastPreviewRenderedCount > 0
+            && m_webPreviewFastMode) {
+            m_rendererLabel->setText(
+                tr("Markdown: 首屏预览 · 源码加载 %1%")
+                    .arg(percentage));
+            m_rendererLabel->setToolTip(
+                tr("预览首段已显示，编辑器正在后台加载完整源码。"));
+        } else {
+            m_rendererLabel->setText(
+                tr("Markdown: 正在加载 %1%").arg(percentage));
+            m_rendererLabel->setToolTip(
+                tr("大文件正在分帧载入编辑器，完成后会显示预览。"));
+        }
+    }
+    if (m_outlineNeedsRefresh && m_outlineTree
+        && !m_largeOutlinePlaceholderShown) {
+        m_largeOutlinePlaceholderShown = true;
+        const QSignalBlocker blocker(m_outlineTree);
+        m_outlineTree->clear();
+        auto* notice = new QTreeWidgetItem(m_outlineTree);
+        notice->setText(0, tr("正在加载大文件目录"));
+        notice->setFlags(Qt::NoItemFlags);
+    }
+    if (m_fastPreviewRenderedCount > 0 && m_webPreviewFastMode) {
+        return;
+    }
+    if (!m_previewStack || !m_previewNoticePage
+        || !m_previewNoticeLabel) {
+        return;
+    }
+    const QString accent = themeColor(
+        QStringLiteral("appAccent"), "#84B4FF").name();
+    m_previewNoticeLabel->setText(tr(
+        "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
+        "正在加载大文件 · %2%</h3>"
+        "<p style=\"margin:0 0 8px 0;\">"
+        "文本会在后台分帧载入，窗口仍可继续响应。</p>"
+        "<p style=\"margin:0;\">"
+        "加载完成后会自动切换到大文件预览模式。</p>")
+        .arg(accent)
+        .arg(percentage));
+    m_previewStack->setCurrentWidget(m_previewNoticePage);
 }
 
 void MarkdownEditorWindow::toggleTaskAtIndex(int taskIndex)
@@ -4967,6 +6026,7 @@ void MarkdownEditorWindow::exportPdf()
 
 void MarkdownEditorWindow::updateHeadingOutline()
 {
+    m_largeOutlinePlaceholderShown = false;
     const QStringList lines = m_editor->toPlainText().split(QLatin1Char('\n'));
     const QRegularExpression headingPattern(
         QStringLiteral("^\\s{0,3}(#{1,6})\\s+(.+?)\\s*#*\\s*$"));
@@ -5242,6 +6302,12 @@ void MarkdownEditorWindow::scrollWebPreviewToHeading(int headingIndex)
         [this, headingIndex](const QVariant& found) {
             if (found.toBool() && m_pendingWebHeading == headingIndex) {
                 m_pendingWebHeading = -1;
+            } else if (!found.toBool()
+                       && !m_pendingFastPreviewChunks.isEmpty()) {
+                m_fastPreviewAppendBatchRemaining =
+                    qMax(m_fastPreviewAppendBatchRemaining,
+                         m_pendingFastPreviewChunks.size());
+                scheduleFastPreviewAppend();
             }
         });
 }
@@ -5294,14 +6360,14 @@ void MarkdownEditorWindow::syncPreviewScrollFromEditor()
 }
 
 QString MarkdownEditorWindow::injectHeadingAnchors(
-    const QString& html) const
+    const QString& html, int* nextHeadingIndex) const
 {
     static const QRegularExpression headingTag(
         QStringLiteral("<h([1-6])([^>]*)>"),
         QRegularExpression::CaseInsensitiveOption);
     QString anchored;
     int cursor = 0;
-    int headingIndex = 0;
+    int headingIndex = nextHeadingIndex ? *nextHeadingIndex : 0;
     auto matches = headingTag.globalMatch(html);
     while (matches.hasNext()) {
         const QRegularExpressionMatch match = matches.next();
@@ -5316,13 +6382,304 @@ QString MarkdownEditorWindow::injectHeadingAnchors(
         cursor = match.capturedEnd();
     }
     anchored += html.mid(cursor);
+    if (nextHeadingIndex) {
+        *nextHeadingIndex = headingIndex;
+    }
     return anchored;
+}
+
+void MarkdownEditorWindow::renderWebPreviewHtml(
+    const QString& html,
+    const QUrl& baseUrl,
+    bool forceFastMode,
+    int* nextHeadingIndex)
+{
+    const bool fastMode =
+        forceFastMode || html.size() > kFastPreviewCharacterLimit;
+    const QString anchored = fastMode
+        ? html
+        : injectHeadingAnchors(html, nextHeadingIndex);
+    if (!m_webPreviewReady || m_webPreviewShellDirty
+        || fastMode != m_webPreviewFastMode) {
+        m_webPreviewReady = false;
+        m_webPreviewShellDirty = false;
+        m_webPreviewFastMode = fastMode;
+        if (m_previewStack && m_previewNoticePage
+            && m_previewNoticeLabel) {
+            const QString accent = themeColor(
+                QStringLiteral("appAccent"), "#84B4FF").name();
+            m_previewNoticeLabel->setText(tr(
+                "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
+                "正在准备 WebEngine 预览</h3>"
+                "<p style=\"margin:0;\">"
+                "正文加载完成后会立即显示。</p>")
+                .arg(accent));
+            m_previewStack->setCurrentWidget(m_previewNoticePage);
+        }
+        if (fastMode) {
+            m_pendingWebPreviewHtml = anchored;
+        } else {
+            m_pendingWebPreviewHtml.clear();
+        }
+        m_webPreview->setHtml(
+            fastMode
+                ? buildFastWebPreviewDocument(QString())
+                : buildWebPreviewDocument(anchored),
+            baseUrl);
+        return;
+    }
+
+    QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
+    const int editorMaximum = editorScrollBar->maximum();
+    const qreal ratio = editorMaximum > 0
+        ? qBound(0.0,
+                 static_cast<qreal>(editorScrollBar->value())
+                     / static_cast<qreal>(editorMaximum),
+                 1.0)
+        : 0.0;
+    QJsonArray payload;
+    payload.append(anchored);
+    const QString htmlJson = QString::fromUtf8(
+        QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    const QString script = QStringLiteral(
+        "(function(){"
+        "try{"
+        "var html=%1[0];"
+        "if(!window.nebulaReplaceMarkdownContent)return false;"
+        "window.nebulaReplaceMarkdownContent(html,%2);"
+        "return true;"
+        "}catch(error){"
+        "console.error('Nebula preview update:',error);"
+        "return false;"
+        "}"
+        "})();")
+        .arg(htmlJson, QString::number(ratio, 'f', 6));
+
+    QPointer<MarkdownEditorWindow> window(this);
+    m_webPreview->page()->runJavaScript(
+        script,
+        [window](const QVariant& accepted) {
+            if (window && !accepted.toBool()) {
+                window->m_webPreviewReady = false;
+                window->m_webPreviewShellDirty = true;
+                window->m_previewStale = true;
+            } else if (window && window->m_previewStack
+                       && window->m_backend
+                           == MarkdownRenderer::Backend::WebEngine) {
+                window->m_previewStack->setCurrentWidget(
+                    window->m_webPreview);
+                if (window->m_fastPreviewAutoAppend
+                    && !window->m_pendingFastPreviewChunks.isEmpty()) {
+                    window->scheduleFastPreviewAppend();
+                }
+            }
+        });
+}
+
+void MarkdownEditorWindow::scheduleFastPreviewAppend()
+{
+    if (m_pendingFastPreviewChunks.isEmpty()
+        || m_fastPreviewAppendScheduled) {
+        return;
+    }
+    m_fastPreviewAppendScheduled = true;
+    const quint64 serial = m_fastPreviewSerial;
+    QTimer::singleShot(16, this, [this, serial] {
+        if (serial != m_fastPreviewSerial) {
+            return;
+        }
+        m_fastPreviewAppendScheduled = false;
+        appendNextFastPreviewChunk();
+    });
+}
+
+void MarkdownEditorWindow::startFastPreviewFromSource(
+    const QString& markdown, bool autoAppend)
+{
+    if (!isPreviewVisible()
+        || m_backend != MarkdownRenderer::Backend::WebEngine
+        || markdown.size() <= kFastPreviewCharacterLimit) {
+        return;
+    }
+    QStringList chunks =
+        splitMarkdownForFastPreview(markdown, kFastPreviewChunkCharacters);
+    if (chunks.isEmpty()) {
+        return;
+    }
+    ++m_fastPreviewSerial;
+    m_fastPreviewAppendScheduled = false;
+    const QString firstChunk = chunks.takeFirst();
+    m_pendingFastPreviewChunks = chunks;
+    m_fastPreviewSources = QStringList{firstChunk} + chunks;
+    m_fastPreviewRenderedCount = 1;
+    m_fastPreviewComplete = chunks.isEmpty();
+    m_fastPreviewAutoAppend = autoAppend;
+    m_fastPreviewAppendBatchRemaining = 0;
+    m_largePreviewPlaceholderShown = true;
+    const MarkdownRenderer::RenderOptions options = renderOptions();
+    const QString html = fastPreviewSectionHtml(
+        m_runtime->renderHtml(firstChunk, options), 0);
+    renderWebPreviewHtml(
+        html,
+        options.baseUrl,
+        true,
+        &m_nextFastHeadingIndex);
+    m_previewStale = false;
+}
+
+void MarkdownEditorWindow::appendNextFastPreviewChunk()
+{
+    if (m_pendingFastPreviewChunks.isEmpty()
+        || !m_webPreviewReady || !m_webPreviewFastMode
+        || !m_webPreview->page()) {
+        return;
+    }
+    const quint64 serial = m_fastPreviewSerial;
+    const QString chunk = m_pendingFastPreviewChunks.takeFirst();
+    const QString chunkHtml = fastPreviewSectionHtml(
+        m_runtime->renderHtml(chunk, renderOptions()),
+        m_fastPreviewRenderedCount++);
+    const bool finalChunk = m_pendingFastPreviewChunks.isEmpty();
+    QJsonArray payload;
+    payload.append(chunkHtml);
+    const QString htmlJson = QString::fromUtf8(
+        QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    const QString script = QStringLiteral(
+        "(function(){"
+        "try{"
+        "if(!window.nebulaAppendMarkdownContent)return false;"
+        "window.nebulaAppendMarkdownContent(%1[0],%2);"
+        "return true;"
+        "}catch(error){"
+        "console.error('Nebula preview append:',error);"
+        "return false;"
+        "}"
+        "})();")
+        .arg(htmlJson,
+             finalChunk ? QStringLiteral("true")
+                        : QStringLiteral("false"));
+
+    QPointer<MarkdownEditorWindow> window(this);
+    m_webPreview->page()->runJavaScript(
+        script,
+        [window, serial](const QVariant& accepted) {
+            if (!window || serial != window->m_fastPreviewSerial) {
+                return;
+            }
+            if (!accepted.toBool()) {
+                window->m_pendingFastPreviewChunks.clear();
+                return;
+            }
+            if (window->m_pendingFastPreviewChunks.isEmpty()) {
+                window->m_fastPreviewComplete = true;
+            }
+            if (window->m_pendingWebHeading >= 0) {
+                window->scrollWebPreviewToHeading(
+                    window->m_pendingWebHeading);
+            }
+            if (window->m_fastPreviewAutoAppend
+                || window->m_fastPreviewAppendBatchRemaining > 0) {
+                if (!window->m_fastPreviewAutoAppend) {
+                    --window->m_fastPreviewAppendBatchRemaining;
+                }
+                window->scheduleFastPreviewAppend();
+            }
+        });
+}
+
+bool MarkdownEditorWindow::updateFastPreviewSections(
+    const QStringList& sections, const QUrl& baseUrl)
+{
+    Q_UNUSED(baseUrl)
+    if (!m_fastPreviewComplete || !m_webPreviewReady
+        || !m_webPreviewFastMode || !m_webPreview->page()
+        || m_fastPreviewSources.isEmpty()) {
+        return false;
+    }
+    bool unchanged =
+        sections.size() == m_fastPreviewSources.size();
+    for (int index = 0; unchanged && index < sections.size(); ++index) {
+        unchanged =
+            sections.at(index) == m_fastPreviewSources.at(index);
+    }
+    if (unchanged) {
+        return true;
+    }
+
+    int firstChanged = 0;
+    while (firstChanged < sections.size()
+           && firstChanged < m_fastPreviewSources.size()
+           && sections.at(firstChanged)
+               == m_fastPreviewSources.at(firstChanged)) {
+        ++firstChanged;
+    }
+    int oldEnd = m_fastPreviewSources.size() - 1;
+    int newEnd = sections.size() - 1;
+    while (oldEnd >= firstChanged && newEnd >= firstChanged
+           && sections.at(newEnd)
+               == m_fastPreviewSources.at(oldEnd)) {
+        --oldEnd;
+        --newEnd;
+    }
+    const int deleteCount = qMax(0, oldEnd - firstChanged + 1);
+    const int replacementCount = qMax(0, newEnd - firstChanged + 1);
+    if (deleteCount == 0 && replacementCount == 0) {
+        return true;
+    }
+
+    const MarkdownRenderer::RenderOptions options = renderOptions();
+    QJsonArray replacementHtml;
+    for (int index = 0; index < replacementCount; ++index) {
+        replacementHtml.append(fastPreviewSectionHtml(
+            m_runtime->renderHtml(
+                sections.at(firstChanged + index), options),
+            firstChanged + index));
+    }
+    const QString htmlJson = QString::fromUtf8(
+        QJsonDocument(replacementHtml).toJson(QJsonDocument::Compact));
+    const QString script = QStringLiteral(
+        "(function(){"
+        "try{"
+        "if(!window.nebulaUpdateFastSections)return false;"
+        "window.nebulaUpdateFastSections(%1,%2,%3);"
+        "return true;"
+        "}catch(error){"
+        "console.error('Nebula preview section update:',error);"
+        "return false;"
+        "}"
+        "})();")
+        .arg(htmlJson)
+        .arg(firstChanged)
+        .arg(deleteCount);
+
+    m_fastPreviewSources = sections;
+    m_fastPreviewRenderedCount = sections.size();
+    m_fastPreviewComplete = true;
+    m_pendingFastPreviewChunks.clear();
+    QPointer<MarkdownEditorWindow> window(this);
+    m_webPreview->page()->runJavaScript(
+        script,
+        [window](const QVariant& accepted) {
+            if (window && !accepted.toBool()) {
+                window->m_fastPreviewComplete = false;
+                window->m_previewStale = true;
+            }
+        });
+    return true;
 }
 
 void MarkdownEditorWindow::renderPreview()
 {
     m_renderTimer->stop();
-    updateHeadingOutline();
+    m_largePreviewPlaceholderShown = false;
+    if (m_outlineNeedsRefresh && m_outlineDock
+        && m_outlineDock->isVisible()) {
+        m_outlineTimer->start(0);
+    }
+    if (!isPreviewVisible()) {
+        m_previewStale = true;
+        return;
+    }
     const QString markdown = m_editor->toPlainText();
     const MarkdownRenderer::RenderOptions options = renderOptions();
     const QColor surface = themeColor(
@@ -5341,6 +6698,11 @@ void MarkdownEditorWindow::renderPreview()
     const QString bodySize = DesignThemeManager::instance()->stringValue(
         QStringLiteral("typography.sizeBody"), QStringLiteral("10pt"));
     QString backendName;
+    bool previewScrollHandled = false;
+    if (m_backend != MarkdownRenderer::Backend::WebEngine) {
+        ++m_fastPreviewSerial;
+        m_pendingFastPreviewChunks.clear();
+    }
 
     if (m_backend == MarkdownRenderer::Backend::QtMarkdown) {
         const int scrollValue = m_preview->verticalScrollBar()->value();
@@ -5365,12 +6727,52 @@ void MarkdownEditorWindow::renderPreview()
         backendName = tr("Qt 原生");
     } else if (m_backend == MarkdownRenderer::Backend::WebEngine) {
         m_previewStack->setCurrentWidget(m_webPreview);
-        const QString html =
-            m_runtime->renderHtml(markdown, options);
-        m_webPreview->setHtml(
-            buildWebPreviewDocument(injectHeadingAnchors(html)),
-            options.baseUrl);
-        backendName = tr("md4c + WebEngine");
+        const bool fastPreview =
+            markdown.size() > kFastPreviewCharacterLimit;
+        QString html;
+        if (fastPreview) {
+            m_fastPreviewAutoAppend =
+                markdown.size() <= kAutomaticPreviewCharacterLimit;
+            m_fastPreviewAppendBatchRemaining = 0;
+            if (!m_fastPreviewAutoAppend) {
+                m_largePreviewPlaceholderShown = true;
+            }
+            QStringList chunks = splitMarkdownForFastPreview(
+                markdown, kFastPreviewChunkCharacters);
+            if (updateFastPreviewSections(chunks, options.baseUrl)) {
+                html = QStringLiteral("fast-preview-updated");
+            } else {
+                ++m_fastPreviewSerial;
+                m_fastPreviewAppendScheduled = false;
+                m_pendingFastPreviewChunks.clear();
+                const QString firstChunk = chunks.takeFirst();
+                m_fastPreviewSources = QStringList{firstChunk} + chunks;
+                m_pendingFastPreviewChunks = chunks;
+                m_nextFastHeadingIndex = 0;
+                m_fastPreviewRenderedCount = 1;
+                m_fastPreviewComplete = false;
+                html = fastPreviewSectionHtml(
+                    m_runtime->renderHtml(firstChunk, options), 0);
+                renderWebPreviewHtml(
+                    html,
+                    options.baseUrl,
+                    true,
+                    &m_nextFastHeadingIndex);
+            }
+        } else {
+            ++m_fastPreviewSerial;
+            m_fastPreviewAppendScheduled = false;
+            m_pendingFastPreviewChunks.clear();
+            m_fastPreviewSources.clear();
+            m_fastPreviewRenderedCount = 0;
+            m_fastPreviewComplete = false;
+            html = m_runtime->renderHtml(markdown, options);
+            renderWebPreviewHtml(html, options.baseUrl);
+        }
+        previewScrollHandled = true;
+        backendName = fastPreview
+            ? tr("md4c + WebEngine（快速）")
+            : tr("md4c + WebEngine");
     } else if (m_backend == MarkdownRenderer::Backend::QmlNative) {
         m_previewStack->setCurrentWidget(m_qmlPreview);
         const QString html =
@@ -5407,7 +6809,10 @@ void MarkdownEditorWindow::renderPreview()
         }
     }
 
-    syncPreviewScrollFromEditor();
+    if (!previewScrollHandled) {
+        syncPreviewScrollFromEditor();
+    }
+    m_previewStale = false;
     m_rendererLabel->setText(
         tr("Markdown: %1").arg(backendName));
     m_rendererLabel->setToolTip(
@@ -5434,7 +6839,10 @@ void MarkdownEditorWindow::applyRenderBackend(
                 action->data().toInt() == static_cast<int>(backend));
         }
     }
-    renderPreview();
+    m_previewStale = true;
+    if (isPreviewVisible()) {
+        renderPreview();
+    }
 }
 
 void MarkdownEditorWindow::toggleWebEngineDevTools()
@@ -5880,6 +7288,10 @@ if (typeof Object.hasOwn !== "function") {
     }
 
     function enhanceInternalLinks() {
+        if (window.nebulaInternalLinksBound) {
+            return;
+        }
+        window.nebulaInternalLinksBound = true;
         document.addEventListener("click", function (event) {
             var link = event.target.closest
                 ? event.target.closest("a[href]") : null;
@@ -5915,19 +7327,10 @@ if (typeof Object.hasOwn !== "function") {
 
     function enhanceImages() {
         prepareImageFigures();
-        var overlay = document.createElement("div");
-        overlay.className = "markdown-image-overlay";
-        overlay.setAttribute("aria-hidden", "true");
-        var close = document.createElement("button");
-        close.type = "button";
-        close.className = "markdown-image-close";
-        close.setAttribute("aria-label", "关闭图片预览");
-        close.textContent = "×";
-        var largeImage = document.createElement("img");
-        largeImage.alt = "";
-        overlay.appendChild(close);
-        overlay.appendChild(largeImage);
-        document.body.appendChild(overlay);
+        var overlay = document.querySelector(".markdown-image-overlay");
+        var close = overlay
+            ? overlay.querySelector(".markdown-image-close") : null;
+        var largeImage = overlay ? overlay.querySelector("img") : null;
 
         function closeOverlay() {
             overlay.classList.remove("is-open");
@@ -5935,10 +7338,46 @@ if (typeof Object.hasOwn !== "function") {
             document.body.style.overflow = "";
         }
 
-        document.querySelectorAll("img").forEach(function (image) {
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.className = "markdown-image-overlay";
+            overlay.setAttribute("aria-hidden", "true");
+            close = document.createElement("button");
+            close.type = "button";
+            close.className = "markdown-image-close";
+            close.setAttribute("aria-label", "关闭图片预览");
+            close.textContent = "×";
+            largeImage = document.createElement("img");
+            largeImage.alt = "";
+            overlay.appendChild(close);
+            overlay.appendChild(largeImage);
+            document.body.appendChild(overlay);
+
+            close.addEventListener("click", closeOverlay);
+            overlay.addEventListener("click", function (event) {
+                if (event.target === overlay) {
+                    closeOverlay();
+                }
+            });
+            document.addEventListener("keydown", function (event) {
+                if (event.key === "Escape"
+                    && overlay.classList.contains("is-open")) {
+                    closeOverlay();
+                }
+            });
+        }
+
+        document.querySelectorAll(".markdown-content img").forEach(
+            function (image) {
                 if (overlay.contains(image)) {
                     return;
                 }
+                image.loading = "lazy";
+                image.decoding = "async";
+                if (image.dataset.nebulaImageBound === "1") {
+                    return;
+                }
+                image.dataset.nebulaImageBound = "1";
                 image.addEventListener("click", function (event) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -5950,17 +7389,6 @@ if (typeof Object.hasOwn !== "function") {
                     close.focus();
                 });
             });
-        close.addEventListener("click", closeOverlay);
-        overlay.addEventListener("click", function (event) {
-            if (event.target === overlay) {
-                closeOverlay();
-            }
-        });
-        document.addEventListener("keydown", function (event) {
-            if (event.key === "Escape" && overlay.classList.contains("is-open")) {
-                closeOverlay();
-            }
-        });
     }
 
 )JS") + QStringLiteral(R"JS(
@@ -6246,8 +7674,7 @@ if (typeof Object.hasOwn !== "function") {
         });
     }
 
-    async function enhanceMarkdownPreview() {
-        window.nebulaRenderComplete = false;
+    async function enhanceMarkdownContent() {
         prepareAlerts();
         wrapTables();
         var mermaidDiagrams = convertMermaidBlocks();
@@ -6256,8 +7683,13 @@ if (typeof Object.hasOwn !== "function") {
         enhanceMath();
         enhanceImages();
         enhanceInternalLinks();
-        connectPreviewBridge();
         await renderMermaidDiagrams(mermaidDiagrams);
+    }
+
+    async function enhanceMarkdownPreview() {
+        window.nebulaRenderComplete = false;
+        connectPreviewBridge();
+        await enhanceMarkdownContent();
         if (document.fonts && document.fonts.ready) {
             try {
                 await document.fonts.ready;
@@ -6271,6 +7703,38 @@ if (typeof Object.hasOwn !== "function") {
         window.nebulaRenderComplete = true;
     }
 
+    var contentRevision = 0;
+    var contentQueue = Promise.resolve();
+    window.nebulaReplaceMarkdownContent = function (html, scrollRatio) {
+        var revision = ++contentRevision;
+        contentQueue = contentQueue.catch(function (error) {
+            console.warn("Nebula content queue:", error);
+        }).then(async function () {
+            if (revision !== contentRevision) {
+                return false;
+            }
+            var content = document.querySelector(".markdown-content");
+            if (!content) {
+                return false;
+            }
+            window.nebulaRenderComplete = false;
+            content.innerHTML = html;
+            await enhanceMarkdownContent();
+            if (revision !== contentRevision) {
+                return false;
+            }
+            var maximum = Math.max(
+                0, document.documentElement.scrollHeight - window.innerHeight);
+            window.scrollTo(
+                0, Math.round(maximum
+                    * Math.max(0, Math.min(1, Number(scrollRatio) || 0))));
+            scheduleCurrentHeadingReport();
+            window.nebulaRenderComplete = true;
+            return true;
+        });
+        return true;
+    };
+
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", enhanceMarkdownPreview);
     } else {
@@ -6282,6 +7746,339 @@ if (typeof Object.hasOwn !== "function") {
     document.replace(
         QStringLiteral("</body>"),
         enhancementScript + QStringLiteral("</body>"));
+    return document;
+}
+
+QString MarkdownEditorWindow::buildFastWebPreviewDocument(
+    const QString& html) const
+{
+    QString document = buildPreviewDocument(html);
+    document.replace(
+        QStringLiteral("<head>"),
+        QStringLiteral(
+            "<head><meta http-equiv=\"Content-Security-Policy\" "
+            "content=\"default-src 'none'; img-src file: data:; "
+            "style-src 'unsafe-inline' qrc:; "
+            "script-src 'unsafe-inline' qrc:; "
+            "font-src qrc: data:;\">"));
+    document.replace(
+        QStringLiteral("</style>"),
+        QStringLiteral(
+            "x-equation{font-family:'Consolas','Microsoft YaHei UI',monospace;"
+            "white-space:normal;}"
+            "x-equation[type=\"display\"]{display:block;white-space:pre-wrap;"
+            "margin:12px 0;}"
+            ".markdown-content table{display:block;overflow-x:auto;"
+            "max-width:100%;}"
+            "</style>"));
+    const QString fastScript = QStringLiteral(R"JS(
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script>
+(function () {
+    var internalLinksBound = false;
+    var fastEnhanceTimer = 0;
+    var highlightCallbacks = [];
+    var mathCallbacks = [];
+    var moreContentPending = false;
+
+    function bindInternalLinks() {
+        if (internalLinksBound) {
+            return;
+        }
+        internalLinksBound = true;
+        document.addEventListener("click", function (event) {
+            var link = event.target.closest
+                ? event.target.closest("a[href]") : null;
+            if (!link || (link.getAttribute("href") || "").charAt(0) !== "#") {
+                return;
+            }
+            event.preventDefault();
+            var targetId = link.getAttribute("href").slice(1);
+            try {
+                targetId = decodeURIComponent(targetId);
+            } catch (error) {
+                return;
+            }
+            var target = document.getElementById(targetId);
+            if (target) {
+                target.scrollIntoView({block: "start"});
+            }
+        });
+    }
+
+    function requestMoreContent() {
+        if (moreContentPending || !window.nebulaPreview
+            || typeof window.nebulaPreview.requestMorePreviewContent
+                !== "function") {
+            return;
+        }
+        moreContentPending = true;
+        window.nebulaPreview.requestMorePreviewContent();
+        window.setTimeout(function () {
+            moreContentPending = false;
+        }, 250);
+    }
+
+    function connectFastBridge() {
+        if (typeof QWebChannel === "undefined" || !window.qt
+            || !window.qt.webChannelTransport) {
+            return;
+        }
+        new QWebChannel(window.qt.webChannelTransport, function (channel) {
+            window.nebulaPreview = channel.objects.nebulaPreview;
+        });
+        window.addEventListener("scroll", function () {
+            var maximum = Math.max(
+                0, document.documentElement.scrollHeight - window.innerHeight);
+            if (maximum - window.scrollY < 900) {
+                requestMoreContent();
+            }
+        }, {passive: true});
+    }
+
+    function reindexFastPreview() {
+        var content = document.querySelector(".markdown-content");
+        if (!content) {
+            return;
+        }
+        var sections = content.querySelectorAll(
+            ".nebula-preview-section");
+        sections.forEach(function (section, index) {
+            section.dataset.nebulaSectionIndex = String(index);
+        });
+        var headings = content.querySelectorAll(
+            "h1,h2,h3,h4,h5,h6");
+        headings.forEach(function (heading, index) {
+            heading.id = "md-heading-" + index;
+        });
+    }
+
+    function loadHighlightLibrary(callback) {
+        if (window.hljs) {
+            callback();
+            return;
+        }
+        highlightCallbacks.push(callback);
+        if (window.nebulaHighlightLoading) {
+            return;
+        }
+        window.nebulaHighlightLoading = true;
+        var script = document.createElement("script");
+        script.src = "qrc:///webvendor/highlight.min.js";
+        script.onload = function () {
+            var callbacks = highlightCallbacks.slice();
+            highlightCallbacks.length = 0;
+            callbacks.forEach(function (queued) {
+                queued();
+            });
+        };
+        script.onerror = function () {
+            window.nebulaHighlightLoading = false;
+        };
+        document.head.appendChild(script);
+    }
+
+    function loadKaTeX(callback) {
+        if (window.katex) {
+            callback();
+            return;
+        }
+        mathCallbacks.push(callback);
+        if (window.nebulaKatexLoading) {
+            return;
+        }
+        window.nebulaKatexLoading = true;
+        var stylesheet = document.createElement("link");
+        stylesheet.rel = "stylesheet";
+        stylesheet.href = "qrc:///webvendor/katex/katex.min.css";
+        document.head.appendChild(stylesheet);
+        var script = document.createElement("script");
+        script.src = "qrc:///webvendor/katex/katex.min.js";
+        script.onload = function () {
+            var callbacks = mathCallbacks.slice();
+            mathCallbacks.length = 0;
+            callbacks.forEach(function (queued) {
+                queued();
+            });
+        };
+        script.onerror = function () {
+            window.nebulaKatexLoading = false;
+        };
+        document.head.appendChild(script);
+    }
+
+    function scheduleVisibleHighlighting() {
+        var codes = Array.from(document.querySelectorAll(
+            ".markdown-content pre code:not([data-nebula-fast-code])"));
+        if (!codes.length || typeof IntersectionObserver !== "function") {
+            return;
+        }
+        codes.forEach(function (code) {
+            code.dataset.nebulaFastCode = "1";
+        });
+        var observer = new IntersectionObserver(function (entries) {
+            var visibleCodes = entries
+                .filter(function (entry) { return entry.isIntersecting; })
+                .map(function (entry) { return entry.target; });
+            visibleCodes.forEach(function (code) {
+                observer.unobserve(code);
+            });
+            if (!visibleCodes.length) {
+                return;
+            }
+            loadHighlightLibrary(function () {
+                visibleCodes.forEach(function (code) {
+                    try {
+                        window.hljs.highlightElement(code);
+                    } catch (error) {
+                        console.warn("highlight.js:", error);
+                    }
+                });
+            });
+        }, {rootMargin: "350px 0px"});
+        codes.forEach(function (code) {
+            observer.observe(code);
+        });
+    }
+
+    function scheduleVisibleMath() {
+        var equations = Array.from(document.querySelectorAll(
+            "x-equation:not([data-nebula-fast-math])"));
+        if (!equations.length || typeof IntersectionObserver !== "function") {
+            return;
+        }
+        equations.forEach(function (equation) {
+            equation.dataset.nebulaFastMath = "1";
+        });
+        var observer = new IntersectionObserver(function (entries) {
+            var visibleEquations = entries
+                .filter(function (entry) { return entry.isIntersecting; })
+                .map(function (entry) { return entry.target; });
+            visibleEquations.forEach(function (equation) {
+                observer.unobserve(equation);
+            });
+            if (!visibleEquations.length) {
+                return;
+            }
+            loadKaTeX(function () {
+                visibleEquations.forEach(function (equation) {
+                    var display =
+                        equation.getAttribute("type") === "display";
+                    var target = document.createElement(
+                        display ? "div" : "span");
+                    target.className =
+                        display ? "math-display" : "math-inline";
+                    try {
+                        window.katex.render(
+                            equation.textContent, target, {
+                                displayMode: display,
+                                throwOnError: false
+                            });
+                        equation.replaceWith(target);
+                    } catch (error) {
+                        equation.classList.add("math-error");
+                    }
+                });
+            });
+        }, {rootMargin: "350px 0px"});
+        equations.forEach(function (equation) {
+            observer.observe(equation);
+        });
+    }
+
+    function scheduleFastEnhancement() {
+        bindInternalLinks();
+        window.clearTimeout(fastEnhanceTimer);
+        fastEnhanceTimer = window.setTimeout(function () {
+            scheduleVisibleHighlighting();
+            scheduleVisibleMath();
+        }, 180);
+    }
+
+    window.nebulaReplaceMarkdownContent = function (html, scrollRatio) {
+        var content = document.querySelector(".markdown-content");
+        if (!content) {
+            return false;
+        }
+        content.innerHTML = html;
+        reindexFastPreview();
+        window.nebulaRenderComplete = true;
+        window.requestAnimationFrame(function () {
+            var maximum = Math.max(
+                0, document.documentElement.scrollHeight - window.innerHeight);
+            window.scrollTo(
+                0, Math.round(maximum
+                    * Math.max(0, Math.min(1, Number(scrollRatio) || 0))));
+            scheduleFastEnhancement();
+        });
+        return true;
+    };
+
+    window.nebulaAppendMarkdownContent = function (html, finalChunk) {
+        var content = document.querySelector(".markdown-content");
+        if (!content) {
+            return false;
+        }
+        content.insertAdjacentHTML("beforeend", html);
+        reindexFastPreview();
+        if (finalChunk) {
+            window.nebulaRenderComplete = true;
+        }
+        scheduleFastEnhancement();
+        return true;
+    };
+
+    window.nebulaUpdateFastSections = function (
+        htmlSections, startIndex, deleteCount) {
+        var content = document.querySelector(".markdown-content");
+        if (!content) {
+            return false;
+        }
+        var previousScrollY = window.scrollY;
+        var sections = Array.from(content.querySelectorAll(
+            ".nebula-preview-section"));
+        var reference = sections[startIndex + deleteCount] || null;
+        for (var index = 0; index < deleteCount; ++index) {
+            var oldSection = sections[startIndex + index];
+            if (oldSection) {
+                oldSection.remove();
+            }
+        }
+        htmlSections.forEach(function (html) {
+            var template = document.createElement("template");
+            template.innerHTML = html;
+            var section = template.content.firstElementChild;
+            if (section) {
+                content.insertBefore(section, reference);
+            }
+        });
+        reindexFastPreview();
+        window.requestAnimationFrame(function () {
+            window.scrollTo(0, previousScrollY);
+        });
+        scheduleFastEnhancement();
+        window.nebulaRenderComplete = true;
+        return true;
+    };
+
+    function ready() {
+        bindInternalLinks();
+        connectFastBridge();
+        window.nebulaRenderComplete = true;
+        scheduleFastEnhancement();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", ready);
+    } else {
+        ready();
+    }
+})();
+</script>
+)JS");
+    document.replace(
+        QStringLiteral("</body>"),
+        fastScript + QStringLiteral("</body>"));
     return document;
 }
 
@@ -6384,6 +8181,8 @@ QString MarkdownEditorWindow::buildPreviewDocument(const QString& html) const
         "margin:0;padding:0;line-height:1.65;overflow-x:hidden;}"
         ".markdown-content{width:100%;max-width:1080px;"
         "margin:0 auto;padding:8px 32px 28px 32px;}"
+        ".markdown-content>*{content-visibility:auto;"
+        "contain-intrinsic-size:auto 48px;}"
         "@media (max-width:720px){.markdown-content{"
         "padding:8px 18px 24px 18px;}}"
         "html{scrollbar-width:thin;scrollbar-color:@SCROLLBAR@ transparent;}"

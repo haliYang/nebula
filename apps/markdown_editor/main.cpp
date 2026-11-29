@@ -76,6 +76,8 @@ int main(int argc, char* argv[])
     const QString requestedTheme = argumentValue(
         app.arguments(), QStringLiteral("--theme"));
     if (!requestedTheme.isEmpty()) {
+        app.setProperty(
+            "nebula.markdownEditor.themeOverride", true);
         DesignThemeManager::instance()->selectTheme(requestedTheme);
     }
 
