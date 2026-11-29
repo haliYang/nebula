@@ -21,6 +21,7 @@ private slots:
     void parsesMarkdownHeadings();
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
+    void loadsPreviewResources();
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
     void managesConversationSelection();
@@ -82,6 +83,22 @@ void MarkdownEditorComponentsTest::injectsSequentialHeadingAnchors()
     QVERIFY(anchored.contains(
         QStringLiteral("<a name=\"md-heading-4\"></a><h2 id=\"md-heading-4\">")));
     QCOMPARE(nextHeading, 5);
+}
+
+void MarkdownEditorComponentsTest::loadsPreviewResources()
+{
+    const QString document =
+        PreviewDocumentBuilder::webDocument(
+            QStringLiteral("<p>preview</p>"));
+    QVERIFY(document.contains(QStringLiteral("--md-background")));
+    QVERIFY(document.contains(QStringLiteral("copyWithFallback")));
+    QVERIFY(document.contains(
+        QStringLiteral("nebulaReplaceMarkdownContent")));
+
+    const QString fast =
+        PreviewDocumentBuilder::fastWebDocument(QString());
+    QVERIFY(fast.contains(
+        QStringLiteral("nebulaAppendMarkdownContent")));
 }
 
 void MarkdownEditorComponentsTest::persistsNotebookRepositoryState()

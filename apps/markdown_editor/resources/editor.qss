@@ -1,0 +1,71 @@
+QMainWindow#MarkdownEditorWindow { background: @ROOT_BG@; color: @TEXT@; }
+QWidget#appRoot { background: transparent; }
+QMenuBar { background: @TOOLBAR_BG@; color: @TEXT@; border-bottom: 1px solid @BORDER@; padding: 1px 4px; }
+QMenuBar::item { padding: 3px 8px; background: transparent; border-radius: 4px; }
+QMenuBar::item:selected { background: @HOVER@; }
+QMenu { background: @RAISED@; color: @TEXT@; border: 1px solid @BORDER@; padding: 4px; }
+QMenu::item { padding: 4px 24px 4px 20px; border-radius: 4px; min-height: 18px; }
+QMenu::item:selected { background: @SELECTION@; color: @TEXT@; }
+QMenu::separator { height: 1px; background: @BORDER@; margin: 4px 7px; }
+QToolBar { background: @TOOLBAR_BG@; border: 0; border-bottom: 1px solid @BORDER@; spacing: 1px; padding: 2px 5px; }
+QToolBar#FileToolBar { background: @CHROME_BG@; border-bottom: 1px solid @BORDER@; spacing: 0; padding: 0 2px; }
+QToolBar#FileToolBar QToolButton::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#NavigationPaneToggleButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; }
+QToolButton#NavigationPaneToggleButton:hover { background: @HOVER@; border-color: @BORDER@; }
+QToolBar#SourceFormatToolBar { background: transparent; border: 0; spacing: 0; padding: 0; }
+QToolBar#SourceFormatToolBar QToolButton { padding: 0 1px; min-height: 16px; min-width: 16px; font-family: @SANS@; font-size: @SMALL_SIZE@; }
+QToolBar#SourceFormatToolBar::separator { width: 1px; background: @BORDER@; margin: 4px 2px; }
+QToolBar#SourceFormatToolBar QToolBarExtension { padding: 0; }
+QWidget#DocumentTabStrip { background: @TOOLBAR_BG@; border-bottom: 1px solid @BORDER@; }
+QTabBar#DocumentTabs { background: transparent; }
+QTabBar#DocumentTabs::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-radius: 0; padding: 3px 7px; margin: 0; min-width: 100px; max-width: 220px; }
+QTabBar#DocumentTabs::tab:hover { background: @HOVER@; color: @TEXT@; }
+QTabBar#DocumentTabs::tab:selected { background: @PANE_BG@; color: @TEXT@; border-color: @ACCENT@ @BORDER@ @PANE_BG@ @BORDER@; }
+QTabBar#qt_dockwidget_tabbar, QMainWindow > QTabBar { background: @TOOLBAR_BG@; color: @MUTED@; }
+QTabBar#qt_dockwidget_tabbar::tab, QMainWindow > QTabBar::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-bottom-color: @BORDER_STRONG@; border-radius: 0; padding: 6px 14px; margin: 0 1px 0 0; min-width: 64px; }
+QTabBar#qt_dockwidget_tabbar::tab:hover, QMainWindow > QTabBar::tab:hover { background: @HOVER@; color: @TEXT@; }
+QTabBar#qt_dockwidget_tabbar::tab:selected, QMainWindow > QTabBar::tab:selected { background: @PANE_BG@; color: @TEXT@; border-top-color: @ACCENT@; border-bottom-color: @PANE_BG@; }
+QToolButton#TabCloseButton { background: transparent; border: 0; border-radius: 2px; padding: 0; margin: 0 1px; min-width: 14px; min-height: 14px; }
+QToolButton#TabCloseButton:hover { background: @SELECTION@; }
+QToolButton#EditModeButton, QToolButton#PreviewModeButton, QToolButton#SplitModeButton { background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 3px; padding: 2px 7px; min-height: 20px; }
+QToolButton#EditModeButton:hover, QToolButton#PreviewModeButton:hover, QToolButton#SplitModeButton:hover { background: @HOVER@; color: @TEXT@; border-color: @BORDER@; }
+QToolButton#EditModeButton:checked, QToolButton#PreviewModeButton:checked, QToolButton#SplitModeButton:checked { background: @SELECTION@; color: @TEXT@; border-color: transparent; }
+QMainWindow::separator { background: @BORDER_STRONG@; width: 2px; height: 2px; }
+QDockWidget#NotebookDock, QDockWidget#OutlineDock, QDockWidget#AIConversationDock, QDockWidget#OpenDocumentsDock { color: @TEXT@; background: @PANE_BG@; border: 1px solid @BORDER_STRONG@; }
+QDockWidget#NotebookDock::title, QDockWidget#OutlineDock::title, QDockWidget#AIConversationDock::title, QDockWidget#OpenDocumentsDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER_STRONG@; padding: 4px 8px; text-align: left; }
+QToolBar#NavigationActivityBar { background: @TOOLBAR_BG@; border: 0; border-right: 1px solid @BORDER@; padding: 6px 2px; spacing: 4px; }
+QToolBar#NavigationActivityBar QToolButton { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px; min-width: 30px; min-height: 30px; }
+QToolBar#NavigationActivityBar QToolButton:hover { background: @HOVER@; }
+QToolBar#NavigationActivityBar QToolButton:checked { background: @SELECTION@; border-left-color: @ACCENT@; }
+QFrame#AiComposerArea { background: @TOOLBAR_BG@; border-top: 1px solid @BORDER@; }
+QToolButton#sendButton { min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
+QTreeWidget#HeadingOutline { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 6px; outline: 0; }
+QTreeWidget#HeadingOutline::item { min-height: 22px; padding: 2px 4px; border-radius: 4px; }
+QTreeWidget#HeadingOutline::item:hover { background: @HOVER@; }
+QTreeWidget#HeadingOutline::item:selected { background: @SELECTION@; color: @TEXT@; }
+QTreeWidget#NotebookTree { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 6px; outline: 0; }
+QTreeWidget#NotebookTree::item { min-height: 22px; padding: 2px 4px; border-radius: 4px; }
+QTreeWidget#NotebookTree::item:hover { background: @HOVER@; }
+QTreeWidget#NotebookTree::item:selected { background: @SELECTION@; color: @TEXT@; }
+QListWidget#OpenDocumentsList { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 5px; outline: 0; }
+QListWidget#OpenDocumentsList::item { min-height: 23px; padding: 2px 5px; border-radius: 4px; }
+QListWidget#OpenDocumentsList::item:hover { background: @HOVER@; }
+QListWidget#OpenDocumentsList::item:selected { background: @SELECTION@; color: @TEXT@; }
+QToolButton { background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; min-height: 18px; }
+QToolButton:hover { background: @HOVER@; color: @TEXT@; border-color: @BORDER@; }
+QToolButton:pressed, QToolButton:checked { background: @SELECTION@; color: @TEXT@; }
+QFrame#EditorPane { background: @PANE_BG@; border: 0; }
+QWidget#PaneHeader { background: @HEADER_BG@; border-bottom: 1px solid @BORDER@; min-height: 34px; max-height: 34px; }
+QPlainTextEdit#MarkdownEditor { background: @EDITOR_BG@; color: @TEXT@; font-family: @MONO@; font-size: @CODE_SIZE@; border: 0; padding: 12px 10px; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
+QTextBrowser#MarkdownPreview { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 8px 16px 22px 16px; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
+QWebEngineView#WebMarkdownPreview, QQuickWidget#QmlMarkdownPreview, QStackedWidget#MarkdownPreviewStack { background: @PANE_BG@; border: 0; }
+QSplitter::handle { background: @BORDER@; }
+QStatusBar { background: @CHROME_BG@; color: @MUTED@; border-top: 1px solid @BORDER@; }
+QLabel#StatusLabel { color: @MUTED@; padding: 0 7px; border-left: 1px solid @BORDER@; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }
+QScrollBar::handle:vertical { background: @SCROLLBAR@; min-height: 30px; border-radius: 4px; margin: 0 1px; }
+QScrollBar::handle:vertical:hover { background: @SCROLLBAR_HOVER@; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 1px 2px; }
+QScrollBar::handle:horizontal { background: @SCROLLBAR@; min-width: 30px; border-radius: 4px; margin: 1px 0; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }

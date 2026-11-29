@@ -44,6 +44,7 @@ class QMenu;
 class QMimeData;
 class QPlainTextEdit;
 class ConversationController;
+class MarkdownExportService;
 class QCloseEvent;
 class QPoint;
 class QPushButton;
@@ -58,8 +59,6 @@ class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QUrl;
-class QWebEngineView;
-class QWebEnginePage;
 class QWebChannel;
 class SettingsDialog;
 class ThemeBackgroundWidget;
@@ -185,10 +184,6 @@ private:
     void showLoadingDocumentPreviewHint(int percentage);
     void exportHtml();
     void exportPdf();
-    void renderExportPage(
-        const QString& document,
-        const QUrl& baseUrl,
-        std::function<void(QWebEnginePage*)> onReady);
     QString exportFilePath(const QString& suffix) const;
     void toggleTaskAtIndex(int taskIndex);
     void exportMermaidSvg(
@@ -213,6 +208,7 @@ private:
 
     MarkdownRuntime* m_runtime = nullptr;
     ConversationController* m_conversationController = nullptr;
+    MarkdownExportService* m_exportService = nullptr;
     DocumentWorkspace* m_documentWorkspace = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;

@@ -133,6 +133,8 @@ add_executable(nebula_markdown_editor
     document/DocumentWorkspace.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    export/MarkdownExportService.cpp
+    export/MarkdownExportService.h
     notebooks/NotebookRepository.cpp
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp
@@ -253,6 +255,8 @@ source_group("Markdown Editor" FILES
     document/DocumentSessionStore.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    export/MarkdownExportService.cpp
+    export/MarkdownExportService.h
     notebooks/NotebookRepository.cpp
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp

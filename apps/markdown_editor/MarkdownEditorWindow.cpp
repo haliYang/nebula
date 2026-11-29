@@ -8,6 +8,7 @@
 #include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
+#include "export/MarkdownExportService.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
@@ -33,7 +34,6 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDirIterator>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -62,8 +62,6 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPageLayout>
-#include <QPageSize>
 #include <QPen>
 #include <QPlainTextEdit>
 #include <QPlainTextDocumentLayout>
@@ -100,8 +98,6 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
-#include <QWebEnginePage>
-#include <QWebEngineView>
 #include <QQmlContext>
 #include <QResizeEvent>
 #include <QSet>
@@ -133,67 +129,20 @@ constexpr int kInitialLoadChunkCharacters = 65536;
 constexpr int kLoadChunkCharacters = 131072;
 constexpr int kLoadFrameBudgetMs = 10;
 
-const char kWelcomeDocument[] = R"MD(# 用 Markdown 记录想法
+QString loadTextResource(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return QString();
+    }
+    return QString::fromUtf8(file.readAll());
+}
 
-这是一个直接复用 `Nebula::MarkdownRuntime` 的独立示例。左侧输入 Markdown，右侧由可复用的渲染模块实时生成安全 HTML。
-
-> 模块负责解析，示例只负责编辑器交互和显示适配。
->
-> 预览区右上角可以切换 Qt 原生、md4c + Qt、WebEngine 和 QML 原生四种后端。
-
-## 可以试用的格式
-
-- **粗体**、*斜体*、~~删除线~~ 和 `行内代码`
-- 任务列表：
-  - [x] 打开示例工程
-  - [ ] 写下第一条笔记
-- 链接：[Qt 官网](https://www.qt.io)
-- 图片：点击工具栏中的“图片”可以选择本地图片并插入
-
-### 代码
-
-```cpp {3-4}
-#include <nebula/markdown/MarkdownRenderer.h>
-
-const QString html =
-    MarkdownRenderer::toHtml(markdown);
-```
-
-### 表格
-
-| 能力 | 状态 | 说明 |
-| --- | :---: | --- |
-| GFM 解析 | 完成 | 表格、任务列表、删除线 |
-| 安全 HTML | 完成 | 禁止原始 HTML，移除图片 |
-| 动态插件 | 可选 | 缺失时自动回退到内置 md4c |
-
-### 图表与提示
-
-> [!TIP]
-> WebEngine 预览中的代码块支持语言标签与一键复制，宽表格可以独立横向滚动。
-
-```mermaid
-flowchart LR
-    Markdown --> md4c
-    md4c --> WebEngine
-    WebEngine --> Preview
-```
-
-> [!NOTE]
-> 点击预览中的图片可以放大查看；按 `Esc` 或点击遮罩关闭。
-
-图片可以在标题中声明图注和尺寸，例如：
-`![示例图片](image.png "示例图注|320x180")`。
-
-脚注也可以直接使用[^usage]。
-
-[^usage]: 脚注支持跳转与返回，并在文档末尾自动汇总。
-
----
-
-按 `Ctrl+B`、`Ctrl+I` 或 `Ctrl+K` 可以快速插入常用格式。
-)MD";
-
+QString welcomeDocument()
+{
+    return loadTextResource(
+        QStringLiteral(":/markdown-editor/resources/welcome.md"));
+}
 QString fileDisplayName(const QString& filePath)
 {
     return filePath.isEmpty()
@@ -340,102 +289,6 @@ QStringList markdownFilesFromMimeData(const QMimeData* mimeData)
     return filePaths;
 }
 
-QString inlineKaTeXStylesheet(QString html)
-{
-    static const QRegularExpression stylesheetLink(
-        QStringLiteral("<link[^>]+katex\\.min\\.css[^>]*>"),
-        QRegularExpression::CaseInsensitiveOption);
-    QFile stylesheet(QStringLiteral(":/webvendor/katex/katex.min.css"));
-    if (!stylesheet.open(QIODevice::ReadOnly)) {
-        return html;
-    }
-    QString css = QString::fromUtf8(stylesheet.readAll());
-    QDirIterator fonts(
-        QStringLiteral(":/webvendor/katex/fonts"),
-        QDir::Files);
-    while (fonts.hasNext()) {
-        const QString path = fonts.next();
-        QFile font(path);
-        if (!font.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QFileInfo information(path);
-        const QString data = QStringLiteral(
-            "url(data:font/woff2;base64,%1)")
-            .arg(QString::fromLatin1(
-                font.readAll().toBase64(QByteArray::Base64Encoding)));
-        css.replace(
-            QStringLiteral("url(fonts/%1)").arg(information.fileName()),
-            data);
-    }
-    return html.replace(
-        stylesheetLink,
-        QStringLiteral("<style>%1</style>").arg(css));
-}
-
-QString inlineLocalImages(QString html)
-{
-    static const QRegularExpression imageTag(
-        QStringLiteral("<img\\b[^>]*>"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression sourceAttribute(
-        QStringLiteral("\\bsrc\\s*=\\s*(['\"])(.*?)\\1"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QHash<QString, QString> mimeTypes = {
-        {QStringLiteral("bmp"), QStringLiteral("image/bmp")},
-        {QStringLiteral("gif"), QStringLiteral("image/gif")},
-        {QStringLiteral("ico"), QStringLiteral("image/x-icon")},
-        {QStringLiteral("jpeg"), QStringLiteral("image/jpeg")},
-        {QStringLiteral("jpg"), QStringLiteral("image/jpeg")},
-        {QStringLiteral("png"), QStringLiteral("image/png")},
-        {QStringLiteral("svg"), QStringLiteral("image/svg+xml")},
-        {QStringLiteral("webp"), QStringLiteral("image/webp")}
-    };
-
-    QString result;
-    int cursor = 0;
-    auto matches = imageTag.globalMatch(html);
-    while (matches.hasNext()) {
-        const QRegularExpressionMatch match = matches.next();
-        result += html.mid(cursor, match.capturedStart() - cursor);
-        cursor = match.capturedEnd();
-        const QRegularExpressionMatch source =
-            sourceAttribute.match(match.captured());
-        if (!source.hasMatch()) {
-            result += match.captured();
-            continue;
-        }
-        const QUrl url(QUrl::fromPercentEncoding(
-            source.captured(2).toUtf8()));
-        if (!url.isLocalFile()) {
-            result += match.captured();
-            continue;
-        }
-        const QFileInfo information(url.toLocalFile());
-        QFile image(information.absoluteFilePath());
-        const QString mime =
-            mimeTypes.value(information.suffix().toLower());
-        if (mime.isEmpty() || !image.open(QIODevice::ReadOnly)) {
-            result += match.captured();
-            continue;
-        }
-        const QByteArray bytes = image.readAll();
-        if (bytes.isEmpty() || bytes.size() > 32 * 1024 * 1024) {
-            result += match.captured();
-            continue;
-        }
-        QString tag = match.captured();
-        tag.replace(
-            source.captured(),
-            QStringLiteral("src=\"data:%1;base64,%2\"")
-                .arg(mime, QString::fromLatin1(
-                    bytes.toBase64(QByteArray::Base64Encoding))));
-        result += tag;
-    }
-    result += html.mid(cursor);
-    return result;
-}
-
 Qt::CaseSensitivity pathCaseSensitivity()
 {
 #ifdef Q_OS_WIN
@@ -501,6 +354,22 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     , m_aiTranscriptTimer(new QTimer(this))
 {
     m_aiConfig = SharedAiConfig::load();
+    m_exportService =
+        new MarkdownExportService(m_runtime, this, this);
+    connect(m_exportService, &MarkdownExportService::completed,
+            this, [this](const QString& path) {
+                statusBar()->showMessage(
+                    tr("导出完成：%1").arg(path), 3500);
+            });
+    connect(m_exportService, &MarkdownExportService::failed,
+            this, [this](const QString& path,
+                         const QString& message) {
+                QMessageBox::warning(
+                    this, tr("导出失败"),
+                    path.isEmpty()
+                        ? message
+                        : tr("%1\n\n%2").arg(path, message));
+            });
     m_conversationController = new ConversationController(
         QCoreApplication::applicationDirPath(),
         SharedAiConfig::conversationPath(), this);
@@ -601,7 +470,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 statusBar()->showMessage(
                     tr("%1：%2").arg(context, message), 5000);
             });
-    m_editor->setPlainText(QString::fromUtf8(kWelcomeDocument));
+    m_editor->setPlainText(welcomeDocument());
     m_savedContent = m_editor->toPlainText();
     m_dirty = false;
     if (DocumentTab* tab = m_documentWorkspace->currentIndex() >= 0
@@ -3947,79 +3816,8 @@ void MarkdownEditorWindow::applyTheme()
         QStringLiteral("dimension.radiusSmall"), QStringLiteral("7px"));
 
     QString stylesheet = theme->applicationStyleSheet();
-    stylesheet += QStringLiteral(R"QSS(
-QMainWindow#MarkdownEditorWindow { background: @ROOT_BG@; color: @TEXT@; }
-QWidget#appRoot { background: transparent; }
-QMenuBar { background: @TOOLBAR_BG@; color: @TEXT@; border-bottom: 1px solid @BORDER@; padding: 1px 4px; }
-QMenuBar::item { padding: 3px 8px; background: transparent; border-radius: 4px; }
-QMenuBar::item:selected { background: @HOVER@; }
-QMenu { background: @RAISED@; color: @TEXT@; border: 1px solid @BORDER@; padding: 4px; }
-QMenu::item { padding: 4px 24px 4px 20px; border-radius: 4px; min-height: 18px; }
-QMenu::item:selected { background: @SELECTION@; color: @TEXT@; }
-QMenu::separator { height: 1px; background: @BORDER@; margin: 4px 7px; }
-QToolBar { background: @TOOLBAR_BG@; border: 0; border-bottom: 1px solid @BORDER@; spacing: 1px; padding: 2px 5px; }
-QToolBar#FileToolBar { background: @CHROME_BG@; border-bottom: 1px solid @BORDER@; spacing: 0; padding: 0 2px; }
-QToolBar#FileToolBar QToolButton::menu-indicator { image: none; width: 0; height: 0; }
-QToolButton#NavigationPaneToggleButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; }
-QToolButton#NavigationPaneToggleButton:hover { background: @HOVER@; border-color: @BORDER@; }
-QToolBar#SourceFormatToolBar { background: transparent; border: 0; spacing: 0; padding: 0; }
-QToolBar#SourceFormatToolBar QToolButton { padding: 0 1px; min-height: 16px; min-width: 16px; font-family: @SANS@; font-size: @SMALL_SIZE@; }
-QToolBar#SourceFormatToolBar::separator { width: 1px; background: @BORDER@; margin: 4px 2px; }
-QToolBar#SourceFormatToolBar QToolBarExtension { padding: 0; }
-QWidget#DocumentTabStrip { background: @TOOLBAR_BG@; border-bottom: 1px solid @BORDER@; }
-QTabBar#DocumentTabs { background: transparent; }
-QTabBar#DocumentTabs::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-radius: 0; padding: 3px 7px; margin: 0; min-width: 100px; max-width: 220px; }
-QTabBar#DocumentTabs::tab:hover { background: @HOVER@; color: @TEXT@; }
-QTabBar#DocumentTabs::tab:selected { background: @PANE_BG@; color: @TEXT@; border-color: @ACCENT@ @BORDER@ @PANE_BG@ @BORDER@; }
-QTabBar#qt_dockwidget_tabbar, QMainWindow > QTabBar { background: @TOOLBAR_BG@; color: @MUTED@; }
-QTabBar#qt_dockwidget_tabbar::tab, QMainWindow > QTabBar::tab { background: @RAISED@; color: @MUTED@; border: 1px solid @BORDER@; border-bottom-color: @BORDER_STRONG@; border-radius: 0; padding: 6px 14px; margin: 0 1px 0 0; min-width: 64px; }
-QTabBar#qt_dockwidget_tabbar::tab:hover, QMainWindow > QTabBar::tab:hover { background: @HOVER@; color: @TEXT@; }
-QTabBar#qt_dockwidget_tabbar::tab:selected, QMainWindow > QTabBar::tab:selected { background: @PANE_BG@; color: @TEXT@; border-top-color: @ACCENT@; border-bottom-color: @PANE_BG@; }
-QToolButton#TabCloseButton { background: transparent; border: 0; border-radius: 2px; padding: 0; margin: 0 1px; min-width: 14px; min-height: 14px; }
-QToolButton#TabCloseButton:hover { background: @SELECTION@; }
-QToolButton#EditModeButton, QToolButton#PreviewModeButton, QToolButton#SplitModeButton { background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 3px; padding: 2px 7px; min-height: 20px; }
-QToolButton#EditModeButton:hover, QToolButton#PreviewModeButton:hover, QToolButton#SplitModeButton:hover { background: @HOVER@; color: @TEXT@; border-color: @BORDER@; }
-QToolButton#EditModeButton:checked, QToolButton#PreviewModeButton:checked, QToolButton#SplitModeButton:checked { background: @SELECTION@; color: @TEXT@; border-color: transparent; }
-QMainWindow::separator { background: @BORDER_STRONG@; width: 2px; height: 2px; }
-QDockWidget#NotebookDock, QDockWidget#OutlineDock, QDockWidget#AIConversationDock, QDockWidget#OpenDocumentsDock { color: @TEXT@; background: @PANE_BG@; border: 1px solid @BORDER_STRONG@; }
-QDockWidget#NotebookDock::title, QDockWidget#OutlineDock::title, QDockWidget#AIConversationDock::title, QDockWidget#OpenDocumentsDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER_STRONG@; padding: 4px 8px; text-align: left; }
-QToolBar#NavigationActivityBar { background: @TOOLBAR_BG@; border: 0; border-right: 1px solid @BORDER@; padding: 6px 2px; spacing: 4px; }
-QToolBar#NavigationActivityBar QToolButton { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px; min-width: 30px; min-height: 30px; }
-QToolBar#NavigationActivityBar QToolButton:hover { background: @HOVER@; }
-QToolBar#NavigationActivityBar QToolButton:checked { background: @SELECTION@; border-left-color: @ACCENT@; }
-QFrame#AiComposerArea { background: @TOOLBAR_BG@; border-top: 1px solid @BORDER@; }
-QToolButton#sendButton { min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; }
-QTreeWidget#HeadingOutline { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 6px; outline: 0; }
-QTreeWidget#HeadingOutline::item { min-height: 22px; padding: 2px 4px; border-radius: 4px; }
-QTreeWidget#HeadingOutline::item:hover { background: @HOVER@; }
-QTreeWidget#HeadingOutline::item:selected { background: @SELECTION@; color: @TEXT@; }
-QTreeWidget#NotebookTree { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 6px; outline: 0; }
-QTreeWidget#NotebookTree::item { min-height: 22px; padding: 2px 4px; border-radius: 4px; }
-QTreeWidget#NotebookTree::item:hover { background: @HOVER@; }
-QTreeWidget#NotebookTree::item:selected { background: @SELECTION@; color: @TEXT@; }
-QListWidget#OpenDocumentsList { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 5px; outline: 0; }
-QListWidget#OpenDocumentsList::item { min-height: 23px; padding: 2px 5px; border-radius: 4px; }
-QListWidget#OpenDocumentsList::item:hover { background: @HOVER@; }
-QListWidget#OpenDocumentsList::item:selected { background: @SELECTION@; color: @TEXT@; }
-QToolButton { background: transparent; color: @MUTED@; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; min-height: 18px; }
-QToolButton:hover { background: @HOVER@; color: @TEXT@; border-color: @BORDER@; }
-QToolButton:pressed, QToolButton:checked { background: @SELECTION@; color: @TEXT@; }
-QFrame#EditorPane { background: @PANE_BG@; border: 0; }
-QWidget#PaneHeader { background: @HEADER_BG@; border-bottom: 1px solid @BORDER@; min-height: 34px; max-height: 34px; }
-QPlainTextEdit#MarkdownEditor { background: @EDITOR_BG@; color: @TEXT@; font-family: @MONO@; font-size: @CODE_SIZE@; border: 0; padding: 12px 10px; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
-QTextBrowser#MarkdownPreview { background: @PANE_BG@; color: @TEXT@; border: 0; padding: 8px 16px 22px 16px; selection-background-color: @SELECTION@; selection-color: @TEXT@; }
-QWebEngineView#WebMarkdownPreview, QQuickWidget#QmlMarkdownPreview, QStackedWidget#MarkdownPreviewStack { background: @PANE_BG@; border: 0; }
-QSplitter::handle { background: @BORDER@; }
-QStatusBar { background: @CHROME_BG@; color: @MUTED@; border-top: 1px solid @BORDER@; }
-QLabel#StatusLabel { color: @MUTED@; padding: 0 7px; border-left: 1px solid @BORDER@; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }
-QScrollBar::handle:vertical { background: @SCROLLBAR@; min-height: 30px; border-radius: 4px; margin: 0 1px; }
-QScrollBar::handle:vertical:hover { background: @SCROLLBAR_HOVER@; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { background: transparent; height: 10px; margin: 1px 2px; }
-QScrollBar::handle:horizontal { background: @SCROLLBAR@; min-width: 30px; border-radius: 4px; margin: 1px 0; }
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-)QSS");
+    stylesheet += loadTextResource(
+        QStringLiteral(":/markdown-editor/resources/editor.qss"));
     stylesheet.replace(QStringLiteral("@ROOT_BG@"), rootBackground);
     stylesheet.replace(QStringLiteral("@TOOLBAR_BG@"), toolbarSurface);
     stylesheet.replace(QStringLiteral("@CHROME_BG@"), chromeSurface);
@@ -4343,110 +4141,26 @@ void MarkdownEditorWindow::exportMermaidSvg(
         fileName += QStringLiteral(".svg");
     }
     const QString path = QFileDialog::getSaveFileName(
-        this,
-        tr("导出 Mermaid 图表"),
+        this, tr("导出 Mermaid 图表"),
         QDir(directory).filePath(fileName),
         tr("SVG 图片 (*.svg)"));
     if (path.isEmpty()) {
         return;
     }
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)
-        || file.write(svg.toUtf8()) < 0
-        || !file.commit()) {
-        QMessageBox::warning(
-            this, tr("导出失败"), tr("无法写入 SVG 文件：%1").arg(path));
-        return;
-    }
-    statusBar()->showMessage(tr("Mermaid 图表已导出：%1").arg(path), 3000);
+    m_exportService->exportMermaidSvg(svg, path);
 }
 
-QString MarkdownEditorWindow::exportFilePath(const QString& suffix) const
+QString MarkdownEditorWindow::exportFilePath(
+    const QString& suffix) const
 {
-    const QFileInfo source(m_currentFile);
-    QString directory = source.absolutePath();
-    if (directory.isEmpty()) {
-        directory = QStandardPaths::writableLocation(
-            QStandardPaths::DocumentsLocation);
-    }
-    if (directory.isEmpty()) {
-        directory = QDir::homePath();
-    }
-    QString baseName = source.completeBaseName();
-    if (baseName.isEmpty()) {
-        baseName = QStringLiteral("markdown-export");
-    }
-    return QDir(directory).filePath(
-        baseName + QLatin1Char('.') + suffix);
-}
-
-void MarkdownEditorWindow::renderExportPage(
-    const QString& document,
-    const QUrl& baseUrl,
-    std::function<void(QWebEnginePage*)> onReady)
-{
-    auto* view = new QWebEngineView(this);
-    view->setAttribute(Qt::WA_DontShowOnScreen, true);
-    view->resize(1240, 1800);
-    view->setPage(new SafeMarkdownWebPage(view));
-    view->page()->setBackgroundColor(themeColor(
-        QStringLiteral("appSurface"), "#181D24"));
-    view->setContextMenuPolicy(Qt::NoContextMenu);
-    auto* poll = new QTimer(view);
-    poll->setInterval(120);
-    QPointer<QWebEngineView> guard(view);
-    auto attempts = std::make_shared<int>(0);
-    auto started = std::make_shared<bool>(false);
-
-    connect(view, &QWebEngineView::loadFinished, this,
-            [this, guard, poll, attempts, started, onReady](bool ok) {
-                if (!guard) {
-                    return;
-                }
-                if (!ok) {
-                    poll->stop();
-                    guard->deleteLater();
-                    statusBar()->showMessage(
-                        tr("导出页面加载失败"), 3000);
-                    return;
-                }
-                if (*started) {
-                    return;
-                }
-                *started = true;
-                poll->start();
-                connect(poll, &QTimer::timeout, this,
-                        [this, guard, poll, attempts, onReady] {
-                            if (!guard || !guard->page()) {
-                                poll->stop();
-                                return;
-                            }
-                            guard->page()->runJavaScript(
-                                QStringLiteral(
-                                    "Boolean(window.nebulaRenderComplete)"),
-                                [this, guard, poll, attempts, onReady](
-                                    const QVariant& ready) {
-                                    if (!guard || !guard->page()) {
-                                        poll->stop();
-                                        return;
-                                    }
-                                    ++(*attempts);
-                                    if (ready.toBool() || *attempts >= 60) {
-                                        poll->stop();
-                                        onReady(guard->page());
-                                    }
-                                });
-                        });
-                });
-    view->show();
-    view->setHtml(document, baseUrl);
+    return MarkdownExportService::exportFilePath(
+        m_currentFile, suffix);
 }
 
 void MarkdownEditorWindow::exportHtml()
 {
     QString path = QFileDialog::getSaveFileName(
-        this,
-        tr("导出 HTML"),
+        this, tr("导出 HTML"),
         exportFilePath(QStringLiteral("html")),
         tr("HTML 文件 (*.html);;所有文件 (*)"));
     if (path.isEmpty()) {
@@ -4458,122 +4172,32 @@ void MarkdownEditorWindow::exportHtml()
     exportCurrentDocumentToHtml(path);
 }
 
-bool MarkdownEditorWindow::exportCurrentDocumentToHtml(const QString& path)
+bool MarkdownEditorWindow::exportCurrentDocumentToHtml(
+    const QString& path)
 {
     if (path.isEmpty()) {
         return false;
     }
-    const MarkdownRenderer::RenderOptions options = renderOptions();
-    const QString html = m_runtime->renderHtml(
-        m_editor->toPlainText(), options);
-    renderExportPage(
-        PreviewDocumentBuilder::webDocument(
-            PreviewDocumentBuilder::injectHeadingAnchors(html)),
-        options.baseUrl,
-        [this, path](QWebEnginePage* page) {
-            if (!page) {
-                return;
-            }
-            const QString script = QStringLiteral(R"JS(
-(function () {
-    var root = document.documentElement.cloneNode(true);
-    root.querySelectorAll("script").forEach(function (node) {
-        node.remove();
-    });
-    root.querySelectorAll(".markdown-image-overlay,.mermaid-toolbar")
-        .forEach(function (node) {
-            node.remove();
-        });
-    root.querySelectorAll(".code-toolbar button").forEach(function (node) {
-        node.remove();
-    });
-    root.querySelectorAll("button.task-checkbox").forEach(function (button) {
-        var status = document.createElement("span");
-        status.className = button.className;
-        status.textContent = button.classList.contains("is-checked")
-            ? "☑" : "☐";
-        button.replaceWith(status);
-    });
-    return "<!DOCTYPE html>\n" + root.outerHTML;
-})()
-)JS");
-            page->runJavaScript(
-                script,
-                [this, page, path](const QVariant& result) {
-                    QString html = inlineLocalImages(
-                        inlineKaTeXStylesheet(result.toString()));
-                    QSaveFile file(path);
-                    if (!file.open(QIODevice::WriteOnly)
-                        || file.write(html.toUtf8()) < 0
-                        || !file.commit()) {
-                        QMessageBox::warning(
-                            this,
-                            tr("导出失败"),
-                            tr("无法写入 HTML 文件：%1").arg(path));
-                    } else {
-                        statusBar()->showMessage(
-                            tr("HTML 已导出：%1").arg(path), 3500);
-                    }
-                    if (QObject* parent = page->parent()) {
-                        parent->deleteLater();
-                    }
-                });
-        });
-    return true;
+    return m_exportService->exportHtml(
+        m_editor->toPlainText(), renderOptions(), path,
+        themeColor(QStringLiteral("appSurface"), "#181D24"));
 }
 
-bool MarkdownEditorWindow::exportCurrentDocumentToPdf(const QString& path)
+bool MarkdownEditorWindow::exportCurrentDocumentToPdf(
+    const QString& path)
 {
     if (path.isEmpty()) {
         return false;
     }
-    const MarkdownRenderer::RenderOptions options = renderOptions();
-    const QString html = m_runtime->renderHtml(
-        m_editor->toPlainText(), options);
-    renderExportPage(
-        PreviewDocumentBuilder::webDocument(
-            PreviewDocumentBuilder::injectHeadingAnchors(html)),
-        options.baseUrl,
-        [this, path](QWebEnginePage* page) {
-            if (!page) {
-                return;
-            }
-            auto finished = std::make_shared<bool>(false);
-            connect(page, &QWebEnginePage::pdfPrintingFinished,
-                    this, [this, page, path, finished](
-                        const QString&, bool success) {
-                        if (*finished) {
-                            return;
-                        }
-                        *finished = true;
-                        if (success) {
-                            statusBar()->showMessage(
-                                tr("PDF 已导出：%1").arg(path), 3500);
-                        } else {
-                            QMessageBox::warning(
-                                this,
-                                tr("导出失败"),
-                                tr("无法写入 PDF 文件：%1").arg(path));
-                        }
-                        if (QObject* parent = page->parent()) {
-                            parent->deleteLater();
-                        }
-                    });
-            const QPageLayout layout(
-                QPageSize(QPageSize::A4),
-                QPageLayout::Portrait,
-                QMarginsF(12, 12, 12, 12),
-                QPageLayout::Millimeter);
-            page->printToPdf(path, layout);
-        });
-    return true;
+    return m_exportService->exportPdf(
+        m_editor->toPlainText(), renderOptions(), path,
+        themeColor(QStringLiteral("appSurface"), "#181D24"));
 }
 
 void MarkdownEditorWindow::exportPdf()
 {
     QString path = QFileDialog::getSaveFileName(
-        this,
-        tr("导出 PDF"),
+        this, tr("导出 PDF"),
         exportFilePath(QStringLiteral("pdf")),
         tr("PDF 文件 (*.pdf);;所有文件 (*)"));
     if (path.isEmpty()) {
@@ -4584,7 +4208,6 @@ void MarkdownEditorWindow::exportPdf()
     }
     exportCurrentDocumentToPdf(path);
 }
-
 void MarkdownEditorWindow::updateHeadingOutline()
 {
     m_largeOutlinePlaceholderShown = false;

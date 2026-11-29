@@ -1,5 +1,10 @@
 <RCC>
     <qresource prefix="/markdown-editor">
         <file>qml/MarkdownPreview.qml</file>
+        <file>resources/editor.qss</file>
+        <file>resources/preview/qt-template.html</file>
+        <file>resources/preview/web-enhancement.js</file>
+        <file>resources/preview/web-fast.js</file>
+        <file>resources/welcome.md</file>
     </qresource>
 </RCC>

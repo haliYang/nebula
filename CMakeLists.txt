@@ -108,6 +108,7 @@ if(BUILD_TESTING)
 
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
+        apps/markdown_editor/qml.qrc
         apps/markdown_editor/ai/ConversationController.cpp
         apps/markdown_editor/ai/ConversationPanel.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
