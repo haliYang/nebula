@@ -4,6 +4,7 @@
 #include "MarkdownTextEdit.h"
 #include "HeadingTreeWidget.h"
 #include "ThemeBackgroundWidget.h"
+#include "ai/ConversationController.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "preview/MarkdownPreviewBridge.h"
 #include "preview/MarkdownPreviewWidgets.h"
@@ -12,10 +13,8 @@
 #include "ui/ClosableListWidget.h"
 #include "ui/WindowChrome.h"
 
-#include <nebula/conversation/ConversationStore.h>
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/markdown/MarkdownRuntime.h>
-#include <nebula/provider/ProviderRuntime.h>
 #include <nebula/settings/widget/SettingsDialog.h>
 #include <nebula/theme/widget/DesignThemeManager.h>
 #include <nebula/theme/widget/Theme.h>
@@ -664,15 +663,16 @@ QString safeNotebookEntryName(QString value)
 MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     : QMainWindow(parent)
     , m_runtime(new MarkdownRuntime(QCoreApplication::applicationDirPath(), this))
-    , m_aiClient(new ProviderRuntime(
-          QCoreApplication::applicationDirPath(), this))
-    , m_aiStore(new ConversationStore(sharedAiConversationPath()))
     , m_renderTimer(new QTimer(this))
     , m_outlineTimer(new QTimer(this))
     , m_scrollSyncTimer(new QTimer(this))
     , m_aiTranscriptTimer(new QTimer(this))
 {
     m_aiConfig = loadSharedAiConfig();
+    m_conversationController = new ConversationController(
+        QCoreApplication::applicationDirPath(),
+        sharedAiConversationPath(), this);
+    m_conversationController->setConfig(m_aiConfig);
     setObjectName(QStringLiteral("MarkdownEditorWindow"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint
                    | Qt::WindowMinMaxButtonsHint);
@@ -732,83 +732,37 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     connect(m_aiTranscriptTimer, &QTimer::timeout, this, [this] {
         refreshAiTranscript(true);
     });
-    connect(m_aiClient, &ProviderRuntime::started, this, [this] {
-        setAiBusy(true);
-    });
-    connect(m_aiClient, &ProviderRuntime::contentDelta, this,
-            [this](const QString& text) {
-                Conversation* conversation = currentAiConversation();
-                if (!conversation || m_aiAssistantMessageIndex < 0
-                    || m_aiAssistantMessageIndex
-                        >= conversation->messages.size()) {
-                    return;
-                }
-                conversation->messages[m_aiAssistantMessageIndex].content += text;
+    connect(m_conversationController,
+            &ConversationController::contentChanged, this, [this] {
                 if (!m_aiTranscriptTimer->isActive()) {
                     m_aiTranscriptTimer->start();
                 }
             });
-    connect(m_aiClient, &ProviderRuntime::reasoningDelta, this,
-            [this](const QString& text) {
-                Conversation* conversation = currentAiConversation();
-                if (!conversation || m_aiAssistantMessageIndex < 0
-                    || m_aiAssistantMessageIndex
-                        >= conversation->messages.size()) {
-                    return;
-                }
-                conversation->messages[m_aiAssistantMessageIndex].reasoning += text;
-                if (!m_aiTranscriptTimer->isActive()) {
-                    m_aiTranscriptTimer->start();
+    connect(m_conversationController,
+            &ConversationController::busyChanged,
+            this, &MarkdownEditorWindow::setAiBusy);
+    connect(m_conversationController,
+            &ConversationController::conversationsChanged,
+            this, &MarkdownEditorWindow::refreshAiHistoryList);
+    connect(m_conversationController,
+            &ConversationController::requestFinished,
+            this, [this](const QString& status) {
+                m_aiTranscriptTimer->stop();
+                refreshAiTranscript(true);
+                refreshAiHistoryList();
+                statusBar()->showMessage(
+                    tr("NEBULA：%1").arg(status), 2500);
+                if (m_aiInput) {
+                    m_aiInput->setFocus();
                 }
             });
-    connect(m_aiClient, &ProviderRuntime::completed, this,
-            [this](const QString& finishReason) {
-                Conversation* conversation = currentAiConversation();
-                if (conversation && m_aiAssistantMessageIndex >= 0
-                    && m_aiAssistantMessageIndex
-                        < conversation->messages.size()) {
-                    ChatMessage& message =
-                        conversation->messages[m_aiAssistantMessageIndex];
-                    message.finishReason = finishReason;
-                    if (message.content.trimmed().isEmpty()) {
-                        message.error = true;
-                        message.content =
-                            tr("模型没有返回可显示的回答。");
-                    }
-                }
-                finishAiRequest(tr("完成"));
+    connect(m_conversationController,
+            &ConversationController::errorOccurred,
+            this, [this](const QString& context,
+                         const QString& message) {
+                statusBar()->showMessage(
+                    tr("%1：%2").arg(context, message), 5000);
             });
-    connect(m_aiClient, &ProviderRuntime::failed, this,
-            [this](const QString& message) {
-                Conversation* conversation = currentAiConversation();
-                if (conversation && m_aiAssistantMessageIndex >= 0
-                    && m_aiAssistantMessageIndex
-                        < conversation->messages.size()) {
-                    ChatMessage& response =
-                        conversation->messages[m_aiAssistantMessageIndex];
-                    response.error = true;
-                    if (response.content.trimmed().isEmpty()) {
-                        response.content = message;
-                    } else {
-                        response.content += QStringLiteral(
-                            "\n\n> **请求中断**\n>\n> %1").arg(message);
-                    }
-                }
-                finishAiRequest(tr("请求失败"));
-            });
-    connect(m_aiClient, &ProviderRuntime::canceled, this, [this] {
-        Conversation* conversation = currentAiConversation();
-        if (conversation && m_aiAssistantMessageIndex >= 0
-            && m_aiAssistantMessageIndex < conversation->messages.size()) {
-            ChatMessage& response =
-                conversation->messages[m_aiAssistantMessageIndex];
-            response.finishReason = QStringLiteral("canceled");
-            if (response.content.trimmed().isEmpty()) {
-                response.content = tr("已停止生成。");
-            }
-        }
-        finishAiRequest(tr("已停止"));
-    });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
         ++m_fastPreviewSerial;
         m_pendingFastPreviewChunks.clear();
@@ -1064,9 +1018,7 @@ void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
 void MarkdownEditorWindow::closeEvent(QCloseEvent* event)
 {
     if (maybeSaveAll()) {
-        if (m_aiClient && m_aiClient->isBusy()) {
-            m_aiClient->cancel();
-        }
+        m_conversationController->cancel();
         saveAiConversations();
         saveSession();
         event->accept();
@@ -1219,7 +1171,7 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
              || keyEvent->key() == Qt::Key_Enter)
             && !(keyEvent->modifiers()
                  & (Qt::ShiftModifier | Qt::ControlModifier))) {
-            if (!m_aiBusy) {
+            if (!m_conversationController->isBusy()) {
                 sendAiMessage();
             }
             return true;
@@ -2971,40 +2923,18 @@ void MarkdownEditorWindow::openDroppedMarkdownFiles(const QMimeData* mimeData)
 
 void MarkdownEditorWindow::loadAiConversations()
 {
-    m_aiConversations.clear();
     QString error;
-    if (m_aiStore && !m_aiStore->load(&m_aiConversations, &error)) {
+    if (!m_conversationController->load(&error)) {
         statusBar()->showMessage(
             tr("AI 会话加载失败：%1").arg(error), 5000);
     }
-    for (Conversation& conversation : m_aiConversations) {
-        if (conversation.provider.isEmpty()) {
-            conversation.provider = m_aiConfig.provider;
-        }
-        if (conversation.model.isEmpty()) {
-            conversation.model = m_aiConfig.model;
-        }
-    }
-    std::sort(
-        m_aiConversations.begin(), m_aiConversations.end(),
-        [](const Conversation& left, const Conversation& right) {
-            return left.updatedAt > right.updatedAt;
-        });
-    if (m_aiConversations.isEmpty()) {
-        m_aiConversations.append(
-            Conversation::create(m_aiConfig.provider, m_aiConfig.model));
-    }
-    m_aiConversationIndex = 0;
     refreshAiHistoryList();
 }
 
 void MarkdownEditorWindow::saveAiConversations()
 {
-    if (!m_aiStore) {
-        return;
-    }
     QString error;
-    if (!m_aiStore->save(m_aiConversations, &error)) {
+    if (!m_conversationController->save(&error)) {
         statusBar()->showMessage(
             tr("AI 会话保存失败：%1").arg(error), 5000);
     }
@@ -3017,7 +2947,8 @@ void MarkdownEditorWindow::refreshAiHistoryList()
     }
     m_refreshingAiHistory = true;
     m_aiHistoryList->clear();
-    for (const Conversation& conversation : m_aiConversations) {
+    for (const Conversation& conversation :
+         m_conversationController->conversations()) {
         auto* item =
             new QListWidgetItem(m_aiHistoryList);
         item->setText(conversation.title.trimmed().isEmpty()
@@ -3026,21 +2957,26 @@ void MarkdownEditorWindow::refreshAiHistoryList()
         item->setToolTip(conversation.title);
         item->setSizeHint(QSize(0, 32));
     }
-    if (m_aiConversationIndex >= 0
-        && m_aiConversationIndex < m_aiHistoryList->count()) {
-        m_aiHistoryList->setCurrentRow(m_aiConversationIndex);
+    const int currentIndex = m_conversationController->currentIndex();
+    if (currentIndex >= 0
+        && currentIndex < m_aiHistoryList->count()) {
+        m_aiHistoryList->setCurrentRow(currentIndex);
     }
-    m_aiNewConversationButton->setEnabled(!m_aiBusy);
-    m_aiHistoryList->setEnabled(!m_aiBusy);
+    const bool busy = m_conversationController->isBusy();
+    m_aiNewConversationButton->setEnabled(!busy);
+    m_aiHistoryList->setEnabled(!busy);
     m_refreshingAiHistory = false;
 }
 
 void MarkdownEditorWindow::deleteAiConversation(int index)
 {
-    if (m_aiBusy || index < 0 || index >= m_aiConversations.size()) {
+    const QVector<Conversation>& conversations =
+        m_conversationController->conversations();
+    if (m_conversationController->isBusy()
+        || index < 0 || index >= conversations.size()) {
         return;
     }
-    const Conversation conversation = m_aiConversations.at(index);
+    const Conversation conversation = conversations.at(index);
     const QString title = conversation.title.trimmed().isEmpty()
         ? tr("新对话") : conversation.title;
     if (QMessageBox::question(
@@ -3061,30 +2997,19 @@ void MarkdownEditorWindow::deleteAiConversation(int index)
         }
     }
 
-    const int previousIndex = m_aiConversationIndex;
-    m_aiConversations.removeAt(index);
-    if (m_aiConversations.isEmpty()) {
-        m_aiConversationIndex = -1;
-    } else if (index < previousIndex) {
-        m_aiConversationIndex = previousIndex - 1;
-    } else if (index == previousIndex) {
-        m_aiConversationIndex = qMin(index, m_aiConversations.size() - 1);
-    }
-    m_aiAssistantMessageIndex = -1;
-    saveAiConversations();
-    refreshAiHistoryList();
+    m_conversationController->removeConversation(index);
     statusBar()->showMessage(tr("已删除对话：%1").arg(title), 2500);
 }
 
 int MarkdownEditorWindow::ensureAiConversationTab(
     bool activate, const QString& conversationId)
 {
-    if (m_aiConversations.isEmpty()) {
+    if (m_conversationController->conversations().isEmpty()) {
         loadAiConversations();
     }
-    if (m_aiConversationIndex < 0
-        || m_aiConversationIndex >= m_aiConversations.size()) {
-        m_aiConversationIndex = 0;
+    if (m_conversationController->currentIndex() < 0
+        && !m_conversationController->conversations().isEmpty()) {
+        m_conversationController->selectConversation(0);
     }
     int aiTabIndex = -1;
     for (int index = 0; index < m_documents.size(); ++index) {
@@ -3098,21 +3023,21 @@ int MarkdownEditorWindow::ensureAiConversationTab(
     if (targetId.isEmpty() && aiTabIndex >= 0) {
         targetId = m_documents.at(aiTabIndex)->conversationId;
     }
-    if (targetId.isEmpty() && m_aiConversationIndex >= 0
-        && m_aiConversationIndex < m_aiConversations.size()) {
-        targetId = m_aiConversations.at(m_aiConversationIndex).id;
-    }
-    for (int index = 0; index < m_aiConversations.size(); ++index) {
-        if (m_aiConversations.at(index).id == targetId) {
-            m_aiConversationIndex = index;
-            break;
+    if (targetId.isEmpty()) {
+        if (const Conversation* current =
+                m_conversationController->current()) {
+            targetId = current->id;
         }
     }
+    if (!targetId.isEmpty()) {
+        m_conversationController->selectConversation(targetId);
+    }
     if (aiTabIndex < 0) {
-        const QString transcript =
-            m_aiConversations.isEmpty()
-            ? QStringLiteral("# NEBULA\n\n")
-            : buildAiTranscript(m_aiConversations.at(m_aiConversationIndex));
+        const Conversation* conversation =
+            m_conversationController->current();
+        const QString transcript = conversation
+            ? buildAiTranscript(*conversation)
+            : QStringLiteral("# NEBULA\n\n");
         aiTabIndex = addDocumentTab(
             transcript, QString(), tr("NEBULA"), false,
             DocumentTabType::AiConversation, targetId);
@@ -3167,6 +3092,7 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
                     const AppConfig config = m_settingsPage->config();
                     saveSharedAiConfig(config);
                     m_aiConfig = loadSharedAiConfig();
+                    m_conversationController->setConfig(m_aiConfig);
                     closeSettingsTab();
                     applyTheme();
                     refreshThemeChoices();
@@ -3191,49 +3117,37 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
 
 void MarkdownEditorWindow::createAiConversation()
 {
-    if (m_aiBusy) {
+    if (m_conversationController->isBusy()
+        || !m_conversationController->createConversation()) {
         return;
     }
-    Conversation* current = currentAiConversation();
-    if (!current || !current->isEmpty()) {
-        m_aiConversations.prepend(
-            Conversation::create(m_aiConfig.provider, m_aiConfig.model));
-        m_aiConversationIndex = 0;
+    if (const Conversation* current =
+            m_conversationController->current()) {
+        ensureAiConversationTab(true, current->id);
     }
-    saveAiConversations();
-    refreshAiHistoryList();
-    ensureAiConversationTab(
-        true, currentAiConversation()->id);
 }
 
 void MarkdownEditorWindow::selectAiConversation(int row)
 {
-    if (row < 0 || row >= m_aiConversations.size()) {
-        return;
-    }
-    if (m_aiBusy) {
+    if (!m_conversationController->selectConversation(row)) {
         refreshAiHistoryList();
         return;
     }
-    m_aiConversationIndex = row;
     refreshAiHistoryList();
-    showAiConversationInTab(m_aiConversations.at(row).id);
+    if (const Conversation* conversation =
+            m_conversationController->current()) {
+        showAiConversationInTab(conversation->id);
+    }
 }
 
 void MarkdownEditorWindow::showAiConversationInTab(
     const QString& conversationId)
 {
-    int conversationIndex = -1;
-    for (int index = 0; index < m_aiConversations.size(); ++index) {
-        if (m_aiConversations.at(index).id == conversationId) {
-            conversationIndex = index;
-            break;
-        }
-    }
-    if (conversationIndex < 0) {
+    if (!m_conversationController->findById(conversationId)
+        || !m_conversationController->selectConversation(
+            conversationId)) {
         return;
     }
-    m_aiConversationIndex = conversationIndex;
     const int tabIndex =
         ensureAiConversationTab(true, conversationId);
     if (tabIndex >= 0) {
@@ -3309,11 +3223,7 @@ void MarkdownEditorWindow::refreshAiTranscript(bool follow)
 
 Conversation* MarkdownEditorWindow::currentAiConversation()
 {
-    if (m_aiConversationIndex < 0
-        || m_aiConversationIndex >= m_aiConversations.size()) {
-        return nullptr;
-    }
-    return &m_aiConversations[m_aiConversationIndex];
+    return m_conversationController->current();
 }
 
 bool MarkdownEditorWindow::ensureAiRequestConfig()
@@ -3330,6 +3240,7 @@ bool MarkdownEditorWindow::ensureAiRequestConfig()
         return false;
     }
     m_aiConfig.endpoint = endpoint;
+    m_conversationController->setConfig(m_aiConfig);
     if (m_aiConfig.provider == QStringLiteral("deepseek")
         && effectiveApiKey(m_aiConfig).isEmpty()) {
         QMessageBox::warning(
@@ -3343,78 +3254,30 @@ bool MarkdownEditorWindow::ensureAiRequestConfig()
 
 void MarkdownEditorWindow::sendAiMessage()
 {
-    if (m_aiBusy || !m_aiInput || !m_aiClient) {
+    if (m_conversationController->isBusy() || !m_aiInput) {
         return;
     }
     const QString text = m_aiInput->toPlainText().trimmed();
     if (text.isEmpty() || !ensureAiRequestConfig()) {
         return;
     }
-    if (m_aiConversations.isEmpty()) {
-        loadAiConversations();
-    }
-    if (m_aiConversationIndex < 0
-        || m_aiConversationIndex >= m_aiConversations.size()) {
-        m_aiConversationIndex = 0;
-    }
-
-    m_aiInput->clear();
-    Conversation* conversation = currentAiConversation();
-    if (!conversation) {
+    ConversationSendError sendError = ConversationSendError::None;
+    const bool started =
+        m_conversationController->send(text, &sendError);
+    if (!started && sendError != ConversationSendError::StartFailed) {
         return;
     }
-    ChatMessage userMessage;
-    userMessage.role = ChatRole::User;
-    userMessage.content = text;
-    conversation->messages.append(userMessage);
-    conversation->updateTitleFromFirstMessage();
-    conversation->provider = m_aiConfig.provider;
-    conversation->model =
-        conversation->model.isEmpty()
-        ? m_aiConfig.model : conversation->model;
-    conversation->touch();
-
-    ChatMessages requestMessages = conversation->messages;
-    m_aiAssistantMessageIndex = conversation->messages.size();
-    ChatMessage assistantMessage;
-    assistantMessage.role = ChatRole::Assistant;
-    conversation->messages.append(assistantMessage);
-
-    if (m_aiConversationIndex > 0) {
-        const Conversation active = *conversation;
-        m_aiConversations.removeAt(m_aiConversationIndex);
-        m_aiConversations.prepend(active);
-        m_aiConversationIndex = 0;
-        conversation = currentAiConversation();
+    m_aiInput->clear();
+    if (const Conversation* conversation =
+            m_conversationController->current()) {
+        ensureAiConversationTab(true, conversation->id);
     }
     refreshAiHistoryList();
-    ensureAiConversationTab(true, conversation->id);
     refreshAiTranscript(true);
-    saveAiConversations();
-
-    ChatRequest request;
-    request.endpoint = normalizedChatEndpoint(m_aiConfig.endpoint);
-    request.apiKey = m_aiConfig.provider == QStringLiteral("ollama")
-        ? QString() : effectiveApiKey(m_aiConfig);
-    request.model = conversation->model;
-    request.systemPrompt = m_aiConfig.systemPrompt;
-    request.messages = requestMessages;
-    request.stream = m_aiConfig.stream;
-    request.temperature = m_aiConfig.temperature;
-    request.maxTokens = m_aiConfig.maxTokens;
-    setAiBusy(true);
-    if (!m_aiClient->send(request)) {
-        ChatMessage& response =
-            conversation->messages[m_aiAssistantMessageIndex];
-        response.error = true;
-        response.content = tr("无法启动 AI 请求。");
-        finishAiRequest(tr("请求失败"));
-    }
 }
 
 void MarkdownEditorWindow::setAiBusy(bool busy)
 {
-    m_aiBusy = busy;
     if (m_aiInput) {
         m_aiInput->setReadOnly(busy);
     }
@@ -3441,34 +3304,15 @@ void MarkdownEditorWindow::refreshAiSendButtonIcon()
     if (!m_aiSendButton) {
         return;
     }
-    const QColor color = m_aiBusy
+    const bool busy = m_conversationController->isBusy();
+    const QColor color = busy
         ? themeColor(QStringLiteral("appError"), "#F48771")
         : themeColor(QStringLiteral("appBackground"), "#0F1217");
     m_aiSendButton->setIcon(Nebula::Icons::icon(
-        m_aiBusy
+        busy
             ? QStringLiteral("ic_fluent_stop_20_regular")
             : QStringLiteral("ic_fluent_send_20_regular"),
         16, color));
-}
-
-void MarkdownEditorWindow::finishAiRequest(const QString& status)
-{
-    if (m_aiTranscriptTimer) {
-        m_aiTranscriptTimer->stop();
-    }
-    if (Conversation* conversation = currentAiConversation()) {
-        conversation->touch();
-        conversation->updateTitleFromFirstMessage();
-    }
-    refreshAiTranscript(true);
-    m_aiAssistantMessageIndex = -1;
-    setAiBusy(false);
-    saveAiConversations();
-    refreshAiHistoryList();
-    statusBar()->showMessage(tr("NEBULA：%1").arg(status), 2500);
-    if (m_aiInput) {
-        m_aiInput->setFocus();
-    }
 }
 
 void MarkdownEditorWindow::createWorkspace()
@@ -3734,10 +3578,8 @@ void MarkdownEditorWindow::createWorkspace()
         themeColor(QStringLiteral("appBackground"), "#0F1217")));
     m_aiSendButton->setToolTip(tr("发送"));
     connect(m_aiSendButton, &QToolButton::clicked, this, [this] {
-        if (m_aiBusy) {
-            if (m_aiClient) {
-                m_aiClient->cancel();
-            }
+        if (m_conversationController->isBusy()) {
+            m_conversationController->cancel();
         } else {
             sendAiMessage();
         }
@@ -4222,18 +4064,8 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         m_saveAsAction->setEnabled(markdownDocument);
     }
     if (aiConversation) {
-        int conversationIndex = -1;
-        for (int candidate = 0;
-             candidate < m_aiConversations.size(); ++candidate) {
-            if (m_aiConversations.at(candidate).id
-                == tab->conversationId) {
-                conversationIndex = candidate;
-                break;
-            }
-        }
-        if (conversationIndex >= 0) {
-            m_aiConversationIndex = conversationIndex;
-        }
+        m_conversationController->selectConversation(
+            tab->conversationId);
         refreshAiHistoryList();
     }
 
@@ -4398,13 +4230,9 @@ void MarkdownEditorWindow::updateDocumentTabPresentation(int index)
     m_documentTabs->setTabText(
         index, tab->dirty ? title + QStringLiteral(" *") : title);
     if (tab->type == DocumentTabType::AiConversation) {
-        const Conversation* conversation = nullptr;
-        for (const Conversation& candidate : m_aiConversations) {
-            if (candidate.id == tab->conversationId) {
-                conversation = &candidate;
-                break;
-            }
-        }
+        const Conversation* conversation =
+            m_conversationController->findById(
+                tab->conversationId);
         m_documentTabs->setTabToolTip(
             index, conversation && !conversation->title.isEmpty()
                 ? tr("NEBULA AI 对话\n%1").arg(conversation->title)
@@ -4571,13 +4399,9 @@ bool MarkdownEditorWindow::restoreSession()
             bool dirty = savedTab.dirty;
 
             if (aiConversation) {
-                const Conversation* conversation = nullptr;
-                for (const Conversation& candidate : m_aiConversations) {
-                    if (candidate.id == conversationId) {
-                        conversation = &candidate;
-                        break;
-                    }
-                }
+                const Conversation* conversation =
+                    m_conversationController->findById(
+                        conversationId);
                 content = conversation
                     ? buildAiTranscript(*conversation)
                     : QStringLiteral("# NEBULA\n\n");

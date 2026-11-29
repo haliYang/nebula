@@ -38,7 +38,7 @@ class MarkdownTextEdit;
 class QMenu;
 class QMimeData;
 class QPlainTextEdit;
-class ConversationStore;
+class ConversationController;
 class QCloseEvent;
 class QPoint;
 class QPushButton;
@@ -59,7 +59,6 @@ class QUrl;
 class QWebEngineView;
 class QWebEnginePage;
 class QWebChannel;
-class ProviderRuntime;
 class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
@@ -169,7 +168,6 @@ private:
     void sendAiMessage();
     void setAiBusy(bool busy);
     void refreshAiSendButtonIcon();
-    void finishAiRequest(const QString& status);
     bool ensureAiRequestConfig();
     Conversation* currentAiConversation();
     QString selectedNotebookDirectory() const;
@@ -231,8 +229,7 @@ private:
     bool maybeSave();
 
     MarkdownRuntime* m_runtime = nullptr;
-    ProviderRuntime* m_aiClient = nullptr;
-    ConversationStore* m_aiStore = nullptr;
+    ConversationController* m_conversationController = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
@@ -368,10 +365,6 @@ private:
     QString m_currentFile;
     QString m_savedContent;
     AppConfig m_aiConfig;
-    QVector<Conversation> m_aiConversations;
-    int m_aiConversationIndex = -1;
-    int m_aiAssistantMessageIndex = -1;
-    bool m_aiBusy = false;
     MarkdownRenderer::Backend m_backend =
         MarkdownRenderer::Backend::WebEngine;
     LayoutMode m_layoutMode = LayoutMode::Split;

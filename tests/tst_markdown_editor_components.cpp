@@ -1,3 +1,4 @@
+#include "ai/ConversationController.h"
 #include "document/DocumentSessionStore.h"
 #include "notebooks/NotebookRepository.h"
 #include "preview/OutlineParser.h"
@@ -17,6 +18,7 @@ private slots:
     void injectsSequentialHeadingAnchors();
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
+    void managesConversationSelection();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -156,6 +158,54 @@ void MarkdownEditorComponentsTest::roundTripsDocumentSession()
     QVERIFY(restored.tabs.at(0).dirty);
     QCOMPARE(restored.tabs.at(1).conversationId,
              QStringLiteral("conversation"));
+}
+
+void MarkdownEditorComponentsTest::managesConversationSelection()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path =
+        directory.filePath(QStringLiteral("ai/conversations.json"));
+    Conversation first =
+        Conversation::create(
+            QStringLiteral("deepseek"),
+            QStringLiteral("deepseek-chat"));
+    ChatMessage firstMessage;
+    firstMessage.role = ChatRole::User;
+    firstMessage.content = QStringLiteral("First");
+    first.messages.append(firstMessage);
+    first.updateTitleFromFirstMessage();
+    first.touch();
+
+    Conversation second =
+        Conversation::create(
+            QStringLiteral("deepseek"),
+            QStringLiteral("deepseek-chat"));
+    ChatMessage secondMessage;
+    secondMessage.role = ChatRole::User;
+    secondMessage.content = QStringLiteral("Second");
+    second.messages.append(secondMessage);
+    second.updateTitleFromFirstMessage();
+    second.touch();
+
+    ConversationStore store(path);
+    QString error;
+    QVERIFY2(store.save({first, second}, &error),
+             qPrintable(error));
+
+    ConversationController controller(QString(), path);
+    AppConfig config;
+    config.provider = QStringLiteral("deepseek");
+    config.model = QStringLiteral("deepseek-chat");
+    controller.setConfig(config);
+    QVERIFY2(controller.load(&error), qPrintable(error));
+    QCOMPARE(controller.conversations().size(), 2);
+    QVERIFY(controller.findById(first.id));
+    QVERIFY(controller.selectConversation(second.id));
+    QCOMPARE(controller.current()->id, second.id);
+    QVERIFY(controller.removeConversation(0));
+    QCOMPARE(controller.conversations().size(), 1);
+    QCOMPARE(controller.current()->id, second.id);
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

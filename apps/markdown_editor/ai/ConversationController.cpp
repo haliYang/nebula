@@ -1,0 +1,420 @@
+#include "ConversationController.h"
+
+#include <nebula/provider/ProviderRuntime.h>
+
+#include <algorithm>
+#include <utility>
+
+ConversationController::ConversationController(
+    QString applicationDirectory,
+    QString conversationFile,
+    QObject* parent)
+    : QObject(parent)
+    , m_client(new ProviderRuntime(std::move(applicationDirectory), this))
+    , m_store(std::move(conversationFile))
+{
+    connect(m_client, &ProviderRuntime::started, this,
+            [this] { setBusy(true); });
+    connect(m_client, &ProviderRuntime::contentDelta, this,
+            [this](const QString& text) {
+                appendDelta(&ConversationController::appendContent, text);
+            });
+    connect(m_client, &ProviderRuntime::reasoningDelta, this,
+            [this](const QString& text) {
+                appendDelta(&ConversationController::appendReasoning, text);
+            });
+    connect(m_client, &ProviderRuntime::completed, this,
+            [this](const QString& finishReason) {
+                if (Conversation* conversation = current()) {
+                    if (m_assistantMessageIndex >= 0
+                        && m_assistantMessageIndex
+                            < conversation->messages.size()) {
+                        ChatMessage& message =
+                            conversation->messages[
+                                m_assistantMessageIndex];
+                        message.finishReason = finishReason;
+                        if (message.content.trimmed().isEmpty()) {
+                            message.error = true;
+                            message.content =
+                                tr("模型没有返回可显示的回答。");
+                        }
+                    }
+                }
+                finish(tr("完成"));
+            });
+    connect(m_client, &ProviderRuntime::failed, this,
+            [this](const QString& message) {
+                if (Conversation* conversation = current()) {
+                    if (m_assistantMessageIndex >= 0
+                        && m_assistantMessageIndex
+                            < conversation->messages.size()) {
+                        ChatMessage& response =
+                            conversation->messages[
+                                m_assistantMessageIndex];
+                        response.error = true;
+                        if (response.content.trimmed().isEmpty()) {
+                            response.content = message;
+                        } else {
+                            response.content += QStringLiteral(
+                                "\n\n> **请求中断**\n>\n> %1")
+                                .arg(message);
+                        }
+                    }
+                }
+                finish(tr("请求失败"));
+            });
+    connect(m_client, &ProviderRuntime::canceled, this, [this] {
+        if (Conversation* conversation = current()) {
+            if (m_assistantMessageIndex >= 0
+                && m_assistantMessageIndex
+                    < conversation->messages.size()) {
+                ChatMessage& response =
+                    conversation->messages[m_assistantMessageIndex];
+                response.finishReason =
+                    QStringLiteral("canceled");
+                if (response.content.trimmed().isEmpty()) {
+                    response.content = tr("已停止生成。");
+                }
+            }
+        }
+        finish(tr("已停止"));
+    });
+}
+
+void ConversationController::setConfig(const AppConfig& config)
+{
+    m_config = config;
+}
+
+const AppConfig& ConversationController::config() const
+{
+    return m_config;
+}
+
+bool ConversationController::load(QString* error)
+{
+    QVector<Conversation> conversations;
+    if (!m_store.load(&conversations, error)) {
+        return false;
+    }
+    for (Conversation& conversation : conversations) {
+        if (conversation.provider.isEmpty()) {
+            conversation.provider = m_config.provider;
+        }
+        if (conversation.model.isEmpty()) {
+            conversation.model = m_config.model;
+        }
+    }
+    std::sort(
+        conversations.begin(), conversations.end(),
+        [](const Conversation& left, const Conversation& right) {
+            return left.updatedAt > right.updatedAt;
+        });
+    if (conversations.isEmpty()) {
+        conversations.append(
+            Conversation::create(m_config.provider, m_config.model));
+    }
+    m_conversations = std::move(conversations);
+    m_currentIndex = 0;
+    emit conversationsChanged();
+    emit currentConversationChanged(m_currentIndex);
+    return true;
+}
+
+bool ConversationController::save(QString* error)
+{
+    return m_store.save(m_conversations, error);
+}
+
+const QVector<Conversation>&
+ConversationController::conversations() const
+{
+    return m_conversations;
+}
+
+int ConversationController::currentIndex() const
+{
+    return m_currentIndex;
+}
+
+Conversation* ConversationController::current()
+{
+    if (m_currentIndex < 0
+        || m_currentIndex >= m_conversations.size()) {
+        return nullptr;
+    }
+    return &m_conversations[m_currentIndex];
+}
+
+const Conversation* ConversationController::current() const
+{
+    if (m_currentIndex < 0
+        || m_currentIndex >= m_conversations.size()) {
+        return nullptr;
+    }
+    return &m_conversations.at(m_currentIndex);
+}
+
+Conversation* ConversationController::findById(const QString& id)
+{
+    for (Conversation& conversation : m_conversations) {
+        if (conversation.id == id) {
+            return &conversation;
+        }
+    }
+    return nullptr;
+}
+
+const Conversation* ConversationController::findById(
+    const QString& id) const
+{
+    for (const Conversation& conversation : m_conversations) {
+        if (conversation.id == id) {
+            return &conversation;
+        }
+    }
+    return nullptr;
+}
+
+bool ConversationController::createConversation()
+{
+    if (m_busy) {
+        return false;
+    }
+    Conversation* currentConversation = current();
+    if (!currentConversation || !currentConversation->isEmpty()) {
+        m_conversations.prepend(
+            Conversation::create(m_config.provider, m_config.model));
+        m_currentIndex = 0;
+    }
+    QString error;
+    if (!save(&error)) {
+        emit errorOccurred(tr("AI 会话保存失败"), error);
+    }
+    emit conversationsChanged();
+    emit currentConversationChanged(m_currentIndex);
+    return true;
+}
+
+bool ConversationController::selectConversation(int index)
+{
+    if (m_busy || index < 0 || index >= m_conversations.size()) {
+        return false;
+    }
+    m_currentIndex = index;
+    emit currentConversationChanged(index);
+    return true;
+}
+
+bool ConversationController::selectConversation(const QString& id)
+{
+    for (int index = 0; index < m_conversations.size(); ++index) {
+        if (m_conversations.at(index).id == id) {
+            return selectConversation(index);
+        }
+    }
+    return false;
+}
+
+bool ConversationController::removeConversation(int index)
+{
+    if (m_busy || index < 0 || index >= m_conversations.size()) {
+        return false;
+    }
+    const int previousIndex = m_currentIndex;
+    m_conversations.removeAt(index);
+    if (m_conversations.isEmpty()) {
+        m_currentIndex = -1;
+    } else if (index < previousIndex) {
+        m_currentIndex = previousIndex - 1;
+    } else if (index == previousIndex) {
+        m_currentIndex = qMin(index, m_conversations.size() - 1);
+    }
+    m_assistantMessageIndex = -1;
+    QString error;
+    if (!save(&error)) {
+        emit errorOccurred(tr("AI 会话保存失败"), error);
+    }
+    emit conversationsChanged();
+    emit currentConversationChanged(m_currentIndex);
+    return true;
+}
+
+bool ConversationController::send(
+    const QString& text, ConversationSendError* error)
+{
+    if (error) {
+        *error = ConversationSendError::None;
+    }
+    if (m_busy) {
+        if (error) {
+            *error = ConversationSendError::Busy;
+        }
+        return false;
+    }
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        if (error) {
+            *error = ConversationSendError::EmptyMessage;
+        }
+        return false;
+    }
+    const QUrl endpoint = normalizedChatEndpoint(m_config.endpoint);
+    if (!endpoint.isValid() || endpoint.host().isEmpty()
+        || (endpoint.scheme() != QStringLiteral("http")
+            && endpoint.scheme() != QStringLiteral("https"))) {
+        if (error) {
+            *error = ConversationSendError::InvalidEndpoint;
+        }
+        return false;
+    }
+    if (m_config.provider == QStringLiteral("deepseek")
+        && effectiveApiKey(m_config).isEmpty()) {
+        if (error) {
+            *error = ConversationSendError::MissingApiKey;
+        }
+        return false;
+    }
+    if (m_conversations.isEmpty()) {
+        QString loadError;
+        if (!load(&loadError)) {
+            if (error) {
+                *error = ConversationSendError::StartFailed;
+            }
+            return false;
+        }
+    }
+    if (!current()) {
+        m_currentIndex = 0;
+    }
+    Conversation* conversation = current();
+    if (!conversation) {
+        if (error) {
+            *error = ConversationSendError::StartFailed;
+        }
+        return false;
+    }
+
+    ChatMessage userMessage;
+    userMessage.role = ChatRole::User;
+    userMessage.content = trimmed;
+    conversation->messages.append(userMessage);
+    conversation->updateTitleFromFirstMessage();
+    conversation->provider = m_config.provider;
+    conversation->model =
+        conversation->model.isEmpty()
+        ? m_config.model : conversation->model;
+    conversation->touch();
+
+    ChatMessages requestMessages = conversation->messages;
+    m_assistantMessageIndex = conversation->messages.size();
+    ChatMessage assistantMessage;
+    assistantMessage.role = ChatRole::Assistant;
+    conversation->messages.append(assistantMessage);
+
+    if (m_currentIndex > 0) {
+        const Conversation active = *conversation;
+        m_conversations.removeAt(m_currentIndex);
+        m_conversations.prepend(active);
+        m_currentIndex = 0;
+        conversation = current();
+    }
+
+    ChatRequest request;
+    request.endpoint = endpoint;
+    request.apiKey = m_config.provider == QStringLiteral("ollama")
+        ? QString() : effectiveApiKey(m_config);
+    request.model = conversation->model;
+    request.systemPrompt = m_config.systemPrompt;
+    request.messages = requestMessages;
+    request.stream = m_config.stream;
+    request.temperature = m_config.temperature;
+    request.maxTokens = m_config.maxTokens;
+
+    emit conversationsChanged();
+    emit currentConversationChanged(m_currentIndex);
+    emit contentChanged();
+    QString saveError;
+    if (!save(&saveError)) {
+        emit errorOccurred(tr("AI 会话保存失败"), saveError);
+    }
+    setBusy(true);
+    if (!m_client->send(request)) {
+        if (conversation && m_assistantMessageIndex >= 0
+            && m_assistantMessageIndex
+                < conversation->messages.size()) {
+            ChatMessage& response =
+                conversation->messages[m_assistantMessageIndex];
+            response.error = true;
+            response.content = tr("无法启动 AI 请求。");
+        }
+        finish(tr("请求失败"));
+        if (error) {
+            *error = ConversationSendError::StartFailed;
+        }
+        return false;
+    }
+    return true;
+}
+
+void ConversationController::cancel()
+{
+    if (m_busy) {
+        m_client->cancel();
+    }
+}
+
+bool ConversationController::isBusy() const
+{
+    return m_busy;
+}
+
+void ConversationController::setBusy(bool busy)
+{
+    if (m_busy == busy) {
+        return;
+    }
+    m_busy = busy;
+    emit busyChanged(busy);
+}
+
+void ConversationController::finish(const QString& status)
+{
+    if (Conversation* conversation = current()) {
+        conversation->touch();
+        conversation->updateTitleFromFirstMessage();
+    }
+    m_assistantMessageIndex = -1;
+    setBusy(false);
+    QString error;
+    if (!save(&error)) {
+        emit errorOccurred(tr("AI 会话保存失败"), error);
+    }
+    emit contentChanged();
+    emit conversationsChanged();
+    emit requestFinished(status);
+}
+
+void ConversationController::appendDelta(
+    void (ConversationController::*append)(const QString&),
+    const QString& text)
+{
+    Conversation* conversation = current();
+    if (!conversation || m_assistantMessageIndex < 0
+        || m_assistantMessageIndex
+            >= conversation->messages.size()) {
+        return;
+    }
+    (this->*append)(text);
+    emit contentChanged();
+}
+
+void ConversationController::appendContent(const QString& text)
+{
+    current()->messages[m_assistantMessageIndex].content += text;
+}
+
+void ConversationController::appendReasoning(const QString& text)
+{
+    current()->messages[m_assistantMessageIndex].reasoning += text;
+}
