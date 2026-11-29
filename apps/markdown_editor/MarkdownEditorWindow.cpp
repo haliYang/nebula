@@ -8,6 +8,7 @@
 #include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
+#include "document/DocumentTabsController.h"
 #include "export/MarkdownExportService.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/MarkdownPreviewWidgets.h"
@@ -15,7 +16,6 @@
 #include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
 #include "preview/WebPreviewController.h"
-#include "ui/ClosableListWidget.h"
 #include "ui/WindowChrome.h"
 
 #include <nebula/icons/IconCatalog.h>
@@ -55,7 +55,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLinearGradient>
-#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -425,7 +424,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     createMenus();
     createToolBars();
     createOutlineDock();
-    createOpenDocumentsDock();
     createStatusBar();
     setupDocumentTabs();
     loadAiConversations();
@@ -477,7 +475,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             ? m_documentWorkspace->at(m_documentWorkspace->currentIndex()) : nullptr) {
         tab->savedContent = m_savedContent;
         tab->dirty = false;
-        updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
+        m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
     }
 
     connect(m_editor, &QPlainTextEdit::textChanged, this, [this] {
@@ -491,7 +489,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             if (hasMarkdownTab) {
                 tab->filePath = m_currentFile;
             }
-            updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
+            m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
         }
         updateWindowTitle();
         updateDocumentStatus();
@@ -514,7 +512,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             ? m_documentWorkspace->at(m_documentWorkspace->currentIndex()) : nullptr) {
         tab->savedContent = m_savedContent;
         tab->dirty = false;
-        updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
+        m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
     }
     restoreSession();
 
@@ -550,7 +548,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         if (!m_documentWorkspace->at(index)->filePath.isEmpty()
             && QFileInfo(m_documentWorkspace->at(index)->filePath).canonicalFilePath()
                 == absolutePath) {
-            m_documentTabs->setCurrentIndex(index);
+            m_documentTabsController->tabBar()->setCurrentIndex(index);
             return true;
         }
     }
@@ -655,7 +653,7 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
     }
 
     m_documentWorkspace->finishLargeLoad(tabIndex);
-    updateDocumentTabPresentation(tabIndex);
+    m_documentTabsController->updateTab(tabIndex);
 
     if (tabIndex == m_documentWorkspace->currentIndex()) {
         m_savedContent.clear();
@@ -1165,9 +1163,7 @@ void MarkdownEditorWindow::createActions()
     m_openDocumentsAction->setToolTip(tr("显示或隐藏打开的标签列表"));
     connect(m_openDocumentsAction, &QAction::toggled,
             this, [this](bool visible) {
-                if (m_openDocumentsDock) {
-                    m_openDocumentsDock->setVisible(visible);
-                }
+                m_documentTabsController->setOpenDocumentsVisible(visible);
             });
 
     m_navigationActionGroup = new QActionGroup(this);
@@ -1804,63 +1800,6 @@ void MarkdownEditorWindow::selectNavigationPage(int index)
     }
 }
 
-void MarkdownEditorWindow::createOpenDocumentsDock()
-{
-    m_openDocumentsDock = new QDockWidget(tr("打开的标签"), this);
-    m_openDocumentsDock->setObjectName(
-        QStringLiteral("OpenDocumentsDock"));
-    m_openDocumentsDock->setAllowedAreas(
-        Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    m_openDocumentsDock->setFeatures(
-        QDockWidget::DockWidgetClosable
-        | QDockWidget::DockWidgetMovable
-        | QDockWidget::DockWidgetFloatable);
-    m_openDocumentsDock->setMinimumWidth(190);
-
-    auto* openDocumentsList =
-        new ClosableListWidget(m_openDocumentsDock);
-    m_openDocumentsList = openDocumentsList;
-    m_openDocumentsList->setObjectName(
-        QStringLiteral("OpenDocumentsList"));
-    m_openDocumentsList->setIconSize(QSize(14, 14));
-    m_openDocumentsList->setSelectionMode(
-        QAbstractItemView::SingleSelection);
-    m_openDocumentsList->setHorizontalScrollBarPolicy(
-        Qt::ScrollBarAlwaysOff);
-    m_openDocumentsList->setUniformItemSizes(true);
-    m_openDocumentsList->setSpacing(0);
-    openDocumentsList->setCloseIcon(themedIcon(
-        QStringLiteral("ic_fluent_dismiss_12_regular"), 12));
-    openDocumentsList->setAlwaysShowClose(true);
-    openDocumentsList->setCloseHandler([this](int row) {
-        if (row >= 0 && row < m_documentWorkspace->count()) {
-            closeDocumentTab(row);
-        }
-    });
-    openDocumentsList->setContextMenuHandler(
-        [this](int row, const QPoint& position) {
-            showOpenDocumentContextMenu(row, position);
-        });
-    m_openDocumentsDock->setWidget(m_openDocumentsList);
-
-    connect(m_openDocumentsList, &QListWidget::currentRowChanged,
-            this, [this](int row) {
-                if (!m_refreshingOpenDocuments
-                    && row >= 0 && row < m_documentTabs->count()) {
-                    m_documentTabs->setCurrentIndex(row);
-                }
-            });
-    connect(m_openDocumentsDock, &QDockWidget::visibilityChanged,
-            this, [this](bool visible) {
-                if (m_openDocumentsAction) {
-                    const QSignalBlocker blocker(m_openDocumentsAction);
-                    m_openDocumentsAction->setChecked(visible);
-                }
-            });
-
-    addDockWidget(Qt::RightDockWidgetArea, m_openDocumentsDock);
-}
-
 void MarkdownEditorWindow::loadNotebooks()
 {
     QString error;
@@ -2211,7 +2150,7 @@ void MarkdownEditorWindow::updateDocumentPathsAfterRename(
         return;
     }
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
-        updateDocumentTabPresentation(index);
+        m_documentTabsController->updateTab(index);
     }
     if (const DocumentTab* current =
             m_documentWorkspace->at(
@@ -2219,7 +2158,7 @@ void MarkdownEditorWindow::updateDocumentPathsAfterRename(
         m_currentFile = current->filePath;
     }
     updateWindowTitle();
-    refreshOpenDocumentsDock();
+    m_documentTabsController->refreshOpenDocuments();
     schedulePreview();
 }
 
@@ -2232,7 +2171,7 @@ void MarkdownEditorWindow::detachDocumentsUnderPath(
         return;
     }
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
-        updateDocumentTabPresentation(index);
+        m_documentTabsController->updateTab(index);
     }
     if (const DocumentTab* current =
             m_documentWorkspace->at(
@@ -2242,7 +2181,7 @@ void MarkdownEditorWindow::detachDocumentsUnderPath(
         m_dirty = true;
     }
     updateWindowTitle();
-    refreshOpenDocumentsDock();
+    m_documentTabsController->refreshOpenDocuments();
     schedulePreview();
     statusBar()->showMessage(
         tr("相关标签页仍保留在编辑器中，但已解除原文件路径。"),
@@ -2360,7 +2299,7 @@ int MarkdownEditorWindow::ensureAiConversationTab(
     }
 
     if (activate) {
-        m_documentTabs->setCurrentIndex(aiTabIndex);
+        m_documentTabsController->tabBar()->setCurrentIndex(aiTabIndex);
         refreshAiTranscript(true);
     }
     return aiTabIndex;
@@ -2390,7 +2329,7 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
                 if (m_documentWorkspace->at(index)->type
                     == DocumentTabType::Settings) {
                     if (index != m_documentWorkspace->currentIndex()) {
-                        m_documentTabs->setCurrentIndex(index);
+                        m_documentTabsController->tabBar()->setCurrentIndex(index);
                     }
                     closeDocumentTab(index);
                     return;
@@ -2424,7 +2363,7 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
             DocumentTabType::Settings);
     }
     if (activate) {
-        m_documentTabs->setCurrentIndex(settingsIndex);
+        m_documentTabsController->tabBar()->setCurrentIndex(settingsIndex);
     }
     return settingsIndex;
 }
@@ -2504,7 +2443,7 @@ void MarkdownEditorWindow::refreshAiTranscript(bool follow)
         m_switchingDocument = false;
         tab->savedContent = transcript;
         tab->dirty = false;
-        updateDocumentTabPresentation(index);
+        m_documentTabsController->updateTab(index);
         if (index == m_documentWorkspace->currentIndex()) {
             m_savedContent = transcript;
             m_dirty = false;
@@ -2684,20 +2623,77 @@ void MarkdownEditorWindow::createWorkspace()
     tabStripLayout->setContentsMargins(0, 0, 4, 0);
     tabStripLayout->setSpacing(0);
 
-    m_documentTabs = new QTabBar(tabStrip);
-    m_documentTabs->setObjectName(QStringLiteral("DocumentTabs"));
-    m_documentTabs->setDrawBase(false);
-    m_documentTabs->setDocumentMode(true);
-    m_documentTabs->setExpanding(false);
-    m_documentTabs->setMovable(true);
-    m_documentTabs->setTabsClosable(false);
-    m_documentTabs->setUsesScrollButtons(true);
-    m_documentTabs->setElideMode(Qt::ElideRight);
-    m_documentTabs->setIconSize(QSize(14, 14));
-    m_documentTabs->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_documentTabs, &QTabBar::customContextMenuRequested,
-            this, &MarkdownEditorWindow::showDocumentTabContextMenu);
-    tabStripLayout->addWidget(m_documentTabs, 1);
+    m_documentTabsController = new DocumentTabsController(
+        m_documentWorkspace, m_conversationController,
+        this, tabStrip, this);
+    connect(m_documentTabsController,
+            &DocumentTabsController::activateRequested,
+            this, &MarkdownEditorWindow::activateDocumentTab);
+    connect(m_documentTabsController,
+            &DocumentTabsController::closeRequested,
+            this, &MarkdownEditorWindow::closeDocumentTab);
+    connect(m_documentTabsController,
+            &DocumentTabsController::closeAllRequested,
+            this, [this] {
+                while (m_documentWorkspace->count() > 1) {
+                    const int before = m_documentWorkspace->count();
+                    closeDocumentTab(0);
+                    if (m_documentWorkspace->count() == before) {
+                        return;
+                    }
+                }
+                closeDocumentTab(0);
+            });
+    connect(m_documentTabsController,
+            &DocumentTabsController::closeOthersRequested,
+            this, [this](int keepIndex) {
+                DocumentTab* keep = m_documentWorkspace->at(keepIndex);
+                if (!keep) {
+                    return;
+                }
+                while (m_documentWorkspace->count() > 1) {
+                    const int current = m_documentWorkspace->indexOf(keep);
+                    const int closeIndex = current == 0 ? 1 : 0;
+                    const int before = m_documentWorkspace->count();
+                    closeDocumentTab(closeIndex);
+                    if (m_documentWorkspace->count() == before) {
+                        return;
+                    }
+                }
+            });
+    connect(m_documentTabsController,
+            &DocumentTabsController::closeLeftRequested,
+            this, [this](int index) {
+                for (int current = index - 1; current >= 0; --current) {
+                    closeDocumentTab(0);
+                }
+            });
+    connect(m_documentTabsController,
+            &DocumentTabsController::closeRightRequested,
+            this, [this](int index) {
+                DocumentTab* keep = m_documentWorkspace->at(index);
+                if (!keep) {
+                    return;
+                }
+                while (m_documentWorkspace->indexOf(keep) + 1
+                       < m_documentWorkspace->count()) {
+                    closeDocumentTab(
+                        m_documentWorkspace->indexOf(keep) + 1);
+                }
+            });
+    connect(m_documentTabsController,
+            &DocumentTabsController::openPathRequested,
+            this, &MarkdownEditorWindow::openPathLocation);
+    connect(m_documentTabsController,
+            &DocumentTabsController::visibilityChanged,
+            this, [this](bool visible) {
+                if (m_openDocumentsAction) {
+                    const QSignalBlocker blocker(m_openDocumentsAction);
+                    m_openDocumentsAction->setChecked(visible);
+                }
+            });
+    tabStripLayout->addWidget(
+        m_documentTabsController->tabBar(), 1);
 
     m_background = new ThemeBackgroundWidget(workspace);
     workspaceLayout->addWidget(tabStrip, 0, 0);
@@ -2737,207 +2733,9 @@ void MarkdownEditorWindow::setupDocumentTabs()
     connectDocumentDirtyTracking(tab->document);
     m_editor->setDocument(tab->document);
     m_highlighter = tab->highlighter;
-    m_documentTabs->addTab(tab->title);
+    m_documentTabsController->addTab(index);
     m_documentWorkspace->setCurrentIndex(0);
-    m_documentTabs->setCurrentIndex(0);
-    configureDocumentTab(0);
-    updateDocumentTabPresentation(0);
-
-    connect(m_documentTabs, &QTabBar::currentChanged,
-            this, &MarkdownEditorWindow::activateDocumentTab);
-    connect(m_documentTabs, &QTabBar::tabMoved,
-            this, [this](int from, int to) {
-                if (from < 0 || from >= m_documentWorkspace->count()
-                    || to < 0 || to >= m_documentWorkspace->count()) {
-                    return;
-                }
-                m_documentWorkspace->move(from, to);
-                m_documentWorkspace->setCurrentIndex(
-                    m_documentTabs->currentIndex());
-                refreshOpenDocumentsDock();
-            });
-}
-
-void MarkdownEditorWindow::showDocumentTabContextMenu(
-    const QPoint& position)
-{
-    if (!m_documentTabs || m_documentWorkspace->isEmpty()) {
-        return;
-    }
-    int targetIndex = m_documentTabs->tabAt(position);
-    if (targetIndex < 0 || targetIndex >= m_documentWorkspace->count()) {
-        targetIndex = m_documentWorkspace->currentIndex();
-    }
-    if (targetIndex < 0 || targetIndex >= m_documentWorkspace->count()) {
-        return;
-    }
-    m_documentTabs->setCurrentIndex(targetIndex);
-    DocumentTab* targetTab = m_documentWorkspace->at(targetIndex);
-    const QString targetPath = targetTab->filePath;
-
-    QMenu menu(this);
-    menu.setObjectName(QStringLiteral("DocumentTabContextMenu"));
-    QAction* closeAction = menu.addAction(tr("关闭标签页"));
-    QAction* closeAllAction = menu.addAction(tr("关闭所有标签页"));
-    QAction* closeOthersAction = menu.addAction(tr("关闭其他标签页"));
-    QAction* closeLeftAction = menu.addAction(tr("关闭左侧标签页"));
-    QAction* closeRightAction = menu.addAction(tr("关闭右侧标签页"));
-    closeLeftAction->setEnabled(targetIndex > 0);
-    closeRightAction->setEnabled(targetIndex + 1 < m_documentWorkspace->count());
-    closeOthersAction->setEnabled(m_documentWorkspace->count() > 1);
-    menu.addSeparator();
-    QAction* copyPathAction = menu.addAction(tr("复制路径"));
-    QAction* openPathAction = menu.addAction(tr("打开所在路径"));
-    copyPathAction->setEnabled(!targetPath.isEmpty());
-    openPathAction->setEnabled(
-        !targetPath.isEmpty() && QFileInfo::exists(targetPath));
-
-    connect(closeAction, &QAction::triggered, this, [this, targetIndex] {
-        if (targetIndex >= 0 && targetIndex < m_documentWorkspace->count()) {
-            closeDocumentTab(targetIndex);
-        }
-    });
-    connect(closeAllAction, &QAction::triggered, this, [this] {
-        while (m_documentWorkspace->count() > 1) {
-            const int before = m_documentWorkspace->count();
-            closeDocumentTab(0);
-            if (m_documentWorkspace->count() == before) {
-                return;
-            }
-        }
-        if (m_documentWorkspace->count() == 1) {
-            closeDocumentTab(0);
-        }
-    });
-    connect(closeOthersAction, &QAction::triggered,
-            this, [this, targetTab] {
-                while (m_documentWorkspace->count() > 1) {
-                    int keepIndex = m_documentWorkspace->indexOf(targetTab);
-                    if (keepIndex < 0) {
-                        return;
-                    }
-                    const int closingIndex = keepIndex == 0 ? 1 : 0;
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(closingIndex);
-                    if (m_documentWorkspace->count() == before) {
-                        return;
-                    }
-                }
-            });
-    connect(closeLeftAction, &QAction::triggered,
-            this, [this, targetTab] {
-                while (true) {
-                    const int keepIndex = m_documentWorkspace->indexOf(targetTab);
-                    if (keepIndex <= 0) {
-                        return;
-                    }
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(0);
-                    if (m_documentWorkspace->count() == before) {
-                        return;
-                    }
-                }
-            });
-    connect(closeRightAction, &QAction::triggered,
-            this, [this, targetTab] {
-                while (true) {
-                    const int keepIndex = m_documentWorkspace->indexOf(targetTab);
-                    if (keepIndex < 0
-                        || keepIndex + 1 >= m_documentWorkspace->count()) {
-                        return;
-                    }
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(m_documentWorkspace->count() - 1);
-                    if (m_documentWorkspace->count() == before) {
-                        return;
-                    }
-                }
-            });
-    connect(copyPathAction, &QAction::triggered, this,
-            [this, targetPath] {
-                QApplication::clipboard()->setText(
-                    QDir::toNativeSeparators(targetPath));
-                statusBar()->showMessage(tr("路径已复制"), 2000);
-            });
-    connect(openPathAction, &QAction::triggered, this,
-            [this, targetPath] {
-                openPathLocation(targetPath);
-            });
-    menu.exec(m_documentTabs->mapToGlobal(position));
-}
-
-void MarkdownEditorWindow::showOpenDocumentContextMenu(
-    int row, const QPoint& position)
-{
-    if (row < 0 || row >= m_documentWorkspace->count()) {
-        return;
-    }
-    DocumentTab* targetTab = m_documentWorkspace->at(row);
-    const QString targetPath = targetTab->filePath;
-    QMenu menu(this);
-    menu.setObjectName(QStringLiteral("OpenDocumentsContextMenu"));
-    QAction* closeAction = menu.addAction(tr("关闭标签页"));
-    QAction* closeAllAction = menu.addAction(tr("关闭所有标签页"));
-    QAction* closeBelowAction = menu.addAction(tr("关闭下方标签页"));
-    QAction* closeAboveAction = menu.addAction(tr("关闭上方标签页"));
-    closeBelowAction->setEnabled(row + 1 < m_documentWorkspace->count());
-    closeAboveAction->setEnabled(row > 0);
-    menu.addSeparator();
-    QAction* openPathAction = menu.addAction(tr("打开所在路径"));
-    openPathAction->setEnabled(
-        !targetPath.isEmpty() && QFileInfo::exists(targetPath));
-
-    connect(closeAction, &QAction::triggered, this, [this, targetTab] {
-        const int index = m_documentWorkspace->indexOf(targetTab);
-        if (index >= 0) {
-            closeDocumentTab(index);
-        }
-    });
-    connect(closeAllAction, &QAction::triggered, this, [this] {
-        while (m_documentWorkspace->count() > 1) {
-            const int before = m_documentWorkspace->count();
-            closeDocumentTab(0);
-            if (m_documentWorkspace->count() == before) {
-                return;
-            }
-        }
-        if (m_documentWorkspace->count() == 1) {
-            closeDocumentTab(0);
-        }
-    });
-    connect(closeBelowAction, &QAction::triggered,
-            this, [this, targetTab] {
-                while (true) {
-                    const int index = m_documentWorkspace->indexOf(targetTab);
-                    if (index < 0 || index + 1 >= m_documentWorkspace->count()) {
-                        return;
-                    }
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(index + 1);
-                    if (m_documentWorkspace->count() == before) {
-                        return;
-                    }
-                }
-            });
-    connect(closeAboveAction, &QAction::triggered,
-            this, [this, targetTab] {
-                while (true) {
-                    const int index = m_documentWorkspace->indexOf(targetTab);
-                    if (index <= 0) {
-                        return;
-                    }
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(0);
-                    if (m_documentWorkspace->count() == before) {
-                        return;
-                    }
-                }
-            });
-    connect(openPathAction, &QAction::triggered, this,
-            [this, targetPath] {
-                openPathLocation(targetPath);
-            });
-    menu.exec(position);
+    m_documentTabsController->selectTab(0);
 }
 
 void MarkdownEditorWindow::openPathLocation(const QString& path)
@@ -2971,12 +2769,10 @@ int MarkdownEditorWindow::addDocumentTab(
         loading, m_editor->font());
     DocumentTab* tab = m_documentWorkspace->at(index);
     connectDocumentDirtyTracking(tab->document);
-    m_documentTabs->addTab(tab->title);
-    configureDocumentTab(index);
+    m_documentTabsController->addTab(index);
     if (activate) {
-        m_documentTabs->setCurrentIndex(index);
+        m_documentTabsController->selectTab(index);
     }
-    updateDocumentTabPresentation(index);
     return index;
 }
 
@@ -3010,73 +2806,9 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                 m_dirty = true;
                 tab->filePath = m_currentFile;
                 tab->dirty = true;
-                updateDocumentTabPresentation(tabIndex);
+                m_documentTabsController->updateTab(tabIndex);
                 updateWindowTitle();
             });
-}
-
-void MarkdownEditorWindow::configureDocumentTab(int index)
-{
-    if (!m_documentTabs || index < 0 || index >= m_documentWorkspace->count()) {
-        return;
-    }
-    DocumentTab* tab = m_documentWorkspace->at(index);
-    const QString iconName =
-        tab->type == DocumentTabType::AiConversation
-        ? QStringLiteral("ic_fluent_sparkle_20_regular")
-        : (tab->type == DocumentTabType::Settings
-               ? QStringLiteral("ic_fluent_settings_20_regular")
-               : QStringLiteral("ic_fluent_document_markdown_20_regular"));
-    m_documentTabs->setTabIcon(
-        index, themedIcon(iconName, 14));
-
-    auto* closeButton = new QToolButton(m_documentTabs);
-    closeButton->setObjectName(QStringLiteral("TabCloseButton"));
-    closeButton->setAutoRaise(true);
-    closeButton->setIconSize(QSize(12, 12));
-    closeButton->setToolTip(tr("关闭标签页"));
-    closeButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_dismiss_12_regular"), 12));
-    m_documentTabs->setTabButton(
-        index, QTabBar::RightSide, closeButton);
-    tab->closeButton = closeButton;
-    connect(closeButton, &QToolButton::clicked, this, [this, tab] {
-        const int currentIndex = m_documentWorkspace->indexOf(tab);
-        if (currentIndex >= 0) {
-            closeDocumentTab(currentIndex);
-        }
-    });
-}
-
-void MarkdownEditorWindow::refreshDocumentTabIcons()
-{
-    if (!m_documentTabs) {
-        return;
-    }
-    const QIcon documentIcon = themedIcon(
-        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
-    const QIcon aiIcon = themedIcon(
-        QStringLiteral("ic_fluent_sparkle_20_regular"), 14);
-    const QIcon settingsIcon = themedIcon(
-        QStringLiteral("ic_fluent_settings_20_regular"), 14);
-    const QIcon closeIcon = themedIcon(
-        QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
-    if (auto* documentsList =
-            dynamic_cast<ClosableListWidget*>(m_openDocumentsList)) {
-        documentsList->setCloseIcon(closeIcon);
-    }
-    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
-        DocumentTab* tab = m_documentWorkspace->at(index);
-        m_documentTabs->setTabIcon(
-            index,
-            tab->type == DocumentTabType::AiConversation
-                ? aiIcon
-                : (tab->type == DocumentTabType::Settings
-                       ? settingsIcon : documentIcon));
-        if (tab->closeButton) {
-            tab->closeButton->setIcon(closeIcon);
-        }
-    }
 }
 
 void MarkdownEditorWindow::storeActiveDocumentState()
@@ -3091,7 +2823,7 @@ void MarkdownEditorWindow::storeActiveDocumentState()
     tab->dirty = m_dirty;
     tab->cursorPosition = m_editor->textCursor().position();
     tab->scrollValue = m_editor->verticalScrollBar()->value();
-    updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
+    m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
 }
 
 void MarkdownEditorWindow::activateDocumentTab(int index)
@@ -3161,7 +2893,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     updateWindowTitle();
     updateDocumentStatus();
     updateCursorStatus();
-    refreshOpenDocumentsDock();
+    m_documentTabsController->refreshOpenDocuments();
     if (aiConversation) {
         refreshAiTranscript(false);
         m_conversationPanel->focusInput();
@@ -3239,8 +2971,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
         if (m_saveAsAction) {
             m_saveAsAction->setEnabled(true);
         }
-        configureDocumentTab(0);
-        updateDocumentTabPresentation(0);
+        m_documentTabsController->updateTab(0);
         updateWindowTitle();
         updateDocumentStatus();
         renderPreview();
@@ -3252,12 +2983,12 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     activateDocumentTab(nextIndex);
 
     {
-        const QSignalBlocker blocker(m_documentTabs);
-        m_documentTabs->removeTab(index);
+        const QSignalBlocker blocker(m_documentTabsController->tabBar());
+        m_documentTabsController->tabBar()->removeTab(index);
     }
     m_documentWorkspace->removeAt(index);
     m_documentWorkspace->setCurrentIndex(
-        m_documentTabs->currentIndex());
+        m_documentTabsController->tabBar()->currentIndex());
     if (closingType == DocumentTabType::Settings && m_settingsPage) {
         m_settingsPage->hide();
         m_settingsPage->deleteLater();
@@ -3266,7 +2997,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     updateWindowTitle();
     updateDocumentStatus();
     updateCursorStatus();
-    refreshOpenDocumentsDock();
+    m_documentTabsController->refreshOpenDocuments();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
     if (isPreviewVisible()) {
@@ -3281,73 +3012,6 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
             renderPreview();
         }
     }
-}
-
-void MarkdownEditorWindow::updateDocumentTabPresentation(int index)
-{
-    if (!m_documentTabs || index < 0 || index >= m_documentWorkspace->count()) {
-        return;
-    }
-    const DocumentTab* tab = m_documentWorkspace->at(index);
-    const QString title = tab->title.isEmpty()
-        ? tr("未命名.md") : tab->title;
-    m_documentTabs->setTabText(
-        index, tab->dirty ? title + QStringLiteral(" *") : title);
-    if (tab->type == DocumentTabType::AiConversation) {
-        const Conversation* conversation =
-            m_conversationController->findById(
-                tab->conversationId);
-        m_documentTabs->setTabToolTip(
-            index, conversation && !conversation->title.isEmpty()
-                ? tr("NEBULA AI 对话\n%1").arg(conversation->title)
-                : tr("NEBULA AI 对话"));
-    } else if (tab->type == DocumentTabType::Settings) {
-        m_documentTabs->setTabToolTip(index, tr("程序设置"));
-    } else {
-        m_documentTabs->setTabToolTip(
-            index, tab->filePath.isEmpty()
-                ? tr("%1\n尚未保存").arg(title)
-                : QDir::toNativeSeparators(tab->filePath));
-    }
-    refreshOpenDocumentsDock();
-}
-
-void MarkdownEditorWindow::refreshOpenDocumentsDock()
-{
-    if (!m_openDocumentsList || m_refreshingOpenDocuments) {
-        return;
-    }
-    m_refreshingOpenDocuments = true;
-    const QSignalBlocker blocker(m_openDocumentsList);
-    m_openDocumentsList->clear();
-    const QIcon markdownIcon = themedIcon(
-        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
-    const QIcon aiIcon = themedIcon(
-        QStringLiteral("ic_fluent_sparkle_20_regular"), 14);
-    const QIcon settingsIcon = themedIcon(
-        QStringLiteral("ic_fluent_settings_20_regular"), 14);
-    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
-        const DocumentTab* tab = m_documentWorkspace->at(index);
-        const bool aiConversation =
-            tab->type == DocumentTabType::AiConversation;
-        const bool settingsTab =
-            tab->type == DocumentTabType::Settings;
-        auto* item = new QListWidgetItem(
-            settingsTab ? settingsIcon
-                        : (aiConversation ? aiIcon : markdownIcon),
-            tab->dirty ? tab->title + QStringLiteral(" *") : tab->title,
-            m_openDocumentsList);
-        item->setToolTip(
-            settingsTab
-                ? tr("程序设置")
-            : (aiConversation
-                ? tr("NEBULA AI 对话")
-            : (tab->filePath.isEmpty()
-                ? tr("%1\n尚未保存").arg(tab->title)
-                : QDir::toNativeSeparators(tab->filePath))));
-    }
-    m_openDocumentsList->setCurrentRow(m_documentWorkspace->currentIndex());
-    m_refreshingOpenDocuments = false;
 }
 
 void MarkdownEditorWindow::applyHighlighterTheme()
@@ -3450,7 +3114,7 @@ bool MarkdownEditorWindow::restoreSession()
 
     clearDocumentTabs();
     {
-        const QSignalBlocker blocker(m_documentTabs);
+        const QSignalBlocker blocker(m_documentTabsController->tabBar());
         for (const DocumentSessionTab& savedTab : session.tabs) {
             const bool aiConversation =
                 savedTab.type == QStringLiteral("ai");
@@ -3520,7 +3184,7 @@ bool MarkdownEditorWindow::restoreSession()
             }
             tab->cursorPosition = savedTab.cursor;
             tab->scrollValue = savedTab.scroll;
-            updateDocumentTabPresentation(index);
+            m_documentTabsController->updateTab(index);
 
         }
     }
@@ -3546,8 +3210,8 @@ bool MarkdownEditorWindow::restoreSession()
     {
         // QTabBar 通常已经自动指向恢复后的第一个标签；如果再次设置相同索引，
         // currentChanged 不会发出，当前文档和语法高亮器就会保持未初始化状态。
-        const QSignalBlocker blocker(m_documentTabs);
-        m_documentTabs->setCurrentIndex(activeTab);
+        const QSignalBlocker blocker(m_documentTabsController->tabBar());
+        m_documentTabsController->tabBar()->setCurrentIndex(activeTab);
     }
     activateDocumentTab(activeTab);
     const int layoutMode = qBound(
@@ -3566,9 +3230,9 @@ void MarkdownEditorWindow::clearDocumentTabs()
     m_highlighter = nullptr;
 
     {
-        const QSignalBlocker blocker(m_documentTabs);
-        while (m_documentTabs->count() > 0) {
-            m_documentTabs->removeTab(m_documentTabs->count() - 1);
+        const QSignalBlocker blocker(m_documentTabsController->tabBar());
+        while (m_documentTabsController->tabBar()->count() > 0) {
+            m_documentTabsController->tabBar()->removeTab(m_documentTabsController->tabBar()->count() - 1);
         }
         m_documentWorkspace->clear();
         m_documentWorkspace->setCurrentIndex(-1);
@@ -3910,8 +3574,8 @@ void MarkdownEditorWindow::refreshActionIcons()
     if (m_notebookPanel) {
         refreshNotebookTree();
     }
-    refreshDocumentTabIcons();
-    refreshOpenDocumentsDock();
+    m_documentTabsController->refreshIcons();
+    m_documentTabsController->refreshOpenDocuments();
 }
 
 void MarkdownEditorWindow::updateWindowTitle()
@@ -4496,7 +4160,7 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
         tab->savedContent = m_savedContent;
         tab->title = QFileInfo(filePath).fileName();
         tab->dirty = false;
-        updateDocumentTabPresentation(m_documentWorkspace->currentIndex());
+        m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
     }
     updateWindowTitle();
     statusBar()->showMessage(

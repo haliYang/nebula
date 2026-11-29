@@ -2,6 +2,7 @@
 #include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
 #include "document/DocumentSessionStore.h"
+#include "document/DocumentTabsController.h"
 #include "document/DocumentWorkspace.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
@@ -10,6 +11,8 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QMainWindow>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -29,6 +32,7 @@ private slots:
     void resolvesSharedConversationPathOverride();
     void selectsNotebookDirectory();
     void tracksDocumentWorkspaceState();
+    void controlsDocumentTabs();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -337,6 +341,40 @@ void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
     workspace.removeAt(first);
     QCOMPARE(workspace.count(), 1);
     QCOMPARE(workspace.currentIndex(), 0);
+}
+
+void MarkdownEditorComponentsTest::controlsDocumentTabs()
+{
+    QMainWindow window;
+    DocumentWorkspace workspace;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ConversationController conversations(
+        QString(),
+        directory.filePath(
+            QStringLiteral("ai/conversations.json")));
+    QString error;
+    QVERIFY2(conversations.load(&error), qPrintable(error));
+
+    DocumentTabsController tabs(
+        &workspace, &conversations, &window, &window);
+    QFont font(QStringLiteral("Consolas"));
+    workspace.add(
+        QStringLiteral("# One"), QString(), QStringLiteral("One"),
+        DocumentWorkspace::Type::Markdown,
+        QString(), false, font);
+    workspace.add(
+        QStringLiteral("# Two"), QString(), QStringLiteral("Two"),
+        DocumentWorkspace::Type::Markdown,
+        QString(), false, font);
+    tabs.addTab(0);
+    tabs.addTab(1);
+    QCOMPARE(tabs.tabBar()->count(), 2);
+    tabs.selectTab(1);
+    QCOMPARE(tabs.tabBar()->currentIndex(), 1);
+    tabs.selectTab(0, false);
+    QCOMPARE(tabs.tabBar()->currentIndex(), 0);
+    QVERIFY(tabs.openDocumentsDock());
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

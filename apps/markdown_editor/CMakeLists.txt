@@ -129,6 +129,8 @@ add_executable(nebula_markdown_editor
     ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
+    document/DocumentTabsController.cpp
+    document/DocumentTabsController.h
     document/DocumentWorkspace.cpp
     document/DocumentWorkspace.h
     editor/MarkdownEditorCommands.cpp
@@ -253,6 +255,8 @@ source_group("Markdown Editor" FILES
     ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
+    document/DocumentTabsController.cpp
+    document/DocumentTabsController.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     export/MarkdownExportService.cpp

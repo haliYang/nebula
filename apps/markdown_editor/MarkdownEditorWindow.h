@@ -30,10 +30,10 @@ class QFrame;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
-class QListWidget;
 class MarkdownHighlighter;
 class NotebookPanel;
 class ConversationPanel;
+class DocumentTabsController;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
@@ -102,11 +102,8 @@ private:
     void createToolBars();
     void createWorkspace();
     void createOutlineDock();
-    void createOpenDocumentsDock();
     void createStatusBar();
     void setupDocumentTabs();
-    void showDocumentTabContextMenu(const QPoint& position);
-    void showOpenDocumentContextMenu(int row, const QPoint& position);
     void openPathLocation(const QString& path);
     using DocumentTab = DocumentWorkspace::Tab;
     using DocumentTabType = DocumentWorkspace::Type;
@@ -120,11 +117,7 @@ private:
     void continueLargeDocumentLoad(quint64 loadSerial);
     void activateDocumentTab(int index);
     void closeDocumentTab(int index);
-    void updateDocumentTabPresentation(int index);
-    void refreshOpenDocumentsDock();
-    void configureDocumentTab(int index);
     void connectDocumentDirtyTracking(QTextDocument* document);
-    void refreshDocumentTabIcons();
     void storeActiveDocumentState();
     void applyHighlighterTheme();
     bool maybeSaveAll();
@@ -283,12 +276,9 @@ private:
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     ConversationPanel* m_conversationPanel = nullptr;
-    QDockWidget* m_openDocumentsDock = nullptr;
     QGridLayout* m_workspaceLayout = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
-    QListWidget* m_openDocumentsList = nullptr;
     QToolBar* m_mainToolBar = nullptr;
-    QTabBar* m_documentTabs = nullptr;
     QToolButton* m_editModeButton = nullptr;
     QToolButton* m_previewModeButton = nullptr;
     QToolButton* m_splitModeButton = nullptr;
@@ -306,7 +296,7 @@ private:
     DocumentSessionStore m_sessionStore;
 
     bool m_switchingDocument = false;
-    bool m_refreshingOpenDocuments = false;
+    DocumentTabsController* m_documentTabsController = nullptr;
 
     QString m_currentFile;
     QString m_savedContent;
