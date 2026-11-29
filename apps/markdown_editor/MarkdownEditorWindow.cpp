@@ -10,6 +10,7 @@
 #include "notebooks/NotebookPanel.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
+#include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
 #include "preview/WebPreviewController.h"
 #include "ui/ClosableListWidget.h"
@@ -78,7 +79,6 @@
 #include <QSizePolicy>
 #include <QSplitter>
 #include <QStandardPaths>
-#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QStyle>
@@ -86,7 +86,6 @@
 #include <QStyleOptionViewItem>
 #include <QTextBlock>
 #include <QTextBlockFormat>
-#include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
@@ -102,9 +101,6 @@
 #include <QVBoxLayout>
 #include <QWebEnginePage>
 #include <QWebEngineView>
-#include <QQuickItem>
-#include <QQuickTextDocument>
-#include <QQuickWidget>
 #include <QQmlContext>
 #include <QResizeEvent>
 #include <QSet>
@@ -230,6 +226,39 @@ bool isDarkTheme()
     return themeColor(
         QStringLiteral("appBackground"),
         "#0F1217").lightnessF() < 0.5;
+}
+
+PreviewStyle currentPreviewStyle(bool darkTheme)
+{
+    PreviewStyle style;
+    style.surface = themeColor(
+        QStringLiteral("appSurface"), "#181D24");
+    style.text = themeColor(
+        QStringLiteral("appText"), "#E8EDF5");
+    style.muted = themeColor(
+        QStringLiteral("appTextMuted"), "#9AA7B8");
+    style.accent = themeColor(
+        QStringLiteral("appAccent"), "#84B4FF");
+    style.selection = themeColor(
+        QStringLiteral("appSelection"), "#29445F");
+    style.codeSurface = themeColor(
+        QStringLiteral("appCodeSurface"), "#111827");
+    style.codeText = themeColor(
+        QStringLiteral("appCodeText"), "#F9A8D4");
+    style.sansFamily =
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.familySans"),
+            QStringLiteral("Microsoft YaHei UI"));
+    style.monoFamily =
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.familyMono"),
+            QStringLiteral("Consolas"));
+    style.bodySize =
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.sizeBody"),
+            QStringLiteral("10pt"));
+    style.darkTheme = darkTheme;
+    return style;
 }
 
 QIcon themedIcon(const QString& name, int size)
@@ -683,7 +712,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         DocumentTab* tab = m_documentWorkspace->at(index);
         const quint64 loadSerial = m_documentWorkspace->beginLargeLoad(
             index, content, kInitialLoadChunkCharacters);
-        m_webPreviewController->startFastPreviewFromSource(
+        m_previewCoordinator->startFastPreviewFromSource(
             content,
             content.size() <= kAutomaticPreviewCharacterLimit,
             renderOptions());
@@ -762,8 +791,8 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
         m_outlineNeedsRefresh = true;
         m_previewStale = true;
         if (isPreviewVisible()) {
-            if (m_backend == MarkdownRenderer::Backend::WebEngine
-                && m_webPreviewController->fastRenderedCount() > 0) {
+            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine
+                && m_previewCoordinator->fastRenderedCount() > 0) {
                 m_previewStale = false;
                 if (m_outlineDock && m_outlineDock->isVisible()) {
                     m_outlineTimer->start(600);
@@ -788,8 +817,8 @@ void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
         QDesktopServices::openUrl(url);
     } else if (scheme.isEmpty()
                && url.toString().startsWith(QLatin1Char('#'))
-               && m_preview->isVisible()) {
-        m_preview->scrollToAnchor(url.fragment());
+               && isPreviewVisible()) {
+        m_previewCoordinator->openInternalAnchor(url.fragment());
     }
 }
 
@@ -980,11 +1009,6 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::MouseButtonPress
             || event->type() == QEvent::KeyPress)) {
         m_themeSnapshot = grab();
-    }
-    if (watched == m_qmlPreview
-        && event->type() == QEvent::Resize
-        && m_backend == MarkdownRenderer::Backend::QmlNative) {
-        schedulePreview();
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -2874,34 +2898,18 @@ void MarkdownEditorWindow::createWorkspace()
                 }
             });
 
-    m_preview = new MarkdownPreviewBrowser(m_previewPane);
-    m_preview->setObjectName(QStringLiteral("MarkdownPreview"));
-    m_preview->setFrameShape(QFrame::NoFrame);
-    m_preview->setOpenLinks(false);
-    m_preview->setOpenExternalLinks(false);
-    connect(m_preview, &QTextBrowser::anchorClicked,
-            this, [this](const QUrl& url) {
-                const QString scheme = url.scheme().toLower();
-                if (scheme == QStringLiteral("http")
-                    || scheme == QStringLiteral("https")) {
-                    QDesktopServices::openUrl(url);
-                } else if (scheme.isEmpty()
-                           && url.toString().startsWith(QLatin1Char('#'))) {
-                    m_preview->scrollToAnchor(url.fragment());
-                }
-            });
-
-    m_webPreviewController = new WebPreviewController(
-        m_runtime, m_previewPane, this);
-    connect(m_webPreviewController,
-            &WebPreviewController::currentHeadingChanged,
+    m_previewCoordinator = new PreviewCoordinator(
+        m_runtime, this, m_previewPane, this);
+    connect(m_previewCoordinator,
+            &PreviewCoordinator::currentHeadingChanged,
             this, [this](int headingIndex) {
                 if (!m_outlineTree || headingIndex < 0) {
                     return;
                 }
                 QTreeWidgetItemIterator item(m_outlineTree);
                 while (*item) {
-                    if ((*item)->data(0, kHeadingIndexRole).toInt() == headingIndex
+                    if ((*item)->data(0, kHeadingIndexRole).toInt()
+                            == headingIndex
                         && (*item)->data(0, kHeadingIndexRole).isValid()) {
                         const QSignalBlocker blocker(m_outlineTree);
                         m_outlineTree->setCurrentItem(*item);
@@ -2911,86 +2919,18 @@ void MarkdownEditorWindow::createWorkspace()
                     ++item;
                 }
             });
-    connect(m_webPreviewController,
-            &WebPreviewController::taskToggleRequested,
+    connect(m_previewCoordinator,
+            &PreviewCoordinator::taskToggleRequested,
             this, &MarkdownEditorWindow::toggleTaskAtIndex);
-    connect(m_webPreviewController,
-            &WebPreviewController::mermaidExportRequested,
+    connect(m_previewCoordinator,
+            &PreviewCoordinator::mermaidExportRequested,
             this, &MarkdownEditorWindow::exportMermaidSvg);
-    connect(m_webPreviewController, &WebPreviewController::shellLoading,
-            this, [this] {
-                if (m_previewStack && m_previewNoticePage
-                    && m_previewNoticeLabel
-                    && m_backend
-                        == MarkdownRenderer::Backend::WebEngine) {
-                    const QString accent = themeColor(
-                        QStringLiteral("appAccent"),
-                        "#84B4FF").name();
-                    m_previewNoticeLabel->setText(tr(
-                        "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
-                        "正在准备 WebEngine 预览</h3>"
-                        "<p style=\"margin:0;\">"
-                        "正文加载完成后会立即显示。</p>")
-                        .arg(accent));
-                    m_previewStack->setCurrentWidget(
-                        m_previewNoticePage);
-                }
-            });
-    connect(m_webPreviewController, &WebPreviewController::ready,
-            this, [this] {
-                if (m_backend
-                    == MarkdownRenderer::Backend::WebEngine
-                    && m_previewStack) {
-                    m_previewStack->setCurrentWidget(
-                        m_webPreviewController->view());
-                }
-                syncPreviewScrollFromEditor();
-            });
-
-    m_qmlPreview = new QQuickWidget(m_previewPane);
-    m_qmlPreview->setObjectName(QStringLiteral("QmlMarkdownPreview"));
-    m_qmlPreview->setResizeMode(QQuickWidget::SizeRootObjectToView);
-    m_qmlPreview->setClearColor(Qt::transparent);
-    m_qmlPreview->rootContext()->setContextProperty(
-        QStringLiteral("markdownEditor"), this);
-    m_qmlPreview->setSource(
-        QUrl(QStringLiteral("qrc:/markdown-editor/qml/MarkdownPreview.qml")));
-    m_qmlPreview->installEventFilter(this);
-
-    m_previewStack = new QStackedWidget(m_previewPane);
-    m_previewStack->setObjectName(QStringLiteral("MarkdownPreviewStack"));
-    m_previewStack->addWidget(m_preview);
-    m_previewStack->addWidget(m_webPreviewController->view());
-    m_previewStack->addWidget(m_qmlPreview);
-    m_previewNoticePage = new QWidget(m_previewStack);
-    m_previewNoticePage->setObjectName(
-        QStringLiteral("MarkdownPreviewNotice"));
-    auto* noticeLayout = new QVBoxLayout(m_previewNoticePage);
-    noticeLayout->setContentsMargins(32, 28, 32, 28);
-    m_previewNoticeLabel = new QLabel(m_previewNoticePage);
-    m_previewNoticeLabel->setObjectName(
-        QStringLiteral("MarkdownPreviewNoticeLabel"));
-    m_previewNoticeLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_previewNoticeLabel->setWordWrap(true);
-    m_previewNoticeLabel->setTextFormat(Qt::RichText);
-    noticeLayout->addWidget(m_previewNoticeLabel);
-    noticeLayout->addStretch(1);
-    m_previewStack->addWidget(m_previewNoticePage);
-    m_previewStack->setCurrentWidget(m_preview);
-
-    m_previewSplitter = new QSplitter(Qt::Vertical, m_previewPane);
-    m_previewSplitter->setObjectName(
-        QStringLiteral("PreviewDevToolsSplitter"));
-    m_previewSplitter->setChildrenCollapsible(false);
-    m_previewSplitter->setHandleWidth(1);
-    m_previewSplitter->addWidget(m_previewStack);
-
-    m_previewSplitter->addWidget(
-        m_webPreviewController->devToolsView());
-    m_previewSplitter->setStretchFactor(0, 3);
-    m_previewSplitter->setStretchFactor(1, 1);
+    connect(m_previewCoordinator,
+            &PreviewCoordinator::qmlResizeRenderRequested,
+            this, &MarkdownEditorWindow::schedulePreview);
     m_editorPane->layout()->addWidget(m_editor);
-    m_previewPane->layout()->addWidget(m_previewSplitter);
+    m_previewPane->layout()->addWidget(
+        m_previewCoordinator->widget());
 
     m_splitter->addWidget(m_editorPane);
     m_splitter->addWidget(m_previewPane);
@@ -3538,7 +3478,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     m_outlineNeedsRefresh = true;
     m_largePreviewPlaceholderShown = false;
     m_largeOutlinePlaceholderShown = false;
-    m_qmlPreviewHtml.clear();
     updateWindowTitle();
     updateDocumentStatus();
     updateCursorStatus();
@@ -3553,9 +3492,9 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     } else {
         m_previewStale = true;
         if (tab->loading) {
-            if (m_backend == MarkdownRenderer::Backend::WebEngine
+            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine
                 && !tab->loadContent.isEmpty()) {
-                m_webPreviewController->startFastPreviewFromSource(
+                m_previewCoordinator->startFastPreviewFromSource(
                     tab->loadContent,
                     tab->loadContent.size()
                         <= kAutomaticPreviewCharacterLimit,
@@ -3566,7 +3505,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         } else if (isPreviewVisible()) {
             if (m_editor->document()->characterCount()
                 > kAutomaticPreviewCharacterLimit) {
-                if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+                if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine) {
                     renderPreview();
                 } else {
                     showLargeDocumentPreviewHint();
@@ -3655,7 +3594,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     if (isPreviewVisible()) {
         if (m_editor->document()->characterCount()
             > kAutomaticPreviewCharacterLimit) {
-            if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine) {
                 renderPreview();
             } else {
                 showLargeDocumentPreviewHint();
@@ -4108,7 +4047,7 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
         if (m_previewStale
             && m_editor->document()->characterCount()
                 > kAutomaticPreviewCharacterLimit) {
-            if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine) {
                 renderPreview();
             } else {
                 showLargeDocumentPreviewHint();
@@ -4318,15 +4257,6 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         hover.alpha() == 0 ? raised : hover,
         muted,
         accent);
-    if (m_previewNoticeLabel) {
-        m_previewNoticeLabel->setStyleSheet(
-            QStringLiteral(
-                "QLabel#MarkdownPreviewNoticeLabel{"
-                "color:%1;background:transparent;"
-                "font-family:'%2';font-size:%3;line-height:1.7;}")
-                .arg(text.name(), sansFamily, bodySize));
-    }
-
     if (m_background) {
         m_background->refreshFromTheme();
     }
@@ -4334,7 +4264,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         m_windowBorderOverlay->update();
         m_windowBorderOverlay->raise();
     }
-    m_webPreviewController->setBackground(surface);
+    m_previewCoordinator->applyStyle(
+        currentPreviewStyle(m_darkTheme));
     refreshActionIcons();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
@@ -4343,7 +4274,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
             <= kAutomaticPreviewCharacterLimit) {
         renderPreview();
     } else if (isPreviewVisible()) {
-        if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+        if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine) {
             renderPreview();
         } else {
             showLargeDocumentPreviewHint();
@@ -4493,21 +4424,19 @@ void MarkdownEditorWindow::showLargeDocumentPreviewHint()
         notice->setToolTip(0, tr("按 F5 可刷新预览和标题目录。"));
         notice->setFlags(Qt::NoItemFlags);
     }
-    if (m_largePreviewPlaceholderShown || !m_previewStack
-        || !m_previewNoticePage || !m_previewNoticeLabel) {
+    if (m_largePreviewPlaceholderShown) {
         return;
     }
     m_largePreviewPlaceholderShown = true;
     const QString accent = themeColor(
         QStringLiteral("appAccent"), "#84B4FF").name();
-    m_previewNoticeLabel->setText(tr(
+    m_previewCoordinator->showNotice(tr(
         "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
         "大文件实时预览已暂停</h3>"
         "<p style=\"margin:0 0 8px 0;\">"
         "为避免编辑卡顿，当前文档不会自动重新渲染。</p>"
         "<p style=\"margin:0;\">按 F5 可立即刷新预览。</p>")
         .arg(accent));
-    m_previewStack->setCurrentWidget(m_previewNoticePage);
 }
 
 void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
@@ -4515,8 +4444,8 @@ void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
     m_renderTimer->stop();
     m_previewStale = true;
     if (m_rendererLabel) {
-        if (m_webPreviewController->fastRenderedCount() > 0
-            && m_webPreviewController->isFastMode()) {
+        if (m_previewCoordinator->fastRenderedCount() > 0
+            && m_previewCoordinator->isFastMode()) {
             m_rendererLabel->setText(
                 tr("Markdown: 首屏预览 · 源码加载 %1%")
                     .arg(percentage));
@@ -4538,26 +4467,20 @@ void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
         notice->setText(0, tr("正在加载大文件目录"));
         notice->setFlags(Qt::NoItemFlags);
     }
-    if (m_webPreviewController->fastRenderedCount() > 0
-        && m_webPreviewController->isFastMode()) {
-        return;
-    }
-    if (!m_previewStack || !m_previewNoticePage
-        || !m_previewNoticeLabel) {
+    if (m_previewCoordinator->fastRenderedCount() > 0
+        && m_previewCoordinator->isFastMode()) {
         return;
     }
     const QString accent = themeColor(
         QStringLiteral("appAccent"), "#84B4FF").name();
-    m_previewNoticeLabel->setText(tr(
+    m_previewCoordinator->showNotice(tr(
         "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
         "正在加载大文件 · %2%</h3>"
         "<p style=\"margin:0 0 8px 0;\">"
         "文本会在后台分帧载入，窗口仍可继续响应。</p>"
         "<p style=\"margin:0;\">"
         "加载完成后会自动切换到大文件预览模式。</p>")
-        .arg(accent)
-        .arg(percentage));
-    m_previewStack->setCurrentWidget(m_previewNoticePage);
+        .arg(accent, QString::number(percentage)));
 }
 
 void MarkdownEditorWindow::toggleTaskAtIndex(int taskIndex)
@@ -4935,141 +4858,14 @@ void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
 void MarkdownEditorWindow::jumpPreviewToHeading(
     int headingIndex, const QString& title)
 {
-    auto alignTextPreview = [this, headingIndex](QTextDocument* document) {
-        if (!document) {
-            return false;
-        }
-        int seen = 0;
-        for (QTextBlock block = document->begin();
-             block.isValid(); block = block.next()) {
-            if (block.blockFormat().headingLevel() <= 0) {
-                continue;
-            }
-            if (seen++ == headingIndex) {
-                QTextCursor cursor(block);
-                m_preview->setTextCursor(cursor);
-                m_preview->ensureCursorVisible();
-                const int viewportY =
-                    m_preview->cursorRect(cursor).top();
-                QScrollBar* scrollBar =
-                    m_preview->verticalScrollBar();
-                scrollBar->setValue(
-                    scrollBar->value() + viewportY - 8);
-                return true;
-            }
-        }
-        return false;
-    };
-
-    if (m_backend == MarkdownRenderer::Backend::QtMarkdown) {
-        if (!alignTextPreview(m_preview->document())) {
-            QTextCursor fallback =
-                m_preview->document()->find(title, 0);
-            if (!fallback.isNull()) {
-                m_preview->setTextCursor(fallback);
-                m_preview->ensureCursorVisible();
-            }
-        }
-        return;
+    QStringList headings;
+    headings.reserve(m_outlineEntries.size());
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
+        headings.append(entry.text);
     }
-
-    if (m_backend == MarkdownRenderer::Backend::Md4c) {
-        if (alignTextPreview(m_preview->document())) {
-            return;
-        }
-    }
-
-    const QString anchor =
-        QStringLiteral("md-heading-%1").arg(headingIndex);
-    if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        m_webPreviewController->scrollToHeading(headingIndex);
-        return;
-    }
-
-    if (m_backend == MarkdownRenderer::Backend::QmlNative) {
-        QQuickItem* root = m_qmlPreview->rootObject();
-        QObject* content = root
-            ? root->findChild<QObject*>(
-                QStringLiteral("markdownContent"))
-            : nullptr;
-        auto* textDocument = content
-            ? qvariant_cast<QQuickTextDocument*>(
-                content->property("textDocument"))
-            : nullptr;
-        if (textDocument) {
-            int position = -1;
-            int outlineIndex = 0;
-            for (QTextBlock block = textDocument->textDocument()->begin();
-                 block.isValid(); block = block.next()) {
-                const bool headingBlock =
-                    block.blockFormat().headingLevel() > 0;
-                const bool titleBlock =
-                    outlineIndex < m_outlineEntries.size()
-                    && block.text().trimmed()
-                        == m_outlineEntries.at(outlineIndex).text;
-                if (!headingBlock && !titleBlock) {
-                    continue;
-                }
-                if (outlineIndex == headingIndex) {
-                    position = block.position();
-                    break;
-                }
-                ++outlineIndex;
-            }
-            if (position >= 0) {
-                QRectF target;
-                const bool measured = content
-                    && QMetaObject::invokeMethod(
-                        content,
-                        "positionToRectangle",
-                        Q_RETURN_ARG(QRectF, target),
-                        Q_ARG(int, position));
-                if (measured && root) {
-                    if (QQuickItem* viewport =
-                            root->findChild<QQuickItem*>(
-                                QStringLiteral("markdownViewport"))) {
-                        const qreal maximum = qMax<qreal>(
-                            0,
-                            viewport->property("contentHeight").toReal()
-                                - viewport->height());
-                        viewport->setProperty(
-                            "contentY",
-                            qBound<qreal>(0, target.top() - 8, maximum));
-                        return;
-                    }
-                }
-            }
-        }
-
-        QString plain = QTextDocumentFragment::fromHtml(
-            m_qmlPreviewHtml).toPlainText();
-        int searchFrom = 0;
-        int position = -1;
-        for (int index = 0; index <= headingIndex
-             && index < m_outlineEntries.size(); ++index) {
-            const QString text = m_outlineEntries.at(index).text;
-            int found = plain.indexOf(text, searchFrom);
-            if (found < 0 && !text.isEmpty()) {
-                found = plain.indexOf(text);
-            }
-            if (index == headingIndex) {
-                position = found;
-            } else if (found >= 0) {
-                searchFrom = found + text.size();
-            }
-        }
-        if (position >= 0) {
-            if (root) {
-                root->setProperty("jumpPosition", position);
-                root->setProperty("jumpSerial", ++m_qmlJumpSerial);
-            }
-        }
-        return;
-    }
-
-    m_preview->scrollToAnchor(anchor);
+    m_previewCoordinator->scrollToHeading(
+        headingIndex, title, headings);
 }
-
 void MarkdownEditorWindow::syncPreviewScrollFromEditor()
 {
     if (!m_editor) {
@@ -5083,25 +4879,7 @@ void MarkdownEditorWindow::syncPreviewScrollFromEditor()
               static_cast<qreal>(editorScrollBar->value()) / maximum,
               1.0)
         : 0.0;
-
-    if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        m_webPreviewController->setScrollRatio(ratio);
-        return;
-    }
-    if (m_backend == MarkdownRenderer::Backend::QmlNative) {
-        if (QQuickItem* root = m_qmlPreview->rootObject()) {
-            root->setProperty("scrollRatio", ratio);
-            root->setProperty(
-                "scrollSerial", ++m_qmlScrollSerial);
-        }
-        return;
-    }
-    if (m_preview) {
-        QScrollBar* previewScrollBar =
-            m_preview->verticalScrollBar();
-        previewScrollBar->setValue(
-            qRound(ratio * previewScrollBar->maximum()));
-    }
+    m_previewCoordinator->setScrollRatio(ratio);
 }
 
 void MarkdownEditorWindow::renderPreview()
@@ -5117,115 +4895,50 @@ void MarkdownEditorWindow::renderPreview()
         return;
     }
     const QString markdown = m_editor->toPlainText();
-    const MarkdownRenderer::RenderOptions options = renderOptions();
-    const QColor surface = themeColor(
-        QStringLiteral("appSurface"), "#181D24");
-    const QColor text = themeColor(
-        QStringLiteral("appText"), "#E8EDF5");
-    const QColor muted = themeColor(
-        QStringLiteral("appTextMuted"), "#9AA7B8");
-    const QColor accent = themeColor(
-        QStringLiteral("appAccent"), "#84B4FF");
-    const QColor selection = themeColor(
-        QStringLiteral("appSelection"), "#29445F");
-    const QString sansFamily = DesignThemeManager::instance()->stringValue(
-        QStringLiteral("typography.familySans"),
-        QStringLiteral("Microsoft YaHei UI"));
-    const QString bodySize = DesignThemeManager::instance()->stringValue(
-        QStringLiteral("typography.sizeBody"), QStringLiteral("10pt"));
-    QString backendName;
-    bool previewScrollHandled = false;
+    QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
+    const int maximum = editorScrollBar->maximum();
+    const qreal scrollRatio = maximum > 0
+        ? qBound(
+              0.0,
+              static_cast<qreal>(editorScrollBar->value()) / maximum,
+              1.0)
+        : 0.0;
+    m_previewCoordinator->render(
+        markdown, renderOptions(),
+        currentPreviewStyle(m_darkTheme), scrollRatio);
+    m_previewStale = false;
 
-    if (m_backend == MarkdownRenderer::Backend::QtMarkdown) {
-        const int scrollValue = m_preview->verticalScrollBar()->value();
-        m_previewStack->setCurrentWidget(m_preview);
-        m_preview->document()->setDocumentMargin(16);
-        m_preview->document()->setDefaultStyleSheet(
-            QStringLiteral(
-                "body{color:%1;font-family:'%2';font-size:%3;line-height:1.65}"
-                "h1,h2,h3{color:%4}"
-                "pre{background:%5;color:%6}")
-                .arg(text.name(),
-                     sansFamily,
-                     bodySize,
-                     accent.name(),
-                     themeColor(QStringLiteral("appCodeSurface"),
-                                "#111827").name(),
-                     themeColor(QStringLiteral("appCodeText"),
-                                "#F9A8D4").name()));
-        MarkdownRenderer::renderQtMarkdown(
-            m_preview->document(), markdown, options);
-        m_preview->verticalScrollBar()->setValue(scrollValue);
+    QString backendName;
+    switch (m_previewCoordinator->backend()) {
+    case MarkdownRenderer::Backend::QtMarkdown:
         backendName = tr("Qt 原生");
-    } else if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        m_previewStack->setCurrentWidget(
-            m_webPreviewController->view());
-        const bool fastPreview =
-            markdown.size() > kFastPreviewCharacterLimit;
-        m_webPreviewController->renderMarkdown(markdown, options);
-        if (!m_webPreviewController->isFastMode()) {
-            m_largePreviewPlaceholderShown = false;
-        }
-        previewScrollHandled = true;
-        backendName = fastPreview
+        break;
+    case MarkdownRenderer::Backend::WebEngine:
+        backendName =
+            m_previewCoordinator->isFastMode()
             ? tr("md4c + WebEngine（快速）")
             : tr("md4c + WebEngine");
-    } else if (m_backend == MarkdownRenderer::Backend::QmlNative) {
-        m_previewStack->setCurrentWidget(m_qmlPreview);
-        const QString html =
-            m_runtime->renderHtml(markdown, options);
-        if (QQuickItem* root = m_qmlPreview->rootObject()) {
-            m_qmlPreviewHtml =
-                PreviewDocumentBuilder::qmlFragment(
-                    PreviewDocumentBuilder::injectHeadingAnchors(html),
-                    m_qmlPreview->width());
-            root->setProperty("html", m_qmlPreviewHtml);
-            root->setProperty("darkTheme", m_darkTheme);
-            root->setProperty("backgroundColor", surface);
-            root->setProperty("foregroundColor", text);
-            root->setProperty("mutedColor", muted);
-            root->setProperty("accentColor", accent);
-            root->setProperty("selectionColor", selection);
-            root->setProperty("sansFamily", sansFamily);
-        }
+        break;
+    case MarkdownRenderer::Backend::QmlNative:
         backendName = tr("QML 原生");
-    } else {
-        const int scrollValue = m_preview->verticalScrollBar()->value();
-        const int scrollMaximum = m_preview->verticalScrollBar()->maximum();
-        m_previewStack->setCurrentWidget(m_preview);
-        const QString html =
-            m_runtime->renderHtml(markdown, options);
-        m_preview->document()->setBaseUrl(options.baseUrl);
-        m_preview->setHtml(
-            PreviewDocumentBuilder::qtDocument(
-                PreviewDocumentBuilder::injectHeadingAnchors(html)));
+        break;
+    case MarkdownRenderer::Backend::Md4c:
+    default:
         backendName = tr("md4c + Qt");
-
-        QScrollBar* scrollBar = m_preview->verticalScrollBar();
-        if (scrollMaximum > 0 && scrollValue >= scrollMaximum - 2) {
-            scrollBar->setValue(scrollBar->maximum());
-        } else {
-            scrollBar->setValue(scrollValue);
-        }
+        break;
     }
-
-    if (!previewScrollHandled) {
-        syncPreviewScrollFromEditor();
-    }
-    m_previewStale = false;
     m_rendererLabel->setText(
         tr("Markdown: %1").arg(backendName));
     m_rendererLabel->setToolTip(
         tr("当前后端：%1").arg(backendName));
 }
-
 void MarkdownEditorWindow::applyRenderBackend(
     MarkdownRenderer::Backend backend)
 {
-    m_backend = backend;
+    m_previewCoordinator->setBackend(backend);
     MarkdownRenderer::setActiveBackend(backend);
     if (backend != MarkdownRenderer::Backend::WebEngine) {
-        m_webPreviewController->showDevTools(false);
+        m_previewCoordinator->showDevTools(false);
         if (m_devToolsAction) {
             const QSignalBlocker blocker(m_devToolsAction);
             m_devToolsAction->setChecked(false);
@@ -5247,7 +4960,7 @@ void MarkdownEditorWindow::applyRenderBackend(
 
 void MarkdownEditorWindow::toggleWebEngineDevTools()
 {
-    if (m_backend != MarkdownRenderer::Backend::WebEngine) {
+    if (m_previewCoordinator->backend() != MarkdownRenderer::Backend::WebEngine) {
         if (m_devToolsAction) {
             const QSignalBlocker blocker(m_devToolsAction);
             m_devToolsAction->setChecked(false);
@@ -5257,18 +4970,10 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
             3000);
         return;
     }
-    if (!m_previewSplitter) {
-        return;
-    }
-
     const bool show =
         m_devToolsAction && m_devToolsAction->isChecked();
-    m_webPreviewController->showDevTools(show);
+    m_previewCoordinator->showDevTools(show);
     if (show) {
-        const int availableHeight = qMax(480, m_previewSplitter->height());
-        const int devToolsHeight = qMax(220, availableHeight / 3);
-        m_previewSplitter->setSizes(
-            {availableHeight - devToolsHeight, devToolsHeight});
         statusBar()->showMessage(
             tr("已在预览区下方显示 WebEngine 开发者工具"), 2500);
     } else {

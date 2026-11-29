@@ -141,6 +141,8 @@ add_executable(nebula_markdown_editor
     preview/MarkdownPreviewWidgets.h
     preview/OutlineParser.cpp
     preview/OutlineParser.h
+    preview/PreviewCoordinator.cpp
+    preview/PreviewCoordinator.h
     preview/PreviewDocumentBuilder.cpp
     preview/PreviewDocumentBuilder.h
     preview/WebPreviewController.cpp
@@ -257,6 +259,8 @@ source_group("Markdown Editor" FILES
     preview/MarkdownPreviewWidgets.h
     preview/OutlineParser.cpp
     preview/OutlineParser.h
+    preview/PreviewCoordinator.cpp
+    preview/PreviewCoordinator.h
     preview/PreviewDocumentBuilder.cpp
     preview/PreviewDocumentBuilder.h
     preview/WebPreviewController.cpp
