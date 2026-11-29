@@ -209,12 +209,6 @@ private:
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
     MarkdownRenderer::RenderOptions renderOptions() const;
-    QString buildWebPreviewDocument(const QString& html) const;
-    QString buildFastWebPreviewDocument(const QString& html) const;
-    QString buildQmlPreviewFragment(const QString& html) const;
-    QString injectHeadingAnchors(
-        const QString& html, int* nextHeadingIndex = nullptr) const;
-    QString buildPreviewDocument(const QString& html) const;
     void scheduleFastPreviewAppend();
     void appendNextFastPreviewChunk();
     bool updateFastPreviewSections(

@@ -125,6 +125,8 @@ add_executable(nebula_markdown_editor
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
     preview/MarkdownPreviewWidgets.h
+    preview/PreviewDocumentBuilder.cpp
+    preview/PreviewDocumentBuilder.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
     ui/WindowChrome.cpp
@@ -223,6 +225,8 @@ source_group("Markdown Editor" FILES
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
     preview/MarkdownPreviewWidgets.h
+    preview/PreviewDocumentBuilder.cpp
+    preview/PreviewDocumentBuilder.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
     ui/WindowChrome.cpp
