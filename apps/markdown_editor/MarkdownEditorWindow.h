@@ -37,6 +37,7 @@ class ConversationPanel;
 class DocumentTabsController;
 class WindowChromeController;
 class FormattingToolBar;
+class EditorViewActions;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
@@ -105,6 +106,7 @@ private:
     void createToolBars();
     void createWorkspace();
     void createOutlineDock();
+    void setLeftNavigationVisible(bool visible);
     void createStatusBar();
     void setupDocumentTabs();
     void openPathLocation(const QString& path);
@@ -207,6 +209,7 @@ private:
     QActionGroup* m_themeGroup = nullptr;
     ThemeTransition* m_themeTransition = nullptr;
     FormattingToolBar* m_formatToolBar = nullptr;
+    EditorViewActions* m_viewActions = nullptr;
     QHBoxLayout* m_editorHeaderLayout = nullptr;
     QPixmap m_themeSnapshot;
     QTimer* m_renderTimer = nullptr;
@@ -226,22 +229,7 @@ private:
     QAction* m_newNotebookFolderAction = nullptr;
     QAction* m_newNotebookNoteAction = nullptr;
     QAction* m_refreshNotebooksAction = nullptr;
-    QAction* m_settingsAction = nullptr;
     QAction* m_devToolsAction = nullptr;
-    QAction* m_editModeAction = nullptr;
-    QAction* m_previewModeAction = nullptr;
-    QAction* m_splitModeAction = nullptr;
-    QActionGroup* m_layoutModeGroup = nullptr;
-    QActionGroup* m_renderModeGroup = nullptr;
-    QAction* m_renderQtAction = nullptr;
-    QAction* m_renderMd4cAction = nullptr;
-    QAction* m_renderWebEngineAction = nullptr;
-    QAction* m_renderQmlAction = nullptr;
-    QAction* m_navigationBarAction = nullptr;
-    QAction* m_outlineAction = nullptr;
-    QAction* m_openDocumentsAction = nullptr;
-    QAction* m_toolBarAction = nullptr;
-    QAction* m_wrapAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
 
     QLabel* m_cursorLabel = nullptr;
@@ -250,10 +238,6 @@ private:
     QDockWidget* m_outlineDock = nullptr;
     QDockWidget* m_notebookDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
-    QActionGroup* m_navigationActionGroup = nullptr;
-    QAction* m_notebooksNavAction = nullptr;
-    QAction* m_outlineNavAction = nullptr;
-    QAction* m_aiNavAction = nullptr;
     QToolBar* m_navigationActivityBar = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
@@ -262,9 +246,6 @@ private:
     QGridLayout* m_workspaceLayout = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
     QToolBar* m_mainToolBar = nullptr;
-    QToolButton* m_editModeButton = nullptr;
-    QToolButton* m_previewModeButton = nullptr;
-    QToolButton* m_splitModeButton = nullptr;
     QToolButton* m_notebookButton = nullptr;
     QToolButton* m_fileMenuButton = nullptr;
     QToolButton* m_viewMenuButton = nullptr;

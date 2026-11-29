@@ -9,12 +9,16 @@
 #include "notebooks/NotebookPanel.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
+#include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
 
+#include <QAction>
+#include <QActionGroup>
 #include <QDir>
 #include <QFileInfo>
 #include <QMainWindow>
 #include <QPlainTextEdit>
+#include <QSignalSpy>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -36,6 +40,7 @@ private slots:
     void selectsNotebookDirectory();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
+    void buildsEditorViewActions();
     void buildsFormattingToolbar();
 };
 
@@ -386,6 +391,29 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.selectTab(0, false);
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
     QVERIFY(tabs.openDocumentsDock());
+}
+
+void MarkdownEditorComponentsTest::buildsEditorViewActions()
+{
+    EditorViewActions actions;
+    QCOMPARE(actions.layoutGroup()->actions().size(), 3);
+    QCOMPARE(actions.renderGroup()->actions().size(), 4);
+    QCOMPARE(actions.navigationGroup()->actions().size(), 3);
+
+    QSignalSpy layoutSpy(
+        &actions, &EditorViewActions::layoutModeRequested);
+    actions.editModeAction()->trigger();
+    QCOMPARE(layoutSpy.count(), 1);
+    QCOMPARE(layoutSpy.takeFirst().at(0).toInt(), 0);
+
+    actions.setLayoutMode(1);
+    QVERIFY(actions.previewModeAction()->isChecked());
+
+    QSignalSpy navigationSpy(
+        &actions, &EditorViewActions::navigationPageRequested);
+    actions.outlineNavAction()->trigger();
+    QCOMPARE(navigationSpy.count(), 1);
+    QCOMPARE(navigationSpy.takeFirst().at(0).toInt(), 1);
 }
 
 void MarkdownEditorComponentsTest::buildsFormattingToolbar()

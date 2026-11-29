@@ -17,6 +17,7 @@
 #include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
 #include "preview/WebPreviewController.h"
+#include "ui/EditorViewActions.h"
 #include "ui/WindowChrome.h"
 #include "ui/WindowChromeController.h"
 #include "ui/FormattingToolBar.h"
@@ -365,6 +366,48 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         m_editorCommands,
         [this] { return m_documentWorkspace->currentFilePath(); },
         m_editorPane);
+    m_viewActions = new EditorViewActions(this);
+    connect(m_viewActions, &EditorViewActions::layoutModeRequested,
+            this, [this](int mode) {
+                applyLayoutMode(static_cast<LayoutMode>(mode));
+            });
+    connect(m_viewActions, &EditorViewActions::renderBackendRequested,
+            this, [this](int backend) {
+                applyRenderBackend(
+                    static_cast<MarkdownRenderer::Backend>(backend));
+            });
+    connect(m_viewActions, &EditorViewActions::navigationBarToggled,
+            this, [this] {
+                if (m_navigationActivityBar) {
+                    m_navigationActivityBar->setVisible(
+                        !m_navigationActivityBar->isVisible());
+                }
+            });
+    connect(m_viewActions, &EditorViewActions::outlineToggled,
+            this, &MarkdownEditorWindow::setLeftNavigationVisible);
+    connect(m_viewActions, &EditorViewActions::openDocumentsToggled,
+            this, [this](bool visible) {
+                if (m_documentTabsController) {
+                    m_documentTabsController->setOpenDocumentsVisible(
+                        visible);
+                }
+            });
+    connect(m_viewActions, &EditorViewActions::toolBarToggled,
+            this, [this](bool visible) {
+                if (m_mainToolBar) {
+                    m_mainToolBar->setVisible(visible);
+                }
+            });
+    connect(m_viewActions, &EditorViewActions::wrapToggled,
+            this, [this](bool enabled) {
+                m_editor->setLineWrapMode(
+                    enabled ? QPlainTextEdit::WidgetWidth
+                            : QPlainTextEdit::NoWrap);
+            });
+    connect(m_viewActions, &EditorViewActions::settingsRequested,
+            this, [this] { ensureSettingsTab(true); });
+    connect(m_viewActions, &EditorViewActions::navigationPageRequested,
+            this, &MarkdownEditorWindow::selectNavigationPage);
     createActions();
     createMenus();
     createToolBars();
@@ -819,186 +862,6 @@ void MarkdownEditorWindow::createActions()
     connect(m_devToolsAction, &QAction::triggered,
             this, &MarkdownEditorWindow::toggleWebEngineDevTools);
 
-    m_layoutModeGroup = new QActionGroup(this);
-    m_layoutModeGroup->setExclusive(true);
-
-    m_editModeAction = new QAction(tr("编辑模式"), this);
-    m_editModeAction->setIconText(tr("编辑"));
-    m_editModeAction->setObjectName(QStringLiteral("EditModeAction"));
-    m_editModeAction->setCheckable(true);
-    m_editModeAction->setToolTip(tr("只显示源码栏 (Ctrl+Alt+S)"));
-    m_editModeAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
-    m_layoutModeGroup->addAction(m_editModeAction);
-    connect(m_editModeAction, &QAction::triggered, this, [this] {
-        applyLayoutMode(LayoutMode::Edit);
-    });
-
-    m_previewModeAction = new QAction(tr("预览模式"), this);
-    m_previewModeAction->setIconText(tr("预览"));
-    m_previewModeAction->setObjectName(QStringLiteral("PreviewModeAction"));
-    m_previewModeAction->setCheckable(true);
-    m_previewModeAction->setToolTip(tr("只显示预览栏 (Ctrl+Alt+P)"));
-    m_previewModeAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
-    m_layoutModeGroup->addAction(m_previewModeAction);
-    connect(m_previewModeAction, &QAction::triggered, this, [this] {
-        applyLayoutMode(LayoutMode::Preview);
-    });
-
-    m_splitModeAction = new QAction(tr("分屏模式"), this);
-    m_splitModeAction->setIconText(tr("分屏"));
-    m_splitModeAction->setObjectName(QStringLiteral("SplitModeAction"));
-    m_splitModeAction->setCheckable(true);
-    m_splitModeAction->setChecked(true);
-    m_splitModeAction->setToolTip(tr("同时显示源码栏和预览栏 (Ctrl+Alt+L)"));
-    m_splitModeAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L));
-    m_layoutModeGroup->addAction(m_splitModeAction);
-    connect(m_splitModeAction, &QAction::triggered, this, [this] {
-        applyLayoutMode(LayoutMode::Split);
-    });
-
-    m_renderModeGroup = new QActionGroup(this);
-    m_renderModeGroup->setObjectName(QStringLiteral("RenderModeGroup"));
-    m_renderModeGroup->setExclusive(true);
-    auto addRenderAction = [this](
-                               const QString& text,
-                               MarkdownRenderer::Backend backend) {
-        auto* action = new QAction(text, this);
-        action->setCheckable(true);
-        action->setData(static_cast<int>(backend));
-        m_renderModeGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, backend] {
-            applyRenderBackend(backend);
-        });
-        return action;
-    };
-    m_renderQtAction = addRenderAction(
-        tr("Qt 原生"), MarkdownRenderer::Backend::QtMarkdown);
-    m_renderMd4cAction = addRenderAction(
-        tr("md4c + Qt"), MarkdownRenderer::Backend::Md4c);
-    m_renderWebEngineAction = addRenderAction(
-        tr("md4c + WebEngine"), MarkdownRenderer::Backend::WebEngine);
-    m_renderQmlAction = addRenderAction(
-        tr("QML 原生"), MarkdownRenderer::Backend::QmlNative);
-    m_renderWebEngineAction->setChecked(true);
-
-    m_navigationBarAction = new QAction(
-        tr("显示或隐藏左侧导航栏"), this);
-    connect(m_navigationBarAction, &QAction::triggered, this, [this] {
-        if (!m_navigationActivityBar) {
-            return;
-        }
-        m_navigationActivityBar->setVisible(
-            !m_navigationActivityBar->isVisible());
-    });
-
-    m_outlineAction = new QAction(tr("左侧导航"), this);
-    m_outlineAction->setCheckable(true);
-    m_outlineAction->setChecked(true);
-    m_outlineAction->setToolTip(tr("显示或隐藏左侧导航 (Ctrl+Shift+O)"));
-    m_outlineAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
-    connect(m_outlineAction, &QAction::toggled, this, [this](bool visible) {
-        if (!visible) {
-            if (m_notebookDock) {
-                m_notebookDock->hide();
-            }
-            if (m_outlineDock) {
-                m_outlineDock->hide();
-            }
-            if (m_aiDock) {
-                m_aiDock->hide();
-            }
-            return;
-        }
-        QDockWidget* dock = nullptr;
-        if (m_outlineNavAction && m_outlineNavAction->isChecked()) {
-            dock = m_outlineDock;
-        } else if (m_aiNavAction && m_aiNavAction->isChecked()) {
-            dock = m_aiDock;
-        } else {
-            dock = m_notebookDock;
-        }
-        if (dock) {
-            dock->show();
-            dock->raise();
-        }
-        if (dock == m_outlineDock) {
-            updateHeadingOutline();
-        }
-    });
-
-    m_openDocumentsAction = new QAction(tr("打开的标签"), this);
-    m_openDocumentsAction->setCheckable(true);
-    m_openDocumentsAction->setChecked(true);
-    m_openDocumentsAction->setToolTip(tr("显示或隐藏打开的标签列表"));
-    connect(m_openDocumentsAction, &QAction::toggled,
-            this, [this](bool visible) {
-                m_documentTabsController->setOpenDocumentsVisible(visible);
-            });
-
-    m_navigationActionGroup = new QActionGroup(this);
-    m_navigationActionGroup->setExclusive(true);
-    m_notebooksNavAction = new QAction(tr("笔记本"), this);
-    m_notebooksNavAction->setObjectName(
-        QStringLiteral("NotebooksNavAction"));
-    m_notebooksNavAction->setCheckable(true);
-    m_notebooksNavAction->setChecked(true);
-    m_notebooksNavAction->setToolTip(tr("显示笔记本结构"));
-    m_navigationActionGroup->addAction(m_notebooksNavAction);
-    connect(m_notebooksNavAction, &QAction::triggered, this, [this] {
-        selectNavigationPage(0);
-    });
-    m_outlineNavAction = new QAction(tr("大纲"), this);
-    m_outlineNavAction->setObjectName(
-        QStringLiteral("OutlineNavAction"));
-    m_outlineNavAction->setCheckable(true);
-    m_outlineNavAction->setToolTip(tr("显示当前文档大纲"));
-    m_navigationActionGroup->addAction(m_outlineNavAction);
-    connect(m_outlineNavAction, &QAction::triggered, this, [this] {
-        selectNavigationPage(1);
-    });
-    m_aiNavAction = new QAction(tr("AI 对话"), this);
-    m_aiNavAction->setObjectName(QStringLiteral("AiNavAction"));
-    m_aiNavAction->setCheckable(true);
-    m_aiNavAction->setToolTip(tr("显示 AI 对话与会话历史"));
-    m_navigationActionGroup->addAction(m_aiNavAction);
-    connect(m_aiNavAction, &QAction::triggered, this, [this] {
-        selectNavigationPage(2);
-    });
-    m_settingsAction = new QAction(tr("设置"), this);
-    m_settingsAction->setObjectName(QStringLiteral("SettingsAction"));
-    m_settingsAction->setToolTip(tr("打开程序设置"));
-    connect(m_settingsAction, &QAction::triggered, this, [this] {
-        ensureSettingsTab(true);
-    });
-
-    m_toolBarAction = new QAction(tr("上方快捷行为栏"), this);
-    m_toolBarAction->setObjectName(
-        QStringLiteral("ToggleToolBarAction"));
-    m_toolBarAction->setCheckable(true);
-    m_toolBarAction->setChecked(true);
-    m_toolBarAction->setToolTip(
-        tr("显示或隐藏上方快捷行为栏 (Ctrl+Shift+T)"));
-    m_toolBarAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
-    connect(m_toolBarAction, &QAction::toggled, this, [this](bool visible) {
-        if (m_mainToolBar) {
-            m_mainToolBar->setVisible(visible);
-        }
-    });
-
-    m_wrapAction = new QAction(tr("自动换行"), this);
-    m_wrapAction->setCheckable(true);
-    m_wrapAction->setChecked(true);
-    connect(m_wrapAction, &QAction::toggled, this, [this](bool enabled) {
-        m_editor->setLineWrapMode(
-            enabled ? QPlainTextEdit::WidgetWidth
-                    : QPlainTextEdit::NoWrap);
-    });
-
     bindActionIcon(m_newAction,
                    QStringLiteral("ic_fluent_document_add_20_regular"));
     bindActionIcon(m_openAction,
@@ -1023,26 +886,6 @@ void MarkdownEditorWindow::createActions()
                    QStringLiteral("ic_fluent_arrow_clockwise_20_regular"));
     bindActionIcon(m_devToolsAction,
                    QStringLiteral("ic_fluent_window_dev_tools_20_regular"));
-    bindActionIcon(m_editModeAction,
-                   QStringLiteral("ic_fluent_edit_20_regular"));
-    bindActionIcon(m_previewModeAction,
-                   QStringLiteral("ic_fluent_eye_20_regular"));
-    bindActionIcon(m_splitModeAction,
-                   QStringLiteral("ic_fluent_layout_column_two_20_regular"));
-    bindActionIcon(m_navigationBarAction,
-                   QStringLiteral("ic_fluent_panel_left_20_regular"));
-    bindActionIcon(m_outlineAction,
-                   QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
-    bindActionIcon(m_openDocumentsAction,
-                   QStringLiteral("ic_fluent_tab_20_regular"));
-    bindActionIcon(m_notebooksNavAction,
-                   QStringLiteral("ic_fluent_notebook_20_regular"), 18);
-    bindActionIcon(m_outlineNavAction,
-                   QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"), 18);
-    bindActionIcon(m_aiNavAction,
-                   QStringLiteral("ic_fluent_sparkle_20_regular"), 18);
-    bindActionIcon(m_settingsAction,
-                   QStringLiteral("ic_fluent_settings_20_regular"), 18);
 }
 
 void MarkdownEditorWindow::createMenus()
@@ -1098,24 +941,25 @@ void MarkdownEditorWindow::createMenus()
 
     m_renderModeMenu = new QMenu(tr("渲染模式"), this);
     m_renderModeMenu->setObjectName(QStringLiteral("RenderModeMenu"));
-    m_renderModeMenu->addAction(m_renderQtAction);
-    m_renderModeMenu->addAction(m_renderMd4cAction);
-    m_renderModeMenu->addAction(m_renderWebEngineAction);
-    m_renderModeMenu->addAction(m_renderQmlAction);
+    m_renderModeMenu->addAction(m_viewActions->renderQtAction());
+    m_renderModeMenu->addAction(m_viewActions->renderMd4cAction());
+    m_renderModeMenu->addAction(
+        m_viewActions->renderWebEngineAction());
+    m_renderModeMenu->addAction(m_viewActions->renderQmlAction());
 
     m_viewMenu = new QMenu(tr("视图"), this);
     QMenu* viewMenu = m_viewMenu;
-    viewMenu->addAction(m_outlineAction);
-    viewMenu->addAction(m_openDocumentsAction);
+    viewMenu->addAction(m_viewActions->outlineAction());
+    viewMenu->addAction(m_viewActions->openDocumentsAction());
     viewMenu->addSeparator();
-    viewMenu->addAction(m_toolBarAction);
+    viewMenu->addAction(m_viewActions->toolBarAction());
     viewMenu->addSeparator();
     QMenu* layoutMenu = viewMenu->addMenu(tr("布局模式"));
-    layoutMenu->addAction(m_editModeAction);
-    layoutMenu->addAction(m_previewModeAction);
-    layoutMenu->addAction(m_splitModeAction);
+    layoutMenu->addAction(m_viewActions->editModeAction());
+    layoutMenu->addAction(m_viewActions->previewModeAction());
+    layoutMenu->addAction(m_viewActions->splitModeAction());
     viewMenu->addSeparator();
-    viewMenu->addAction(m_wrapAction);
+    viewMenu->addAction(m_viewActions->wrapAction());
     m_themeMenu = new QMenu(tr("主题"), this);
     m_themeMenu->setObjectName(QStringLiteral("ThemeMenu"));
     connect(m_themeMenu, &QMenu::aboutToShow, this, [this] {
@@ -1154,15 +998,17 @@ void MarkdownEditorWindow::createToolBars()
     m_navigationActivityBar->setIconSize(QSize(18, 18));
     m_navigationActivityBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     m_navigationActivityBar->setFixedWidth(40);
-    m_navigationActivityBar->addAction(m_notebooksNavAction);
-    m_navigationActivityBar->addAction(m_outlineNavAction);
-    m_navigationActivityBar->addAction(m_aiNavAction);
+    m_navigationActivityBar->addAction(
+        m_viewActions->notebooksNavAction());
+    m_navigationActivityBar->addAction(
+        m_viewActions->outlineNavAction());
+    m_navigationActivityBar->addAction(m_viewActions->aiNavAction());
     auto* settingsSpacer = new QWidget(m_navigationActivityBar);
     settingsSpacer->setAttribute(Qt::WA_TransparentForMouseEvents);
     settingsSpacer->setSizePolicy(
         QSizePolicy::Preferred, QSizePolicy::Expanding);
     m_navigationActivityBar->addWidget(settingsSpacer);
-    m_navigationActivityBar->addAction(m_settingsAction);
+    m_navigationActivityBar->addAction(m_viewActions->settingsAction());
     addToolBar(Qt::LeftToolBarArea, m_navigationActivityBar);
 
     auto* fileToolBar = new MarkdownWindowTitleBar(this);
@@ -1207,7 +1053,8 @@ void MarkdownEditorWindow::createToolBars()
     m_notebookButton->setMenu(m_notebookMenu);
 
     auto* navigationPaneButton = new QToolButton(fileToolBar);
-    navigationPaneButton->setDefaultAction(m_navigationBarAction);
+    navigationPaneButton->setDefaultAction(
+        m_viewActions->navigationBarAction());
     navigationPaneButton->setObjectName(
         QStringLiteral("NavigationPaneToggleButton"));
     navigationPaneButton->setAutoRaise(true);
@@ -1238,19 +1085,22 @@ void MarkdownEditorWindow::createToolBars()
         button->setToolButtonStyle(Qt::ToolButtonIconOnly);
         return button;
     };
-    m_editModeButton = createModeButton(QStringLiteral("EditModeButton"));
-    m_previewModeButton =
+    auto* editModeButton =
+        createModeButton(QStringLiteral("EditModeButton"));
+    auto* previewModeButton =
         createModeButton(QStringLiteral("PreviewModeButton"));
-    m_splitModeButton = createModeButton(QStringLiteral("SplitModeButton"));
-    m_editModeButton->setDefaultAction(m_editModeAction);
-    m_previewModeButton->setDefaultAction(m_previewModeAction);
-    m_splitModeButton->setDefaultAction(m_splitModeAction);
-    m_editModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_previewModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_splitModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(m_editModeButton);
-    fileToolBar->addWidget(m_previewModeButton);
-    fileToolBar->addWidget(m_splitModeButton);
+    auto* splitModeButton =
+        createModeButton(QStringLiteral("SplitModeButton"));
+    editModeButton->setDefaultAction(m_viewActions->editModeAction());
+    previewModeButton->setDefaultAction(
+        m_viewActions->previewModeAction());
+    splitModeButton->setDefaultAction(m_viewActions->splitModeAction());
+    editModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    previewModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    splitModeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    fileToolBar->addWidget(editModeButton);
+    fileToolBar->addWidget(previewModeButton);
+    fileToolBar->addWidget(splitModeButton);
 
     auto createWindowButton = [fileToolBar](
                                   const QString& objectName,
@@ -1286,6 +1136,38 @@ void MarkdownEditorWindow::createToolBars()
         }
     }
 }
+
+void MarkdownEditorWindow::setLeftNavigationVisible(bool visible)
+{
+    if (!visible) {
+        if (m_notebookDock) {
+            m_notebookDock->hide();
+        }
+        if (m_outlineDock) {
+            m_outlineDock->hide();
+        }
+        if (m_aiDock) {
+            m_aiDock->hide();
+        }
+        return;
+    }
+
+    QDockWidget* dock = m_notebookDock;
+    if (m_viewActions->outlineNavAction()->isChecked()) {
+        dock = m_outlineDock;
+    } else if (m_viewActions->aiNavAction()->isChecked()) {
+        dock = m_aiDock;
+    }
+    if (!dock) {
+        return;
+    }
+    dock->show();
+    dock->raise();
+    if (dock == m_outlineDock) {
+        updateHeadingOutline();
+    }
+}
+
 void MarkdownEditorWindow::createOutlineDock()
 {
     setDockOptions(QMainWindow::AnimatedDocks
@@ -1306,16 +1188,17 @@ void MarkdownEditorWindow::createOutlineDock()
         dock->setMinimumWidth(210);
         return dock;
     };
-    auto syncLeftNavigationAction = [this] {
-        if (!m_outlineAction) {
+    QAction* outlineAction = m_viewActions->outlineAction();
+    auto syncLeftNavigationAction = [outlineAction, this] {
+        if (!outlineAction) {
             return;
         }
         const bool visible =
             (m_notebookDock && m_notebookDock->isVisible())
             || (m_outlineDock && m_outlineDock->isVisible())
             || (m_aiDock && m_aiDock->isVisible());
-        const QSignalBlocker blocker(m_outlineAction);
-        m_outlineAction->setChecked(visible);
+        const QSignalBlocker blocker(outlineAction);
+        outlineAction->setChecked(visible);
     };
 
     m_notebookDock = createNavigationDock(
@@ -1425,10 +1308,11 @@ void MarkdownEditorWindow::selectNavigationPage(int index)
         return;
     }
     QAction* action = index == 0
-        ? m_notebooksNavAction
-        : (index == 1 ? m_outlineNavAction : m_aiNavAction);
+        ? m_viewActions->notebooksNavAction()
+        : (index == 1 ? m_viewActions->outlineNavAction()
+                      : m_viewActions->aiNavAction());
     if (action && !action->isChecked()) {
-        const QSignalBlocker blocker(m_navigationActionGroup);
+        const QSignalBlocker blocker(m_viewActions->navigationGroup());
         action->setChecked(true);
     }
     dock->show();
@@ -1436,9 +1320,10 @@ void MarkdownEditorWindow::selectNavigationPage(int index)
     if (dock == m_outlineDock) {
         updateHeadingOutline();
     }
-    if (m_outlineAction) {
-        const QSignalBlocker blocker(m_outlineAction);
-        m_outlineAction->setChecked(true);
+    QAction* outlineAction = m_viewActions->outlineAction();
+    if (outlineAction) {
+        const QSignalBlocker blocker(outlineAction);
+        outlineAction->setChecked(true);
     }
 }
 
@@ -2014,9 +1899,11 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_documentTabsController,
             &DocumentTabsController::visibilityChanged,
             this, [this](bool visible) {
-                if (m_openDocumentsAction) {
-                    const QSignalBlocker blocker(m_openDocumentsAction);
-                    m_openDocumentsAction->setChecked(visible);
+                QAction* action =
+                    m_viewActions->openDocumentsAction();
+                if (action) {
+                    const QSignalBlocker blocker(action);
+                    action->setChecked(visible);
                 }
             });
     tabStripLayout->addWidget(
@@ -2673,12 +2560,7 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
     const bool showPreview =
         mode == LayoutMode::Preview || mode == LayoutMode::Split;
 
-    const QSignalBlocker editBlocker(m_editModeAction);
-    const QSignalBlocker previewBlocker(m_previewModeAction);
-    const QSignalBlocker splitBlocker(m_splitModeAction);
-    m_editModeAction->setChecked(mode == LayoutMode::Edit);
-    m_previewModeAction->setChecked(mode == LayoutMode::Preview);
-    m_splitModeAction->setChecked(mode == LayoutMode::Split);
+    m_viewActions->setLayoutMode(static_cast<int>(mode));
 
     if (m_documentWorkspace->currentIndex() >= 0
         && m_documentWorkspace->currentIndex() < m_documentWorkspace->count()
@@ -2893,6 +2775,7 @@ void MarkdownEditorWindow::refreshActionIcons()
          it != m_actionIcons.cend(); ++it) {
         it.key()->setIcon(themedIcon(it.value().first, it.value().second));
     }
+    m_viewActions->refreshIcons();
     m_conversationPanel->applyTheme();
     m_formatToolBar->refreshIcons();
     m_windowChrome->refreshIcons();
@@ -3332,13 +3215,7 @@ void MarkdownEditorWindow::applyRenderBackend(
         }
     }
 
-    if (m_renderModeGroup) {
-        const QSignalBlocker blocker(m_renderModeGroup);
-        for (QAction* action : m_renderModeGroup->actions()) {
-            action->setChecked(
-                action->data().toInt() == static_cast<int>(backend));
-        }
-    }
+    m_viewActions->setRenderBackend(static_cast<int>(backend));
     m_previewStale = true;
     if (isPreviewVisible()) {
         renderPreview();

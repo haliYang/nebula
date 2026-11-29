@@ -121,6 +121,7 @@ if(BUILD_TESTING)
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/preview/OutlineParser.cpp
         apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+        apps/markdown_editor/ui/EditorViewActions.cpp
         apps/markdown_editor/ui/FormattingToolBar.cpp
         apps/markdown_editor/ui/ClosableListWidget.cpp
     )
@@ -130,6 +131,8 @@ if(BUILD_TESTING)
     target_link_libraries(nebula_markdown_editor_components_tests
         PRIVATE
             nebula_core
+            Nebula::Icons
+            Nebula::ThemeWidget
             Qt${QT_VERSION_MAJOR}::Widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
