@@ -111,6 +111,7 @@ if(BUILD_TESTING)
         apps/markdown_editor/ai/ConversationController.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
         apps/markdown_editor/document/DocumentSessionStore.cpp
+        apps/markdown_editor/document/DocumentWorkspace.cpp
         apps/markdown_editor/HeadingTreeWidget.cpp
         apps/markdown_editor/notebooks/NotebookPanel.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp

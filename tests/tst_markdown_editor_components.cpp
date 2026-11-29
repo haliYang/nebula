@@ -1,12 +1,14 @@
 #include "ai/ConversationController.h"
 #include "ai/SharedAiConfig.h"
 #include "document/DocumentSessionStore.h"
+#include "document/DocumentWorkspace.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -23,6 +25,7 @@ private slots:
     void managesConversationSelection();
     void resolvesSharedConversationPathOverride();
     void selectsNotebookDirectory();
+    void tracksDocumentWorkspaceState();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -247,6 +250,51 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     QCOMPARE(
         QDir(panel.selectedDirectory()).absolutePath(),
         QDir(root).absolutePath());
+}
+
+void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
+{
+    DocumentWorkspace workspace;
+    QFont font(QStringLiteral("Consolas"));
+    const int first = workspace.add(
+        QStringLiteral("# First"), QString(), QString(),
+        DocumentWorkspace::Type::Markdown,
+        QString(), false, font);
+    const QString root =
+        QDir::tempPath() + QStringLiteral("/nebula-workspace-test");
+    const QString filePath =
+        QDir(root).filePath(QStringLiteral("note.md"));
+    const int second = workspace.add(
+        QStringLiteral("# Second"), filePath,
+        QStringLiteral("note.md"),
+        DocumentWorkspace::Type::Markdown,
+        QString(), false, font);
+    QCOMPARE(workspace.count(), 2);
+    QCOMPARE(workspace.at(first)->title,
+             QStringLiteral("未命名 1.md"));
+    workspace.setCurrentIndex(second);
+    QCOMPARE(workspace.currentIndex(), second);
+
+    const quint64 loadSerial = workspace.beginLargeLoad(
+        second, QStringLiteral("# Full document"), 6);
+    QVERIFY(loadSerial > 0);
+    QCOMPARE(workspace.findByLoadSerial(loadSerial), workspace.at(second));
+    workspace.finishLargeLoad(second);
+    QVERIFY(!workspace.at(second)->loading);
+
+    const QString renamedRoot =
+        QDir::tempPath() + QStringLiteral("/nebula-workspace-renamed");
+    QVERIFY(workspace.updatePaths(root, renamedRoot, true));
+    QCOMPARE(
+        QFileInfo(workspace.at(second)->filePath).absolutePath(),
+        QDir(renamedRoot).absolutePath());
+    QVERIFY(workspace.detachPath(renamedRoot, true));
+    QVERIFY(workspace.at(second)->filePath.isEmpty());
+    QVERIFY(workspace.at(second)->dirty);
+
+    workspace.removeAt(first);
+    QCOMPARE(workspace.count(), 1);
+    QCOMPARE(workspace.currentIndex(), 0);
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

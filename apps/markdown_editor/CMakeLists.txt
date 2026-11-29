@@ -127,6 +127,8 @@ add_executable(nebula_markdown_editor
     ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
+    document/DocumentWorkspace.cpp
+    document/DocumentWorkspace.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     notebooks/NotebookRepository.cpp

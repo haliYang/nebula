@@ -17,6 +17,7 @@
 #include "preview/OutlineParser.h"
 #include "notebooks/NotebookRepository.h"
 #include "document/DocumentSessionStore.h"
+#include "document/DocumentWorkspace.h"
 
 class QAction;
 class QActionGroup;
@@ -108,11 +109,8 @@ private:
     void showDocumentTabContextMenu(const QPoint& position);
     void showOpenDocumentContextMenu(int row, const QPoint& position);
     void openPathLocation(const QString& path);
-    enum class DocumentTabType {
-        Markdown,
-        AiConversation,
-        Settings
-    };
+    using DocumentTab = DocumentWorkspace::Tab;
+    using DocumentTabType = DocumentWorkspace::Type;
     int addDocumentTab(const QString& content,
                        const QString& filePath,
                        const QString& title = QString(),
@@ -131,7 +129,6 @@ private:
     void storeActiveDocumentState();
     void applyHighlighterTheme();
     bool maybeSaveAll();
-    QString nextUntitledTitle();
     bool sessionPersistenceEnabled() const;
     void saveSession();
     bool restoreSession();
@@ -231,6 +228,7 @@ private:
 
     MarkdownRuntime* m_runtime = nullptr;
     ConversationController* m_conversationController = nullptr;
+    DocumentWorkspace* m_documentWorkspace = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
@@ -339,26 +337,6 @@ private:
     NotebookRepository m_notebookRepository;
     DocumentSessionStore m_sessionStore;
 
-    struct DocumentTab {
-        QTextDocument* document = nullptr;
-        MarkdownHighlighter* highlighter = nullptr;
-        DocumentTabType type = DocumentTabType::Markdown;
-        QString conversationId;
-        QString filePath;
-        QString savedContent;
-        QString title;
-        QPointer<QToolButton> closeButton;
-        int cursorPosition = 0;
-        int scrollValue = 0;
-        bool dirty = false;
-        bool loading = false;
-        quint64 loadSerial = 0;
-        QString loadContent;
-        int loadOffset = 0;
-    };
-    QVector<DocumentTab*> m_documents;
-    int m_currentDocumentIndex = -1;
-    int m_untitledSequence = 1;
     bool m_switchingDocument = false;
     bool m_refreshingOpenDocuments = false;
     bool m_refreshingAiHistory = false;
@@ -391,7 +369,6 @@ private:
     bool m_fastPreviewAppendScheduled = false;
     bool m_fastPreviewAutoAppend = false;
     int m_fastPreviewAppendBatchRemaining = 0;
-    quint64 m_nextLoadSerial = 1;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_dirty = false;

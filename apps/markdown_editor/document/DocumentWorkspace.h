@@ -1,0 +1,86 @@
+#pragma once
+
+#include <QFont>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QVector>
+
+class MarkdownHighlighter;
+class QTextDocument;
+class QToolButton;
+
+class DocumentWorkspace final : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum class Type {
+        Markdown,
+        AiConversation,
+        Settings
+    };
+
+    struct Tab {
+        QTextDocument* document = nullptr;
+        MarkdownHighlighter* highlighter = nullptr;
+        Type type = Type::Markdown;
+        QString conversationId;
+        QString filePath;
+        QString savedContent;
+        QString title;
+        QPointer<QToolButton> closeButton;
+        int cursorPosition = 0;
+        int scrollValue = 0;
+        bool dirty = false;
+        bool loading = false;
+        quint64 loadSerial = 0;
+        QString loadContent;
+        int loadOffset = 0;
+    };
+
+    explicit DocumentWorkspace(QObject* parent = nullptr);
+    ~DocumentWorkspace() override;
+
+    int add(const QString& content,
+            const QString& filePath,
+            const QString& title,
+            Type type,
+            const QString& conversationId,
+            bool loading,
+            const QFont& font);
+    void removeAt(int index);
+    void clear();
+    Tab* resetTab(int index, const QFont& font);
+    void move(int from, int to);
+
+    int count() const;
+    bool isEmpty() const;
+    Tab* at(int index);
+    const Tab* at(int index) const;
+    int indexOf(const Tab* tab) const;
+    Tab* findByLoadSerial(quint64 serial);
+
+    int currentIndex() const;
+    void setCurrentIndex(int index);
+
+    quint64 beginLargeLoad(
+        int index,
+        const QString& content,
+        int initialOffset);
+    void finishLargeLoad(int index);
+    bool updatePaths(
+        const QString& oldPath,
+        const QString& newPath,
+        bool directory);
+    bool detachPath(
+        const QString& path, bool directory);
+
+private:
+    QString nextUntitledTitle();
+
+    QVector<Tab*> m_tabs;
+    int m_currentIndex = -1;
+    int m_untitledSequence = 1;
+    quint64 m_nextLoadSerial = 1;
+};
