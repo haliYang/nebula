@@ -19,6 +19,7 @@
 #include "preview/WebPreviewController.h"
 #include "ui/WindowChrome.h"
 #include "ui/WindowChromeController.h"
+#include "ui/FormattingToolBar.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/markdown/MarkdownRuntime.h>
@@ -360,6 +361,10 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 statusBar()->showMessage(
                     tr("已插入图片：%1").arg(alt), 2500);
             });
+    m_formatToolBar = new FormattingToolBar(
+        m_editorCommands,
+        [this] { return m_documentWorkspace->currentFilePath(); },
+        m_editorPane);
     createActions();
     createMenus();
     createToolBars();
@@ -814,70 +819,6 @@ void MarkdownEditorWindow::createActions()
     connect(m_devToolsAction, &QAction::triggered,
             this, &MarkdownEditorWindow::toggleWebEngineDevTools);
 
-    m_boldAction = new QAction(tr("B"), this);
-    m_boldAction->setToolTip(tr("粗体 (Ctrl+B)"));
-    m_boldAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
-    QFont boldFont = m_boldAction->font();
-    boldFont.setBold(true);
-    m_boldAction->setFont(boldFont);
-    connect(m_boldAction, &QAction::triggered, this, [this] {
-        m_editorCommands->wrapSelection(
-            QStringLiteral("**"), QStringLiteral("**"),
-            tr("粗体文字"));
-    });
-
-    m_italicAction = new QAction(tr("I"), this);
-    m_italicAction->setToolTip(tr("斜体 (Ctrl+I)"));
-    m_italicAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
-    QFont italicFont = m_italicAction->font();
-    italicFont.setItalic(true);
-    m_italicAction->setFont(italicFont);
-    connect(m_italicAction, &QAction::triggered, this, [this] {
-        m_editorCommands->wrapSelection(
-            QStringLiteral("*"), QStringLiteral("*"),
-            tr("斜体文字"));
-    });
-
-    m_strikeAction = new QAction(tr("S"), this);
-    m_strikeAction->setToolTip(tr("删除线"));
-    QFont strikeFont = m_strikeAction->font();
-    strikeFont.setStrikeOut(true);
-    m_strikeAction->setFont(strikeFont);
-    connect(m_strikeAction, &QAction::triggered, this, [this] {
-        m_editorCommands->wrapSelection(
-            QStringLiteral("~~"), QStringLiteral("~~"),
-            tr("删除文字"));
-    });
-
-    m_inlineCodeAction = new QAction(tr("<>"), this);
-    m_inlineCodeAction->setToolTip(tr("行内代码 (Ctrl+`)"));
-    m_inlineCodeAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft));
-    connect(m_inlineCodeAction, &QAction::triggered, this, [this] {
-        m_editorCommands->wrapSelection(
-            QStringLiteral("`"), QStringLiteral("`"),
-            tr("code"));
-    });
-
-    m_linkAction = new QAction(tr("链接"), this);
-    m_linkAction->setToolTip(tr("插入链接 (Ctrl+K)"));
-    m_linkAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
-    connect(m_linkAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertLink);
-
-    m_imageAction = new QAction(tr("图片"), this);
-    m_imageAction->setToolTip(tr("插入本地图片"));
-    m_imageAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
-    connect(m_imageAction, &QAction::triggered, this, [this] {
-        m_editorCommands->insertImage(m_documentWorkspace->currentFilePath());
-    });
-
-    m_codeBlockAction = new QAction(tr("代码块"), this);
-    m_codeBlockAction->setToolTip(tr("插入围栏代码块"));
-    connect(m_codeBlockAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertCodeBlock);
-
     m_layoutModeGroup = new QActionGroup(this);
     m_layoutModeGroup->setExclusive(true);
 
@@ -1082,20 +1023,6 @@ void MarkdownEditorWindow::createActions()
                    QStringLiteral("ic_fluent_arrow_clockwise_20_regular"));
     bindActionIcon(m_devToolsAction,
                    QStringLiteral("ic_fluent_window_dev_tools_20_regular"));
-    bindActionIcon(m_boldAction,
-                   QStringLiteral("ic_fluent_text_bold_20_regular"));
-    bindActionIcon(m_italicAction,
-                   QStringLiteral("ic_fluent_text_italic_20_regular"));
-    bindActionIcon(m_strikeAction,
-                   QStringLiteral("ic_fluent_text_strikethrough_20_regular"));
-    bindActionIcon(m_inlineCodeAction,
-                   QStringLiteral("ic_fluent_code_20_regular"));
-    bindActionIcon(m_linkAction,
-                   QStringLiteral("ic_fluent_link_20_regular"));
-    bindActionIcon(m_imageAction,
-                   QStringLiteral("ic_fluent_image_20_regular"));
-    bindActionIcon(m_codeBlockAction,
-                   QStringLiteral("ic_fluent_code_20_regular"));
     bindActionIcon(m_editModeAction,
                    QStringLiteral("ic_fluent_edit_20_regular"));
     bindActionIcon(m_previewModeAction,
@@ -1147,58 +1074,27 @@ void MarkdownEditorWindow::createMenus()
     notebookMenu->addAction(m_refreshNotebooksAction);
 
     auto* formatMenu = new QMenu(tr("格式"), this);
-    formatMenu->addAction(m_boldAction);
-    formatMenu->addAction(m_italicAction);
-    formatMenu->addAction(m_strikeAction);
-    formatMenu->addAction(m_inlineCodeAction);
-    formatMenu->addAction(m_linkAction);
-    formatMenu->addAction(m_imageAction);
+    formatMenu->addAction(m_formatToolBar->boldAction());
+    formatMenu->addAction(m_formatToolBar->italicAction());
+    formatMenu->addAction(m_formatToolBar->strikeAction());
+    formatMenu->addAction(m_formatToolBar->inlineCodeAction());
+    formatMenu->addAction(m_formatToolBar->linkAction());
+    formatMenu->addAction(m_formatToolBar->imageAction());
     formatMenu->addSeparator();
 
     QMenu* headingMenu = formatMenu->addMenu(tr("标题"));
     for (int level = 1; level <= 3; ++level) {
-        QAction* headingAction =
-            headingMenu->addAction(tr("H%1 标题").arg(level));
-        headingAction->setShortcut(
-            QKeySequence(Qt::CTRL | (Qt::Key_0 + level)));
-        connect(headingAction, &QAction::triggered, this, [this, level] {
-            m_editorCommands->applyLinePrefix(
-                QString(level, QLatin1Char('#'))
-                + QLatin1Char(' '));
-        });
+        headingMenu->addAction(
+            m_formatToolBar->headingAction(level));
     }
-
-    QAction* quoteAction = formatMenu->addAction(tr("引用"));
-    connect(quoteAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("> "));
-            });
-    QAction* bulletAction = formatMenu->addAction(tr("无序列表"));
-    bulletAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8));
-    connect(bulletAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("- "));
-            });
-    QAction* orderedAction = formatMenu->addAction(tr("有序列表"));
-    connect(orderedAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::applyNumberedList);
-    QAction* taskAction = formatMenu->addAction(tr("任务列表"));
-    connect(taskAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("- [ ] "));
-            });
+    formatMenu->addAction(m_formatToolBar->quoteAction());
+    formatMenu->addAction(m_formatToolBar->bulletAction());
+    formatMenu->addAction(m_formatToolBar->orderedAction());
+    formatMenu->addAction(m_formatToolBar->taskAction());
     formatMenu->addSeparator();
-    formatMenu->addAction(m_codeBlockAction);
-    QAction* tableAction = formatMenu->addAction(tr("插入表格"));
-    connect(tableAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertTable);
-    QAction* ruleAction = formatMenu->addAction(tr("插入分隔线"));
-    connect(ruleAction, &QAction::triggered,
-            m_editorCommands,
-            &MarkdownEditorCommands::insertHorizontalRule);
+    formatMenu->addAction(m_formatToolBar->codeBlockAction());
+    formatMenu->addAction(m_formatToolBar->tableAction());
+    formatMenu->addAction(m_formatToolBar->ruleAction());
 
     m_renderModeMenu = new QMenu(tr("渲染模式"), this);
     m_renderModeMenu->setObjectName(QStringLiteral("RenderModeMenu"));
@@ -1380,109 +1276,7 @@ void MarkdownEditorWindow::createToolBars()
         this, minimizeButton, maximizeButton, closeButton, this);
     m_windowChrome->initialize();
 
-    m_formatToolBar = new QToolBar(m_editorPane);
-    m_formatToolBar->setObjectName(QStringLiteral("SourceFormatToolBar"));
-    m_formatToolBar->setMovable(false);
-    m_formatToolBar->setFloatable(false);
-    m_formatToolBar->setIconSize(QSize(16, 16));
-    m_formatToolBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_formatToolBar->setSizePolicy(
-        QSizePolicy::Expanding, QSizePolicy::Preferred);
-
-    m_formatToolBar->addAction(m_saveAction);
-    m_formatToolBar->addSeparator();
-    m_formatToolBar->addAction(m_boldAction);
-    m_formatToolBar->addAction(m_italicAction);
-    m_formatToolBar->addAction(m_strikeAction);
-    m_formatToolBar->addAction(m_inlineCodeAction);
-    QAction* linkAction = m_formatToolBar->addAction(tr("链"));
-    linkAction->setToolTip(tr("插入链接 (Ctrl+K)"));
-    bindActionIcon(linkAction,
-                   QStringLiteral("ic_fluent_link_20_regular"));
-    connect(linkAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertLink);
-    QAction* imageAction = m_formatToolBar->addAction(tr("图"));
-    imageAction->setToolTip(tr("插入本地图片 (Ctrl+Shift+I)"));
-    bindActionIcon(imageAction,
-                   QStringLiteral("ic_fluent_image_20_regular"));
-    connect(imageAction, &QAction::triggered,
-            this, [this] {
-                m_editorCommands->insertImage(m_documentWorkspace->currentFilePath());
-            });
-    m_formatToolBar->addSeparator();
-
-    for (int level = 1; level <= 3; ++level) {
-        QAction* headingAction = m_formatToolBar->addAction(
-            QStringLiteral("H%1").arg(level));
-        headingAction->setToolTip(tr("%1 级标题").arg(level));
-        bindActionIcon(
-            headingAction,
-            QStringLiteral("ic_fluent_text_header_%1_20_regular")
-                .arg(level));
-        connect(headingAction, &QAction::triggered, this, [this, level] {
-            m_editorCommands->applyLinePrefix(
-                QString(level, QLatin1Char('#'))
-                + QLatin1Char(' '));
-        });
-    }
-
-    QAction* quoteAction = m_formatToolBar->addAction(QStringLiteral(">"));
-    quoteAction->setToolTip(tr("引用"));
-    bindActionIcon(quoteAction,
-                   QStringLiteral("ic_fluent_text_quote_20_regular"));
-    connect(quoteAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("> "));
-            });
-    QAction* bulletAction = m_formatToolBar->addAction(QStringLiteral("•"));
-    bulletAction->setToolTip(tr("无序列表"));
-    bindActionIcon(
-        bulletAction,
-        QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
-    connect(bulletAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("- "));
-            });
-    QAction* orderedAction = m_formatToolBar->addAction(tr("1."));
-    orderedAction->setToolTip(tr("有序列表"));
-    bindActionIcon(
-        orderedAction,
-        QStringLiteral("ic_fluent_text_number_list_ltr_20_regular"));
-    connect(orderedAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::applyNumberedList);
-    QAction* taskAction = m_formatToolBar->addAction(QStringLiteral("☐"));
-    taskAction->setToolTip(tr("任务列表"));
-    bindActionIcon(taskAction,
-                   QStringLiteral("ic_fluent_task_list_ltr_20_regular"));
-    connect(taskAction, &QAction::triggered, this,
-            [this] {
-                m_editorCommands->applyLinePrefix(
-                    QStringLiteral("- [ ] "));
-            });
-    m_formatToolBar->addSeparator();
-    QAction* codeBlockAction = m_formatToolBar->addAction(QStringLiteral("</>"));
-    codeBlockAction->setToolTip(tr("代码块"));
-    bindActionIcon(codeBlockAction,
-                   QStringLiteral("ic_fluent_code_20_regular"));
-    connect(codeBlockAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertCodeBlock);
-    QAction* tableAction = m_formatToolBar->addAction(QStringLiteral("▦"));
-    tableAction->setToolTip(tr("插入表格"));
-    bindActionIcon(tableAction,
-                   QStringLiteral("ic_fluent_table_20_regular"));
-    connect(tableAction, &QAction::triggered,
-            m_editorCommands, &MarkdownEditorCommands::insertTable);
-    QAction* ruleAction = m_formatToolBar->addAction(QStringLiteral("—"));
-    ruleAction->setToolTip(tr("插入分隔线"));
-    bindActionIcon(
-        ruleAction,
-        QStringLiteral("ic_fluent_line_horizontal_1_20_regular"));
-    connect(ruleAction, &QAction::triggered,
-            m_editorCommands,
-            &MarkdownEditorCommands::insertHorizontalRule);
-
+    m_formatToolBar->setSaveAction(m_saveAction);
     if (m_editorHeaderLayout) {
         m_editorHeaderLayout->addWidget(m_formatToolBar);
         const int layoutCount = m_editorHeaderLayout->count();
@@ -1492,7 +1286,6 @@ void MarkdownEditorWindow::createToolBars()
         }
     }
 }
-
 void MarkdownEditorWindow::createOutlineDock()
 {
     setDockOptions(QMainWindow::AnimatedDocks
@@ -3101,6 +2894,7 @@ void MarkdownEditorWindow::refreshActionIcons()
         it.key()->setIcon(themedIcon(it.value().first, it.value().second));
     }
     m_conversationPanel->applyTheme();
+    m_formatToolBar->refreshIcons();
     m_windowChrome->refreshIcons();
     if (m_notebookPanel) {
         refreshNotebookTree();

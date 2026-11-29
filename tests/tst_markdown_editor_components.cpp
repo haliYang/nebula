@@ -4,14 +4,17 @@
 #include "document/DocumentSessionStore.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentWorkspace.h"
+#include "editor/MarkdownEditorCommands.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
+#include "ui/FormattingToolBar.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -33,6 +36,7 @@ private slots:
     void selectsNotebookDirectory();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
+    void buildsFormattingToolbar();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -382,6 +386,25 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.selectTab(0, false);
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
     QVERIFY(tabs.openDocumentsDock());
+}
+
+void MarkdownEditorComponentsTest::buildsFormattingToolbar()
+{
+    QWidget parent;
+    QPlainTextEdit editor(&parent);
+    MarkdownEditorCommands commands(&editor, &parent);
+    FormattingToolBar toolbar(
+        &commands,
+        [] { return QString(); },
+        &parent);
+    QVERIFY(toolbar.boldAction());
+    QVERIFY(toolbar.italicAction());
+    QVERIFY(toolbar.linkAction());
+    QVERIFY(toolbar.headingAction(1));
+    QVERIFY(toolbar.headingAction(3));
+    QCOMPARE(
+        toolbar.boldAction()->shortcut(),
+        QKeySequence(Qt::CTRL | Qt::Key_B));
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

@@ -115,11 +115,13 @@ if(BUILD_TESTING)
         apps/markdown_editor/document/DocumentSessionStore.cpp
         apps/markdown_editor/document/DocumentTabsController.cpp
         apps/markdown_editor/document/DocumentWorkspace.cpp
+        apps/markdown_editor/editor/MarkdownEditorCommands.cpp
         apps/markdown_editor/HeadingTreeWidget.cpp
         apps/markdown_editor/notebooks/NotebookPanel.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/preview/OutlineParser.cpp
         apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+        apps/markdown_editor/ui/FormattingToolBar.cpp
         apps/markdown_editor/ui/ClosableListWidget.cpp
     )
     target_include_directories(

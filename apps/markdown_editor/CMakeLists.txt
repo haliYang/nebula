@@ -157,6 +157,8 @@ add_executable(nebula_markdown_editor
     preview/WebPreviewController.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/FormattingToolBar.cpp
+    ui/FormattingToolBar.h
     ui/WindowChrome.cpp
     ui/WindowChrome.h
     ui/WindowChromeController.cpp
@@ -285,6 +287,8 @@ source_group("Markdown Editor" FILES
     preview/WebPreviewController.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/FormattingToolBar.cpp
+    ui/FormattingToolBar.h
     ui/WindowChrome.cpp
     ui/WindowChrome.h
     ui/WindowChromeController.cpp

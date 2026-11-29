@@ -36,6 +36,7 @@ class NotebookWorkflow;
 class ConversationPanel;
 class DocumentTabsController;
 class WindowChromeController;
+class FormattingToolBar;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
@@ -205,7 +206,7 @@ private:
     QToolButton* m_renderModeMenuButton = nullptr;
     QActionGroup* m_themeGroup = nullptr;
     ThemeTransition* m_themeTransition = nullptr;
-    QToolBar* m_formatToolBar = nullptr;
+    FormattingToolBar* m_formatToolBar = nullptr;
     QHBoxLayout* m_editorHeaderLayout = nullptr;
     QPixmap m_themeSnapshot;
     QTimer* m_renderTimer = nullptr;
@@ -241,13 +242,6 @@ private:
     QAction* m_openDocumentsAction = nullptr;
     QAction* m_toolBarAction = nullptr;
     QAction* m_wrapAction = nullptr;
-    QAction* m_boldAction = nullptr;
-    QAction* m_italicAction = nullptr;
-    QAction* m_strikeAction = nullptr;
-    QAction* m_inlineCodeAction = nullptr;
-    QAction* m_linkAction = nullptr;
-    QAction* m_imageAction = nullptr;
-    QAction* m_codeBlockAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
 
     QLabel* m_cursorLabel = nullptr;
