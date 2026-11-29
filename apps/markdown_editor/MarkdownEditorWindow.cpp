@@ -8,10 +8,10 @@
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "notebooks/NotebookPanel.h"
-#include "preview/MarkdownPreviewBridge.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
+#include "preview/WebPreviewController.h"
 #include "ui/ClosableListWidget.h"
 #include "ui/WindowChrome.h"
 
@@ -100,9 +100,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
-#include <QWebChannel>
 #include <QWebEnginePage>
-#include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <QQuickItem>
 #include <QQuickTextDocument>
@@ -137,83 +135,6 @@ constexpr int kSyntaxHighlightCharacterLimit = 250000;
 constexpr int kInitialLoadChunkCharacters = 65536;
 constexpr int kLoadChunkCharacters = 131072;
 constexpr int kLoadFrameBudgetMs = 10;
-constexpr int kFastPreviewChunkCharacters = 65536;
-
-bool isAtxHeading(const QString& line)
-{
-    int index = 0;
-    while (index < line.size() && index < 3
-           && line.at(index) == QLatin1Char(' ')) {
-        ++index;
-    }
-    if (index >= line.size() || line.at(index) != QLatin1Char('#')) {
-        return false;
-    }
-    int markers = 0;
-    while (index < line.size() && line.at(index) == QLatin1Char('#')) {
-        ++index;
-        ++markers;
-    }
-    return markers >= 1 && markers <= 6
-        && index < line.size()
-        && line.at(index).isSpace();
-}
-
-QStringList splitMarkdownForFastPreview(
-    const QString& markdown, int targetCharacters)
-{
-    QStringList chunks;
-    QString current;
-    current.reserve(qMax(targetCharacters * 2, 4096));
-    int lineStart = 0;
-    bool insideFence = false;
-    QChar fenceCharacter;
-    while (lineStart < markdown.size()) {
-        int lineEnd = markdown.indexOf(QLatin1Char('\n'), lineStart);
-        const bool hasNewline = lineEnd >= 0;
-        if (!hasNewline) {
-            lineEnd = markdown.size();
-        }
-        const QString line =
-            markdown.mid(lineStart, lineEnd - lineStart);
-        const QString trimmed = line.trimmed();
-        const bool fenceLine =
-            trimmed.startsWith(QStringLiteral("```"))
-            || trimmed.startsWith(QStringLiteral("~~~"));
-        if (!insideFence && current.size() >= targetCharacters
-            && isAtxHeading(line)) {
-            chunks.append(current);
-            current.clear();
-        }
-        current += line;
-        if (hasNewline) {
-            current += QLatin1Char('\n');
-        }
-        if (fenceLine) {
-            const QChar marker = trimmed.at(0);
-            if (!insideFence) {
-                insideFence = true;
-                fenceCharacter = marker;
-            } else if (marker == fenceCharacter) {
-                insideFence = false;
-            }
-        }
-        lineStart = lineEnd + (hasNewline ? 1 : 0);
-    }
-    if (!current.isEmpty()) {
-        chunks.append(current);
-    }
-    return chunks;
-}
-
-QString fastPreviewSectionHtml(const QString& html, int index)
-{
-    return QStringLiteral(
-        "<section class=\"nebula-preview-section\" "
-        "data-nebula-section-index=\"%1\">%2</section>")
-        .arg(index)
-        .arg(html);
-}
 
 const char kWelcomeDocument[] = R"MD(# 用 Markdown 记录想法
 
@@ -645,12 +566,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 statusBar()->showMessage(
                     tr("%1：%2").arg(context, message), 5000);
             });
-    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
-        ++m_fastPreviewSerial;
-        m_pendingFastPreviewChunks.clear();
-        m_pendingWebPreviewHtml.clear();
-    });
-
     m_editor->setPlainText(QString::fromUtf8(kWelcomeDocument));
     m_savedContent = m_editor->toPlainText();
     m_dirty = false;
@@ -768,9 +683,10 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         DocumentTab* tab = m_documentWorkspace->at(index);
         const quint64 loadSerial = m_documentWorkspace->beginLargeLoad(
             index, content, kInitialLoadChunkCharacters);
-        startFastPreviewFromSource(
+        m_webPreviewController->startFastPreviewFromSource(
             content,
-            content.size() <= kAutomaticPreviewCharacterLimit);
+            content.size() <= kAutomaticPreviewCharacterLimit,
+            renderOptions());
         showLoadingDocumentPreviewHint(
             tab->loadOffset * 100 / qMax(1, content.size()));
         statusBar()->showMessage(
@@ -847,7 +763,7 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
         m_previewStale = true;
         if (isPreviewVisible()) {
             if (m_backend == MarkdownRenderer::Backend::WebEngine
-                && m_fastPreviewRenderedCount > 0) {
+                && m_webPreviewController->fastRenderedCount() > 0) {
                 m_previewStale = false;
                 if (m_outlineDock && m_outlineDock->isVisible()) {
                     m_outlineTimer->start(600);
@@ -2975,16 +2891,10 @@ void MarkdownEditorWindow::createWorkspace()
                 }
             });
 
-    m_webPreview = new QWebEngineView(m_previewPane);
-    m_webPreview->setObjectName(QStringLiteral("WebMarkdownPreview"));
-    m_webPreview->setPage(new SafeMarkdownWebPage(m_webPreview));
-    m_webPreview->setContextMenuPolicy(Qt::NoContextMenu);
-    m_webChannel = new QWebChannel(m_webPreview->page());
-    m_previewBridge = new MarkdownPreviewBridge(this);
-    m_webChannel->registerObject(
-        QStringLiteral("nebulaPreview"), m_previewBridge);
-    m_webPreview->page()->setWebChannel(m_webChannel);
-    connect(m_previewBridge, &MarkdownPreviewBridge::currentHeadingChanged,
+    m_webPreviewController = new WebPreviewController(
+        m_runtime, m_previewPane, this);
+    connect(m_webPreviewController,
+            &WebPreviewController::currentHeadingChanged,
             this, [this](int headingIndex) {
                 if (!m_outlineTree || headingIndex < 0) {
                     return;
@@ -3001,47 +2911,40 @@ void MarkdownEditorWindow::createWorkspace()
                     ++item;
                 }
             });
-    connect(m_previewBridge, &MarkdownPreviewBridge::taskToggleRequested,
+    connect(m_webPreviewController,
+            &WebPreviewController::taskToggleRequested,
             this, &MarkdownEditorWindow::toggleTaskAtIndex);
-    connect(m_previewBridge, &MarkdownPreviewBridge::mermaidExportRequested,
+    connect(m_webPreviewController,
+            &WebPreviewController::mermaidExportRequested,
             this, &MarkdownEditorWindow::exportMermaidSvg);
-    connect(m_previewBridge,
-            &MarkdownPreviewBridge::morePreviewContentRequested,
+    connect(m_webPreviewController, &WebPreviewController::shellLoading,
             this, [this] {
-                m_fastPreviewAppendBatchRemaining =
-                    qMax(m_fastPreviewAppendBatchRemaining, 4);
-                scheduleFastPreviewAppend();
+                if (m_previewStack && m_previewNoticePage
+                    && m_previewNoticeLabel
+                    && m_backend
+                        == MarkdownRenderer::Backend::WebEngine) {
+                    const QString accent = themeColor(
+                        QStringLiteral("appAccent"),
+                        "#84B4FF").name();
+                    m_previewNoticeLabel->setText(tr(
+                        "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
+                        "正在准备 WebEngine 预览</h3>"
+                        "<p style=\"margin:0;\">"
+                        "正文加载完成后会立即显示。</p>")
+                        .arg(accent));
+                    m_previewStack->setCurrentWidget(
+                        m_previewNoticePage);
+                }
             });
-    QWebEngineSettings* webSettings = m_webPreview->settings();
-    webSettings->setAttribute(
-        QWebEngineSettings::LocalContentCanAccessFileUrls, true);
-    webSettings->setAttribute(
-        QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
-    webSettings->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
-    webSettings->setAttribute(
-        QWebEngineSettings::JavascriptCanOpenWindows, false);
-    webSettings->setAttribute(QWebEngineSettings::PluginsEnabled, false);
-    connect(m_webPreview, &QWebEngineView::loadFinished,
-            this, [this](bool ok) {
-                m_webPreviewReady = ok;
-                if (!ok) {
-                    return;
+    connect(m_webPreviewController, &WebPreviewController::ready,
+            this, [this] {
+                if (m_backend
+                    == MarkdownRenderer::Backend::WebEngine
+                    && m_previewStack) {
+                    m_previewStack->setCurrentWidget(
+                        m_webPreviewController->view());
                 }
-                if (m_backend == MarkdownRenderer::Backend::WebEngine
-                    && !m_pendingWebPreviewHtml.isEmpty()) {
-                    const QString pendingHtml = m_pendingWebPreviewHtml;
-                    m_pendingWebPreviewHtml.clear();
-                    renderWebPreviewHtml(
-                        pendingHtml, QUrl(), m_webPreviewFastMode);
-                } else if (m_backend == MarkdownRenderer::Backend::WebEngine
-                           && m_previewStack) {
-                    m_previewStack->setCurrentWidget(m_webPreview);
-                }
-                if (m_pendingWebHeading >= 0) {
-                    scrollWebPreviewToHeading(m_pendingWebHeading);
-                } else {
-                    syncPreviewScrollFromEditor();
-                }
+                syncPreviewScrollFromEditor();
             });
 
     m_qmlPreview = new QQuickWidget(m_previewPane);
@@ -3057,7 +2960,7 @@ void MarkdownEditorWindow::createWorkspace()
     m_previewStack = new QStackedWidget(m_previewPane);
     m_previewStack->setObjectName(QStringLiteral("MarkdownPreviewStack"));
     m_previewStack->addWidget(m_preview);
-    m_previewStack->addWidget(m_webPreview);
+    m_previewStack->addWidget(m_webPreviewController->view());
     m_previewStack->addWidget(m_qmlPreview);
     m_previewNoticePage = new QWidget(m_previewStack);
     m_previewNoticePage->setObjectName(
@@ -3082,16 +2985,10 @@ void MarkdownEditorWindow::createWorkspace()
     m_previewSplitter->setHandleWidth(1);
     m_previewSplitter->addWidget(m_previewStack);
 
-    m_webDevTools = new QWebEngineView(m_previewSplitter);
-    m_webDevTools->setObjectName(QStringLiteral("WebEngineDevTools"));
-    m_webDevTools->setWindowTitle(
-        tr("WebEngine 开发者工具"));
-    m_previewSplitter->addWidget(m_webDevTools);
+    m_previewSplitter->addWidget(
+        m_webPreviewController->devToolsView());
     m_previewSplitter->setStretchFactor(0, 3);
     m_previewSplitter->setStretchFactor(1, 1);
-    m_webDevTools->hide();
-    m_webPreview->page()->setDevToolsPage(m_webDevTools->page());
-
     m_editorPane->layout()->addWidget(m_editor);
     m_previewPane->layout()->addWidget(m_previewSplitter);
 
@@ -3639,7 +3536,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     applyHighlighterTheme();
     m_outlineEntries.clear();
     m_outlineNeedsRefresh = true;
-    m_pendingWebHeading = -1;
     m_largePreviewPlaceholderShown = false;
     m_largeOutlinePlaceholderShown = false;
     m_qmlPreviewHtml.clear();
@@ -3659,10 +3555,11 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         if (tab->loading) {
             if (m_backend == MarkdownRenderer::Backend::WebEngine
                 && !tab->loadContent.isEmpty()) {
-                startFastPreviewFromSource(
+                m_webPreviewController->startFastPreviewFromSource(
                     tab->loadContent,
                     tab->loadContent.size()
-                        <= kAutomaticPreviewCharacterLimit);
+                        <= kAutomaticPreviewCharacterLimit,
+                    renderOptions());
             }
             showLoadingDocumentPreviewHint(
                 tab->loadOffset * 100 / qMax(1, tab->loadContent.size()));
@@ -4437,10 +4334,7 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         m_windowBorderOverlay->update();
         m_windowBorderOverlay->raise();
     }
-    if (m_webPreview && m_webPreview->page()) {
-        m_webPreview->page()->setBackgroundColor(surface);
-        m_webPreviewShellDirty = true;
-    }
+    m_webPreviewController->setBackground(surface);
     refreshActionIcons();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
@@ -4621,8 +4515,8 @@ void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
     m_renderTimer->stop();
     m_previewStale = true;
     if (m_rendererLabel) {
-        if (m_fastPreviewRenderedCount > 0
-            && m_webPreviewFastMode) {
+        if (m_webPreviewController->fastRenderedCount() > 0
+            && m_webPreviewController->isFastMode()) {
             m_rendererLabel->setText(
                 tr("Markdown: 首屏预览 · 源码加载 %1%")
                     .arg(percentage));
@@ -4644,7 +4538,8 @@ void MarkdownEditorWindow::showLoadingDocumentPreviewHint(int percentage)
         notice->setText(0, tr("正在加载大文件目录"));
         notice->setFlags(Qt::NoItemFlags);
     }
-    if (m_fastPreviewRenderedCount > 0 && m_webPreviewFastMode) {
+    if (m_webPreviewController->fastRenderedCount() > 0
+        && m_webPreviewController->isFastMode()) {
         return;
     }
     if (!m_previewStack || !m_previewNoticePage
@@ -5087,8 +4982,7 @@ void MarkdownEditorWindow::jumpPreviewToHeading(
     const QString anchor =
         QStringLiteral("md-heading-%1").arg(headingIndex);
     if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        m_pendingWebHeading = headingIndex;
-        scrollWebPreviewToHeading(headingIndex);
+        m_webPreviewController->scrollToHeading(headingIndex);
         return;
     }
 
@@ -5176,358 +5070,38 @@ void MarkdownEditorWindow::jumpPreviewToHeading(
     m_preview->scrollToAnchor(anchor);
 }
 
-void MarkdownEditorWindow::scrollWebPreviewToHeading(int headingIndex)
-{
-    if (!m_webPreview || !m_webPreview->page()) {
-        return;
-    }
-    const QString anchor =
-        QStringLiteral("md-heading-%1").arg(headingIndex);
-    m_webPreview->page()->runJavaScript(
-        QStringLiteral(
-            "var h=document.getElementById('%1');"
-            "if(h){h.scrollIntoView({block:'start',behavior:'auto'});"
-            "true}else{false}")
-            .arg(anchor),
-        [this, headingIndex](const QVariant& found) {
-            if (found.toBool() && m_pendingWebHeading == headingIndex) {
-                m_pendingWebHeading = -1;
-            } else if (!found.toBool()
-                       && !m_pendingFastPreviewChunks.isEmpty()) {
-                m_fastPreviewAppendBatchRemaining =
-                    qMax(m_fastPreviewAppendBatchRemaining,
-                         m_pendingFastPreviewChunks.size());
-                scheduleFastPreviewAppend();
-            }
-        });
-}
-
 void MarkdownEditorWindow::syncPreviewScrollFromEditor()
 {
     if (!m_editor) {
         return;
     }
     QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
-    const int editorMaximum = editorScrollBar->maximum();
-    const qreal ratio = editorMaximum > 0
-        ? qBound(0.0,
-                 static_cast<qreal>(editorScrollBar->value())
-                     / static_cast<qreal>(editorMaximum),
-                 1.0)
+    const int maximum = editorScrollBar->maximum();
+    const qreal ratio = maximum > 0
+        ? qBound(
+              0.0,
+              static_cast<qreal>(editorScrollBar->value()) / maximum,
+              1.0)
         : 0.0;
 
     if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        if (!m_webPreview || !m_webPreview->page()) {
-            return;
-        }
-        const QString script = QStringLiteral(
-            "(function(){"
-            "var html=document.documentElement;"
-            "var body=document.body;"
-            "var height=Math.max(html?html.scrollHeight:0,"
-            "body?body.scrollHeight:0);"
-            "var maximum=Math.max(0,height-window.innerHeight);"
-            "window.scrollTo(0,Math.round(maximum*%1));"
-            "})();")
-            .arg(QString::number(ratio, 'f', 6));
-        m_webPreview->page()->runJavaScript(script);
+        m_webPreviewController->setScrollRatio(ratio);
         return;
     }
-
     if (m_backend == MarkdownRenderer::Backend::QmlNative) {
         if (QQuickItem* root = m_qmlPreview->rootObject()) {
             root->setProperty("scrollRatio", ratio);
-            root->setProperty("scrollSerial", ++m_qmlScrollSerial);
+            root->setProperty(
+                "scrollSerial", ++m_qmlScrollSerial);
         }
         return;
     }
-
     if (m_preview) {
-        QScrollBar* previewScrollBar = m_preview->verticalScrollBar();
-        previewScrollBar->setValue(qRound(
-            ratio * previewScrollBar->maximum()));
+        QScrollBar* previewScrollBar =
+            m_preview->verticalScrollBar();
+        previewScrollBar->setValue(
+            qRound(ratio * previewScrollBar->maximum()));
     }
-}
-
-void MarkdownEditorWindow::renderWebPreviewHtml(
-    const QString& html,
-    const QUrl& baseUrl,
-    bool forceFastMode,
-    int* nextHeadingIndex)
-{
-    const bool fastMode =
-        forceFastMode || html.size() > kFastPreviewCharacterLimit;
-    const QString anchored = fastMode
-        ? html
-        : PreviewDocumentBuilder::injectHeadingAnchors(
-              html, nextHeadingIndex);
-    if (!m_webPreviewReady || m_webPreviewShellDirty
-        || fastMode != m_webPreviewFastMode) {
-        m_webPreviewReady = false;
-        m_webPreviewShellDirty = false;
-        m_webPreviewFastMode = fastMode;
-        if (m_previewStack && m_previewNoticePage
-            && m_previewNoticeLabel) {
-            const QString accent = themeColor(
-                QStringLiteral("appAccent"), "#84B4FF").name();
-            m_previewNoticeLabel->setText(tr(
-                "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
-                "正在准备 WebEngine 预览</h3>"
-                "<p style=\"margin:0;\">"
-                "正文加载完成后会立即显示。</p>")
-                .arg(accent));
-            m_previewStack->setCurrentWidget(m_previewNoticePage);
-        }
-        if (fastMode) {
-            m_pendingWebPreviewHtml = anchored;
-        } else {
-            m_pendingWebPreviewHtml.clear();
-        }
-        m_webPreview->setHtml(
-            fastMode
-                ? PreviewDocumentBuilder::fastWebDocument(QString())
-                : PreviewDocumentBuilder::webDocument(anchored),
-            baseUrl);
-        return;
-    }
-
-    QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
-    const int editorMaximum = editorScrollBar->maximum();
-    const qreal ratio = editorMaximum > 0
-        ? qBound(0.0,
-                 static_cast<qreal>(editorScrollBar->value())
-                     / static_cast<qreal>(editorMaximum),
-                 1.0)
-        : 0.0;
-    QJsonArray payload;
-    payload.append(anchored);
-    const QString htmlJson = QString::fromUtf8(
-        QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    const QString script = QStringLiteral(
-        "(function(){"
-        "try{"
-        "var html=%1[0];"
-        "if(!window.nebulaReplaceMarkdownContent)return false;"
-        "window.nebulaReplaceMarkdownContent(html,%2);"
-        "return true;"
-        "}catch(error){"
-        "console.error('Nebula preview update:',error);"
-        "return false;"
-        "}"
-        "})();")
-        .arg(htmlJson, QString::number(ratio, 'f', 6));
-
-    QPointer<MarkdownEditorWindow> window(this);
-    m_webPreview->page()->runJavaScript(
-        script,
-        [window](const QVariant& accepted) {
-            if (window && !accepted.toBool()) {
-                window->m_webPreviewReady = false;
-                window->m_webPreviewShellDirty = true;
-                window->m_previewStale = true;
-            } else if (window && window->m_previewStack
-                       && window->m_backend
-                           == MarkdownRenderer::Backend::WebEngine) {
-                window->m_previewStack->setCurrentWidget(
-                    window->m_webPreview);
-                if (window->m_fastPreviewAutoAppend
-                    && !window->m_pendingFastPreviewChunks.isEmpty()) {
-                    window->scheduleFastPreviewAppend();
-                }
-            }
-        });
-}
-
-void MarkdownEditorWindow::scheduleFastPreviewAppend()
-{
-    if (m_pendingFastPreviewChunks.isEmpty()
-        || m_fastPreviewAppendScheduled) {
-        return;
-    }
-    m_fastPreviewAppendScheduled = true;
-    const quint64 serial = m_fastPreviewSerial;
-    QTimer::singleShot(16, this, [this, serial] {
-        if (serial != m_fastPreviewSerial) {
-            return;
-        }
-        m_fastPreviewAppendScheduled = false;
-        appendNextFastPreviewChunk();
-    });
-}
-
-void MarkdownEditorWindow::startFastPreviewFromSource(
-    const QString& markdown, bool autoAppend)
-{
-    if (!isPreviewVisible()
-        || m_backend != MarkdownRenderer::Backend::WebEngine
-        || markdown.size() <= kFastPreviewCharacterLimit) {
-        return;
-    }
-    QStringList chunks =
-        splitMarkdownForFastPreview(markdown, kFastPreviewChunkCharacters);
-    if (chunks.isEmpty()) {
-        return;
-    }
-    ++m_fastPreviewSerial;
-    m_fastPreviewAppendScheduled = false;
-    const QString firstChunk = chunks.takeFirst();
-    m_pendingFastPreviewChunks = chunks;
-    m_fastPreviewSources = QStringList{firstChunk} + chunks;
-    m_fastPreviewRenderedCount = 1;
-    m_fastPreviewComplete = chunks.isEmpty();
-    m_fastPreviewAutoAppend = autoAppend;
-    m_fastPreviewAppendBatchRemaining = 0;
-    m_largePreviewPlaceholderShown = true;
-    const MarkdownRenderer::RenderOptions options = renderOptions();
-    const QString html = fastPreviewSectionHtml(
-        m_runtime->renderHtml(firstChunk, options), 0);
-    renderWebPreviewHtml(
-        html,
-        options.baseUrl,
-        true,
-        &m_nextFastHeadingIndex);
-    m_previewStale = false;
-}
-
-void MarkdownEditorWindow::appendNextFastPreviewChunk()
-{
-    if (m_pendingFastPreviewChunks.isEmpty()
-        || !m_webPreviewReady || !m_webPreviewFastMode
-        || !m_webPreview->page()) {
-        return;
-    }
-    const quint64 serial = m_fastPreviewSerial;
-    const QString chunk = m_pendingFastPreviewChunks.takeFirst();
-    const QString chunkHtml = fastPreviewSectionHtml(
-        m_runtime->renderHtml(chunk, renderOptions()),
-        m_fastPreviewRenderedCount++);
-    const bool finalChunk = m_pendingFastPreviewChunks.isEmpty();
-    QJsonArray payload;
-    payload.append(chunkHtml);
-    const QString htmlJson = QString::fromUtf8(
-        QJsonDocument(payload).toJson(QJsonDocument::Compact));
-    const QString script = QStringLiteral(
-        "(function(){"
-        "try{"
-        "if(!window.nebulaAppendMarkdownContent)return false;"
-        "window.nebulaAppendMarkdownContent(%1[0],%2);"
-        "return true;"
-        "}catch(error){"
-        "console.error('Nebula preview append:',error);"
-        "return false;"
-        "}"
-        "})();")
-        .arg(htmlJson,
-             finalChunk ? QStringLiteral("true")
-                        : QStringLiteral("false"));
-
-    QPointer<MarkdownEditorWindow> window(this);
-    m_webPreview->page()->runJavaScript(
-        script,
-        [window, serial](const QVariant& accepted) {
-            if (!window || serial != window->m_fastPreviewSerial) {
-                return;
-            }
-            if (!accepted.toBool()) {
-                window->m_pendingFastPreviewChunks.clear();
-                return;
-            }
-            if (window->m_pendingFastPreviewChunks.isEmpty()) {
-                window->m_fastPreviewComplete = true;
-            }
-            if (window->m_pendingWebHeading >= 0) {
-                window->scrollWebPreviewToHeading(
-                    window->m_pendingWebHeading);
-            }
-            if (window->m_fastPreviewAutoAppend
-                || window->m_fastPreviewAppendBatchRemaining > 0) {
-                if (!window->m_fastPreviewAutoAppend) {
-                    --window->m_fastPreviewAppendBatchRemaining;
-                }
-                window->scheduleFastPreviewAppend();
-            }
-        });
-}
-
-bool MarkdownEditorWindow::updateFastPreviewSections(
-    const QStringList& sections, const QUrl& baseUrl)
-{
-    Q_UNUSED(baseUrl)
-    if (!m_fastPreviewComplete || !m_webPreviewReady
-        || !m_webPreviewFastMode || !m_webPreview->page()
-        || m_fastPreviewSources.isEmpty()) {
-        return false;
-    }
-    bool unchanged =
-        sections.size() == m_fastPreviewSources.size();
-    for (int index = 0; unchanged && index < sections.size(); ++index) {
-        unchanged =
-            sections.at(index) == m_fastPreviewSources.at(index);
-    }
-    if (unchanged) {
-        return true;
-    }
-
-    int firstChanged = 0;
-    while (firstChanged < sections.size()
-           && firstChanged < m_fastPreviewSources.size()
-           && sections.at(firstChanged)
-               == m_fastPreviewSources.at(firstChanged)) {
-        ++firstChanged;
-    }
-    int oldEnd = m_fastPreviewSources.size() - 1;
-    int newEnd = sections.size() - 1;
-    while (oldEnd >= firstChanged && newEnd >= firstChanged
-           && sections.at(newEnd)
-               == m_fastPreviewSources.at(oldEnd)) {
-        --oldEnd;
-        --newEnd;
-    }
-    const int deleteCount = qMax(0, oldEnd - firstChanged + 1);
-    const int replacementCount = qMax(0, newEnd - firstChanged + 1);
-    if (deleteCount == 0 && replacementCount == 0) {
-        return true;
-    }
-
-    const MarkdownRenderer::RenderOptions options = renderOptions();
-    QJsonArray replacementHtml;
-    for (int index = 0; index < replacementCount; ++index) {
-        replacementHtml.append(fastPreviewSectionHtml(
-            m_runtime->renderHtml(
-                sections.at(firstChanged + index), options),
-            firstChanged + index));
-    }
-    const QString htmlJson = QString::fromUtf8(
-        QJsonDocument(replacementHtml).toJson(QJsonDocument::Compact));
-    const QString script = QStringLiteral(
-        "(function(){"
-        "try{"
-        "if(!window.nebulaUpdateFastSections)return false;"
-        "window.nebulaUpdateFastSections(%1,%2,%3);"
-        "return true;"
-        "}catch(error){"
-        "console.error('Nebula preview section update:',error);"
-        "return false;"
-        "}"
-        "})();")
-        .arg(htmlJson)
-        .arg(firstChanged)
-        .arg(deleteCount);
-
-    m_fastPreviewSources = sections;
-    m_fastPreviewRenderedCount = sections.size();
-    m_fastPreviewComplete = true;
-    m_pendingFastPreviewChunks.clear();
-    QPointer<MarkdownEditorWindow> window(this);
-    m_webPreview->page()->runJavaScript(
-        script,
-        [window](const QVariant& accepted) {
-            if (window && !accepted.toBool()) {
-                window->m_fastPreviewComplete = false;
-                window->m_previewStale = true;
-            }
-        });
-    return true;
 }
 
 void MarkdownEditorWindow::renderPreview()
@@ -5561,10 +5135,6 @@ void MarkdownEditorWindow::renderPreview()
         QStringLiteral("typography.sizeBody"), QStringLiteral("10pt"));
     QString backendName;
     bool previewScrollHandled = false;
-    if (m_backend != MarkdownRenderer::Backend::WebEngine) {
-        ++m_fastPreviewSerial;
-        m_pendingFastPreviewChunks.clear();
-    }
 
     if (m_backend == MarkdownRenderer::Backend::QtMarkdown) {
         const int scrollValue = m_preview->verticalScrollBar()->value();
@@ -5588,48 +5158,13 @@ void MarkdownEditorWindow::renderPreview()
         m_preview->verticalScrollBar()->setValue(scrollValue);
         backendName = tr("Qt 原生");
     } else if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-        m_previewStack->setCurrentWidget(m_webPreview);
+        m_previewStack->setCurrentWidget(
+            m_webPreviewController->view());
         const bool fastPreview =
             markdown.size() > kFastPreviewCharacterLimit;
-        QString html;
-        if (fastPreview) {
-            m_fastPreviewAutoAppend =
-                markdown.size() <= kAutomaticPreviewCharacterLimit;
-            m_fastPreviewAppendBatchRemaining = 0;
-            if (!m_fastPreviewAutoAppend) {
-                m_largePreviewPlaceholderShown = true;
-            }
-            QStringList chunks = splitMarkdownForFastPreview(
-                markdown, kFastPreviewChunkCharacters);
-            if (updateFastPreviewSections(chunks, options.baseUrl)) {
-                html = QStringLiteral("fast-preview-updated");
-            } else {
-                ++m_fastPreviewSerial;
-                m_fastPreviewAppendScheduled = false;
-                m_pendingFastPreviewChunks.clear();
-                const QString firstChunk = chunks.takeFirst();
-                m_fastPreviewSources = QStringList{firstChunk} + chunks;
-                m_pendingFastPreviewChunks = chunks;
-                m_nextFastHeadingIndex = 0;
-                m_fastPreviewRenderedCount = 1;
-                m_fastPreviewComplete = false;
-                html = fastPreviewSectionHtml(
-                    m_runtime->renderHtml(firstChunk, options), 0);
-                renderWebPreviewHtml(
-                    html,
-                    options.baseUrl,
-                    true,
-                    &m_nextFastHeadingIndex);
-            }
-        } else {
-            ++m_fastPreviewSerial;
-            m_fastPreviewAppendScheduled = false;
-            m_pendingFastPreviewChunks.clear();
-            m_fastPreviewSources.clear();
-            m_fastPreviewRenderedCount = 0;
-            m_fastPreviewComplete = false;
-            html = m_runtime->renderHtml(markdown, options);
-            renderWebPreviewHtml(html, options.baseUrl);
+        m_webPreviewController->renderMarkdown(markdown, options);
+        if (!m_webPreviewController->isFastMode()) {
+            m_largePreviewPlaceholderShown = false;
         }
         previewScrollHandled = true;
         backendName = fastPreview
@@ -5689,8 +5224,8 @@ void MarkdownEditorWindow::applyRenderBackend(
 {
     m_backend = backend;
     MarkdownRenderer::setActiveBackend(backend);
-    if (backend != MarkdownRenderer::Backend::WebEngine && m_webDevTools) {
-        m_webDevTools->hide();
+    if (backend != MarkdownRenderer::Backend::WebEngine) {
+        m_webPreviewController->showDevTools(false);
         if (m_devToolsAction) {
             const QSignalBlocker blocker(m_devToolsAction);
             m_devToolsAction->setChecked(false);
@@ -5722,13 +5257,13 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
             3000);
         return;
     }
-    if (!m_webDevTools || !m_previewSplitter) {
+    if (!m_previewSplitter) {
         return;
     }
 
     const bool show =
         m_devToolsAction && m_devToolsAction->isChecked();
-    m_webDevTools->setVisible(show);
+    m_webPreviewController->showDevTools(show);
     if (show) {
         const int availableHeight = qMax(480, m_previewSplitter->height());
         const int devToolsHeight = qMax(220, availableHeight / 3);

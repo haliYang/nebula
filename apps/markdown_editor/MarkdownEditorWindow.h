@@ -35,6 +35,7 @@ class MarkdownHighlighter;
 class NotebookPanel;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
+class WebPreviewController;
 class MarkdownRuntime;
 class MarkdownTextEdit;
 class QMenu;
@@ -184,10 +185,6 @@ private:
     void refreshActionIcons();
     void schedulePreview();
     void renderPreview();
-    void renderWebPreviewHtml(const QString& html,
-                              const QUrl& baseUrl,
-                              bool forceFastMode = false,
-                              int* nextHeadingIndex = nullptr);
     bool isPreviewVisible() const;
     void showLargeDocumentPreviewHint();
     void showLoadingDocumentPreviewHint(int percentage);
@@ -208,16 +205,9 @@ private:
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
     MarkdownRenderer::RenderOptions renderOptions() const;
-    void scheduleFastPreviewAppend();
-    void appendNextFastPreviewChunk();
-    bool updateFastPreviewSections(
-        const QStringList& sections, const QUrl& baseUrl);
-    void startFastPreviewFromSource(
-        const QString& markdown, bool autoAppend);
     void updateHeadingOutline();
     void jumpToHeading(QTreeWidgetItem* item);
     void jumpPreviewToHeading(int headingIndex, const QString& title);
-    void scrollWebPreviewToHeading(int headingIndex);
     void syncPreviewScrollFromEditor();
 
     void newDocument();
@@ -237,10 +227,7 @@ private:
     QFrame* m_previewPane = nullptr;
     QSplitter* m_splitter = nullptr;
     QTextBrowser* m_preview = nullptr;
-    QWebEngineView* m_webPreview = nullptr;
-    QWebEngineView* m_webDevTools = nullptr;
-    QWebChannel* m_webChannel = nullptr;
-    MarkdownPreviewBridge* m_previewBridge = nullptr;
+    WebPreviewController* m_webPreviewController = nullptr;
     QQuickWidget* m_qmlPreview = nullptr;
     QStackedWidget* m_previewStack = nullptr;
     QWidget* m_previewNoticePage = nullptr;
@@ -352,23 +339,9 @@ private:
     QString m_qmlPreviewHtml;
     int m_qmlJumpSerial = 0;
     int m_qmlScrollSerial = 0;
-    int m_pendingWebHeading = -1;
     bool m_previewStale = true;
     bool m_largePreviewPlaceholderShown = false;
     bool m_largeOutlinePlaceholderShown = false;
-    bool m_webPreviewReady = false;
-    bool m_webPreviewShellDirty = true;
-    bool m_webPreviewFastMode = false;
-    QString m_pendingWebPreviewHtml;
-    QStringList m_pendingFastPreviewChunks;
-    QStringList m_fastPreviewSources;
-    quint64 m_fastPreviewSerial = 0;
-    int m_nextFastHeadingIndex = 0;
-    int m_fastPreviewRenderedCount = 0;
-    bool m_fastPreviewComplete = false;
-    bool m_fastPreviewAppendScheduled = false;
-    bool m_fastPreviewAutoAppend = false;
-    int m_fastPreviewAppendBatchRemaining = 0;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_dirty = false;
