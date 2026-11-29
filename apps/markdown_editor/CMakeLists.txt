@@ -157,6 +157,8 @@ add_executable(nebula_markdown_editor
     ui/ClosableListWidget.h
     ui/WindowChrome.cpp
     ui/WindowChrome.h
+    ui/WindowChromeController.cpp
+    ui/WindowChromeController.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
     qml/MarkdownPreview.qml
@@ -281,6 +283,8 @@ source_group("Markdown Editor" FILES
     ui/ClosableListWidget.h
     ui/WindowChrome.cpp
     ui/WindowChrome.h
+    ui/WindowChromeController.cpp
+    ui/WindowChromeController.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
     qml/MarkdownPreview.qml

@@ -17,6 +17,7 @@
 #include "preview/PreviewDocumentBuilder.h"
 #include "preview/WebPreviewController.h"
 #include "ui/WindowChrome.h"
+#include "ui/WindowChromeController.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/markdown/MarkdownRuntime.h>
@@ -102,14 +103,6 @@
 #include <QSet>
 #include <QShowEvent>
 #include <QWindow>
-
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <dwmapi.h>
-#include <windows.h>
-#endif
 
 #include <algorithm>
 #include <functional>
@@ -516,13 +509,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     }
     restoreSession();
 
-    m_windowBorderOverlay = new MarkdownWindowBorderOverlay(this);
-    m_windowBorderOverlay->setGeometry(rect());
-    m_windowBorderOverlay->show();
-    m_windowBorderOverlay->raise();
-#ifdef Q_OS_WIN
-    applyNativeWindowAppearance();
-#endif
 }
 
 MarkdownEditorWindow::~MarkdownEditorWindow()
@@ -710,39 +696,20 @@ void MarkdownEditorWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange) {
-        updateWindowChromeIcons();
-        if (m_windowBorderOverlay) {
-            m_windowBorderOverlay->raise();
-        }
-#ifdef Q_OS_WIN
-        applyNativeWindowAppearance();
-#endif
+        m_windowChrome->handleChangeEvent();
     }
 }
 
 void MarkdownEditorWindow::resizeEvent(QResizeEvent* event)
 {
     QMainWindow::resizeEvent(event);
-    if (m_windowBorderOverlay) {
-        m_windowBorderOverlay->setGeometry(rect());
-        m_windowBorderOverlay->raise();
-    }
-#ifdef Q_OS_WIN
-    applyNativeWindowAppearance();
-#endif
+    m_windowChrome->handleResizeEvent();
 }
 
 void MarkdownEditorWindow::showEvent(QShowEvent* event)
 {
     QMainWindow::showEvent(event);
-#ifdef Q_OS_WIN
-    applyNativeWindowAppearance();
-    // Qt 在 showEvent 返回后还会完成一次原生窗口状态同步，延后一拍再次
-    // 应用 DWM 属性，避免圆角偏好被窗口显示流程重置。
-    QTimer::singleShot(50, this, [this] {
-        applyNativeWindowAppearance();
-    });
-#endif
+    m_windowChrome->handleShowEvent();
 }
 
 #ifdef Q_OS_WIN
@@ -754,91 +721,9 @@ bool MarkdownEditorWindow::nativeEvent(
     const QByteArray& eventType, void* message, long* result)
 #endif
 {
-    Q_UNUSED(eventType)
-    MSG* nativeMessage = static_cast<MSG*>(message);
-    if (!nativeMessage || !result
-        || nativeMessage->message != WM_NCHITTEST
-        || isMaximized()) {
-        return QMainWindow::nativeEvent(eventType, message, result);
-    }
-
-    const qreal scale = qMax<qreal>(1.0, devicePixelRatioF());
-    const int nativeX = static_cast<short>(LOWORD(nativeMessage->lParam));
-    const int nativeY = static_cast<short>(HIWORD(nativeMessage->lParam));
-    const QPoint local = mapFromGlobal(QPoint(
-        qRound(nativeX / scale), qRound(nativeY / scale)));
-    constexpr int border = 7;
-    const QRect bounds = rect();
-    const bool left = local.x() >= 0 && local.x() < border;
-    const bool right = local.x() <= bounds.width()
-        && local.x() > bounds.width() - border;
-    const bool top = local.y() >= 0 && local.y() < border;
-    const bool bottom = local.y() <= bounds.height()
-        && local.y() > bounds.height() - border;
-
-    if (top && left) {
-        *result = HTTOPLEFT;
-    } else if (top && right) {
-        *result = HTTOPRIGHT;
-    } else if (bottom && left) {
-        *result = HTBOTTOMLEFT;
-    } else if (bottom && right) {
-        *result = HTBOTTOMRIGHT;
-    } else if (left) {
-        *result = HTLEFT;
-    } else if (right) {
-        *result = HTRIGHT;
-    } else if (top) {
-        *result = HTTOP;
-    } else if (bottom) {
-        *result = HTBOTTOM;
-    } else {
-        return QMainWindow::nativeEvent(eventType, message, result);
-    }
-    return true;
-}
-#endif
-
-#ifdef Q_OS_WIN
-void MarkdownEditorWindow::applyNativeWindowAppearance()
-{
-    const HWND windowHandle = reinterpret_cast<HWND>(winId());
-    if (!windowHandle) {
-        return;
-    }
-
-    const int cornerPreference = DWMWCP_ROUND;
-    DwmSetWindowAttribute(
-        windowHandle, DWMWA_WINDOW_CORNER_PREFERENCE,
-        &cornerPreference, sizeof(cornerPreference));
-    int appliedCornerPreference = DWMWCP_DEFAULT;
-    const HRESULT cornerQueryResult = DwmGetWindowAttribute(
-        windowHandle, DWMWA_WINDOW_CORNER_PREFERENCE,
-        &appliedCornerPreference, sizeof(appliedCornerPreference));
-    const BOOL darkTitleBar = m_darkTheme ? TRUE : FALSE;
-    DwmSetWindowAttribute(
-        windowHandle, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        &darkTitleBar, sizeof(darkTitleBar));
-    const DWMNCRENDERINGPOLICY renderingPolicy = DWMNCRP_ENABLED;
-    DwmSetWindowAttribute(
-        windowHandle, DWMWA_NCRENDERING_POLICY,
-        &renderingPolicy, sizeof(renderingPolicy));
-
-    if (SUCCEEDED(cornerQueryResult)
-        && appliedCornerPreference == DWMWCP_ROUND) {
-        SetWindowRgn(windowHandle, nullptr, TRUE);
-    } else if (isMaximized()) {
-        SetWindowRgn(windowHandle, nullptr, TRUE);
-    } else {
-        const qreal scale = qMax<qreal>(1.0, devicePixelRatioF());
-        const int pixelWidth = qRound(width() * scale);
-        const int pixelHeight = qRound(height() * scale);
-        const int radius = qRound(12 * scale);
-        HRGN region = CreateRoundRectRgn(
-            0, 0, pixelWidth + 1, pixelHeight + 1,
-            radius, radius);
-        SetWindowRgn(windowHandle, region, TRUE);
-    }
+    return m_windowChrome->handleNativeEvent(
+               eventType, message, result)
+        || QMainWindow::nativeEvent(eventType, message, result);
 }
 #endif
 
@@ -1535,22 +1420,18 @@ void MarkdownEditorWindow::createToolBars()
         button->setToolTip(toolTip);
         return button;
     };
-    m_minimizeButton = createWindowButton(
+    auto* minimizeButton = createWindowButton(
         QStringLiteral("windowControlButton"), tr("最小化"));
-    m_maximizeButton = createWindowButton(
+    auto* maximizeButton = createWindowButton(
         QStringLiteral("windowControlButton"), tr("最大化"));
-    m_closeButton = createWindowButton(
+    auto* closeButton = createWindowButton(
         QStringLiteral("windowCloseButton"), tr("关闭"));
-    connect(m_minimizeButton, &QToolButton::clicked,
-            this, &QWidget::showMinimized);
-    connect(m_maximizeButton, &QToolButton::clicked,
-            this, &MarkdownEditorWindow::toggleMaximized);
-    connect(m_closeButton, &QToolButton::clicked,
-            this, &QWidget::close);
-    fileToolBar->addWidget(m_minimizeButton);
-    fileToolBar->addWidget(m_maximizeButton);
-    fileToolBar->addWidget(m_closeButton);
-    updateWindowChromeIcons();
+    fileToolBar->addWidget(minimizeButton);
+    fileToolBar->addWidget(maximizeButton);
+    fileToolBar->addWidget(closeButton);
+    m_windowChrome = new WindowChromeController(
+        this, minimizeButton, maximizeButton, closeButton, this);
+    m_windowChrome->initialize();
 
     m_formatToolBar = new QToolBar(m_editorPane);
     m_formatToolBar->setObjectName(QStringLiteral("SourceFormatToolBar"));
@@ -3531,10 +3412,7 @@ void MarkdownEditorWindow::applyTheme()
     if (m_background) {
         m_background->refreshFromTheme();
     }
-    if (m_windowBorderOverlay) {
-        m_windowBorderOverlay->update();
-        m_windowBorderOverlay->raise();
-    }
+    m_windowChrome->setDarkTheme(m_darkTheme);
     m_previewCoordinator->applyStyle(
         currentPreviewStyle(m_darkTheme));
     refreshActionIcons();
@@ -3570,7 +3448,7 @@ void MarkdownEditorWindow::refreshActionIcons()
         it.key()->setIcon(themedIcon(it.value().first, it.value().second));
     }
     m_conversationPanel->applyTheme();
-    updateWindowChromeIcons();
+    m_windowChrome->refreshIcons();
     if (m_notebookPanel) {
         refreshNotebookTree();
     }
@@ -3589,34 +3467,6 @@ void MarkdownEditorWindow::updateWindowTitle()
         tr("%1[*] - Nebula Markdown Editor")
             .arg(title));
     setWindowModified(m_dirty);
-}
-
-void MarkdownEditorWindow::updateWindowChromeIcons()
-{
-    if (!m_minimizeButton || !m_maximizeButton || !m_closeButton) {
-        return;
-    }
-    m_minimizeButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_subtract_20_regular"), 7));
-    m_maximizeButton->setIcon(themedIcon(
-        isMaximized()
-            ? QStringLiteral("ic_fluent_square_multiple_20_regular")
-            : QStringLiteral("ic_fluent_square_20_regular"),
-        7));
-    m_closeButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_dismiss_20_regular"), 7));
-    m_maximizeButton->setToolTip(
-        isMaximized() ? tr("还原") : tr("最大化"));
-}
-
-void MarkdownEditorWindow::toggleMaximized()
-{
-    if (isMaximized()) {
-        showNormal();
-    } else {
-        showMaximized();
-    }
-    updateWindowChromeIcons();
 }
 
 void MarkdownEditorWindow::updateDocumentStatus()

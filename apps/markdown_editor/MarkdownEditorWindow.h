@@ -34,6 +34,7 @@ class MarkdownHighlighter;
 class NotebookPanel;
 class ConversationPanel;
 class DocumentTabsController;
+class WindowChromeController;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
@@ -159,11 +160,6 @@ private:
     QString selectedNotebookDirectory() const;
     void applyTheme();
     void updateWindowTitle();
-    void updateWindowChromeIcons();
-    void toggleMaximized();
-#ifdef Q_OS_WIN
-    void applyNativeWindowAppearance();
-#endif
     void updateDocumentStatus();
     void updateCursorStatus();
     void bindActionIcon(QAction* action,
@@ -282,16 +278,13 @@ private:
     QToolButton* m_editModeButton = nullptr;
     QToolButton* m_previewModeButton = nullptr;
     QToolButton* m_splitModeButton = nullptr;
-    QToolButton* m_minimizeButton = nullptr;
-    QToolButton* m_maximizeButton = nullptr;
-    QToolButton* m_closeButton = nullptr;
     QToolButton* m_notebookButton = nullptr;
     QToolButton* m_fileMenuButton = nullptr;
     QToolButton* m_viewMenuButton = nullptr;
     QMenu* m_fileMenu = nullptr;
     QMenu* m_notebookMenu = nullptr;
     QMenu* m_viewMenu = nullptr;
-    QWidget* m_windowBorderOverlay = nullptr;
+    WindowChromeController* m_windowChrome = nullptr;
     NotebookRepository m_notebookRepository;
     DocumentSessionStore m_sessionStore;
 
