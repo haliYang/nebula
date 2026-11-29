@@ -1,0 +1,32 @@
+#pragma once
+
+#include "DocumentWorkspace.h"
+
+#include <QString>
+
+namespace DocumentTypes {
+
+bool isEditable(DocumentWorkspace::Type type);
+bool isMarkdown(DocumentWorkspace::Type type);
+bool isHtml(DocumentWorkspace::Type type);
+bool isText(DocumentWorkspace::Type type);
+
+QString id(DocumentWorkspace::Type type);
+QString extension(DocumentWorkspace::Type type);
+QString label(DocumentWorkspace::Type type);
+QString defaultContent(DocumentWorkspace::Type type,
+                       const QString& title);
+QString fileFilter();
+QString normalizedFileName(const QString& name,
+                           DocumentWorkspace::Type type);
+
+DocumentWorkspace::Type fromId(
+    const QString& value,
+    DocumentWorkspace::Type fallback = DocumentWorkspace::Type::Markdown);
+DocumentWorkspace::Type fromPath(
+    const QString& path,
+    DocumentWorkspace::Type fallback = DocumentWorkspace::Type::Markdown);
+
+bool isSupportedPath(const QString& path);
+
+} // namespace DocumentTypes

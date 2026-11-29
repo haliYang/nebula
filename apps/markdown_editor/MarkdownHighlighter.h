@@ -1,9 +1,9 @@
 #pragma once
 
+#include <QColor>
 #include <QRegularExpression>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
-#include <QVector>
 
 class MarkdownHighlighter final : public QSyntaxHighlighter
 {
@@ -22,13 +22,17 @@ protected:
     void highlightBlock(const QString& text) override;
 
 private:
-    struct Rule {
-        QRegularExpression expression;
-        QTextCharFormat format;
-    };
-
     void rebuildFormats();
-    void applyRule(const Rule& rule, const QString& text);
+    void applyInlineFormats(const QString& text);
+    void highlightCodeLine(const QString& text, int language);
+    void highlightTableLine(
+        const QString& text, bool header, bool delimiter);
+    void applyCaptured(
+        const QRegularExpression& expression,
+        const QString& text,
+        const QTextCharFormat& format,
+        int capture = 0);
+    void applyTablePipes(const QString& text);
 
     bool m_dark = true;
     QColor m_text;
@@ -37,9 +41,46 @@ private:
     QColor m_code;
     QColor m_string;
     QColor m_codeBackground;
-    QVector<Rule> m_rules;
-    QTextCharFormat m_headingFormat;
-    QTextCharFormat m_fenceFormat;
-    QTextCharFormat m_quoteFormat;
-    QTextCharFormat m_listMarkerFormat;
+    QColor m_border;
+
+    QTextCharFormat m_headingFormats[6];
+    QTextCharFormat m_headingMarkers[6];
+    QTextCharFormat m_setextUnderline;
+    QTextCharFormat m_fenceDelimiter;
+    QTextCharFormat m_fenceLanguage;
+    QTextCharFormat m_codeBase;
+    QTextCharFormat m_codeKeyword;
+    QTextCharFormat m_codeString;
+    QTextCharFormat m_codeNumber;
+    QTextCharFormat m_codeComment;
+    QTextCharFormat m_codeTag;
+    QTextCharFormat m_quoteBlock;
+    QTextCharFormat m_quoteMarker;
+    QTextCharFormat m_listMarker;
+    QTextCharFormat m_orderedMarker;
+    QTextCharFormat m_taskOpen;
+    QTextCharFormat m_taskDone;
+    QTextCharFormat m_taskDoneText;
+    QTextCharFormat m_tableHeader;
+    QTextCharFormat m_tableRow;
+    QTextCharFormat m_tableDelimiter;
+    QTextCharFormat m_tableBorder;
+    QTextCharFormat m_linkLabel;
+    QTextCharFormat m_linkTarget;
+    QTextCharFormat m_imageAlt;
+    QTextCharFormat m_inlineCode;
+    QTextCharFormat m_boldContent;
+    QTextCharFormat m_boldMarker;
+    QTextCharFormat m_italicContent;
+    QTextCharFormat m_italicMarker;
+    QTextCharFormat m_strikeContent;
+    QTextCharFormat m_strikeMarker;
+    QTextCharFormat m_markContent;
+    QTextCharFormat m_markMarker;
+    QTextCharFormat m_mathContent;
+    QTextCharFormat m_mathMarker;
+    QTextCharFormat m_footnote;
+    QTextCharFormat m_htmlTag;
+    QTextCharFormat m_escape;
+    QTextCharFormat m_rule;
 };

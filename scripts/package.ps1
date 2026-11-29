@@ -41,6 +41,10 @@ Copy-Item -LiteralPath $buildExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination $dist -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "VERSION") -Destination $dist -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "CHANGELOG.md") -Destination $dist -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "docs\RELEASE_NOTES_v1.1.0.md") `
+    -Destination (Join-Path $dist "RELEASE_NOTES.md") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination $dist -Force
 # Keep an editable runtime copy beside the executable. The application falls

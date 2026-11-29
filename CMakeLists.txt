@@ -1,6 +1,6 @@
 ﻿cmake_minimum_required(VERSION 3.16)
 
-project(NebulaChat VERSION 1.0.0 LANGUAGES C CXX)
+project(NebulaChat VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -115,11 +115,16 @@ if(BUILD_TESTING)
         apps/markdown_editor/document/DocumentSessionStore.cpp
         apps/markdown_editor/document/DocumentTabsController.cpp
         apps/markdown_editor/document/DocumentWorkspace.cpp
+        apps/markdown_editor/document/DocumentTypes.cpp
         apps/markdown_editor/editor/MarkdownEditorCommands.cpp
         apps/markdown_editor/HeadingTreeWidget.cpp
+        apps/markdown_editor/MarkdownHighlighter.cpp
+        apps/markdown_editor/HtmlHighlighter.cpp
         apps/markdown_editor/notebooks/NotebookPanel.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp
+        apps/markdown_editor/notebooks/NewNoteDialog.cpp
         apps/markdown_editor/preview/OutlineParser.cpp
+        apps/markdown_editor/preview/MarkdownPreviewWidgets.cpp
         apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
         apps/markdown_editor/ui/EditorViewActions.cpp
         apps/markdown_editor/ui/FormattingToolBar.cpp
@@ -128,12 +133,16 @@ if(BUILD_TESTING)
     target_include_directories(
         nebula_markdown_editor_components_tests
         PRIVATE apps/markdown_editor)
+    target_compile_definitions(
+        nebula_markdown_editor_components_tests
+        PRIVATE TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_link_libraries(nebula_markdown_editor_components_tests
         PRIVATE
             nebula_core
             Nebula::Icons
             Nebula::ThemeWidget
             Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::WebEngineWidgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(

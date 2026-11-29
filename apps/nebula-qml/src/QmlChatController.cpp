@@ -39,6 +39,13 @@ int tokenPointSize(const QString& value, int fallback)
     const int points = copy.trimmed().toInt(&ok);
     return ok ? points : fallback;
 }
+
+int pointTokenToPixels(const QString& value, int fallbackPixels)
+{
+    const int fallbackPoints = qMax(1, qRound(fallbackPixels * 0.75));
+    const int points = tokenPointSize(value, fallbackPoints);
+    return qMax(1, qRound(points * 4.0 / 3.0));
+}
 }
 
 QmlChatController::QmlChatController(
@@ -260,6 +267,13 @@ QString QmlChatController::sansFamily() const
         QStringLiteral("Microsoft YaHei UI"));
 }
 
+QString QmlChatController::monoFamily() const
+{
+    return DesignThemeManager::instance()->stringValue(
+        QStringLiteral("typography.familyMono"),
+        QStringLiteral("Consolas"));
+}
+
 int QmlChatController::bodyPointSize() const
 {
     return tokenPointSize(DesignThemeManager::instance()->stringValue(
@@ -270,6 +284,24 @@ int QmlChatController::codePointSize() const
 {
     return tokenPointSize(DesignThemeManager::instance()->stringValue(
         QStringLiteral("typography.sizeCode"), QStringLiteral("10pt")), 10);
+}
+
+int QmlChatController::markdownBodyPixelSize() const
+{
+    return pointTokenToPixels(
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.sizeBody"),
+            QStringLiteral("10pt")),
+        14);
+}
+
+int QmlChatController::markdownCodePixelSize() const
+{
+    return pointTokenToPixels(
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.sizeCode"),
+            QStringLiteral("10pt")),
+        13);
 }
 
 int QmlChatController::radiusCard() const

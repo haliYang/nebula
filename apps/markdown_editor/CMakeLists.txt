@@ -55,6 +55,26 @@ if(NOT TARGET Nebula::ThemeWidget)
     endif()
 endif()
 
+if(NOT TARGET Nebula::QmlMarkdown)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaQmlMarkdown CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        if(NOT TARGET Nebula::ChatCore)
+            add_subdirectory(
+                "${NEBULA_MODULES_DIR}/nebula_chat_core"
+                "${CMAKE_CURRENT_BINARY_DIR}/nebula_chat_core"
+            )
+        endif()
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_qml_markdown"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_qml_markdown"
+        )
+    endif()
+endif()
+
 if(NOT TARGET Nebula::Icons)
     if(NEBULA_USE_INSTALLED_PACKAGES)
         find_package(NebulaIcons CONFIG REQUIRED)
@@ -115,6 +135,8 @@ add_executable(nebula_markdown_editor
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
+    HtmlHighlighter.cpp
+    HtmlHighlighter.h
     HeadingTreeWidget.cpp
     HeadingTreeWidget.h
     MarkdownTextEdit.cpp
@@ -133,6 +155,8 @@ add_executable(nebula_markdown_editor
     document/DocumentTabsController.h
     document/DocumentWorkspace.cpp
     document/DocumentWorkspace.h
+    document/DocumentTypes.cpp
+    document/DocumentTypes.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     export/MarkdownExportService.cpp
@@ -143,6 +167,8 @@ add_executable(nebula_markdown_editor
     notebooks/NotebookPanel.h
     notebooks/NotebookWorkflow.cpp
     notebooks/NotebookWorkflow.h
+    notebooks/NewNoteDialog.cpp
+    notebooks/NewNoteDialog.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
@@ -189,6 +215,7 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::SettingsWidget
     Nebula::Icons
     Nebula::ThemeWidget
+    Nebula::QmlMarkdown
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
@@ -249,6 +276,8 @@ source_group("Markdown Editor" FILES
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
+    HtmlHighlighter.cpp
+    HtmlHighlighter.h
     HeadingTreeWidget.cpp
     HeadingTreeWidget.h
     MarkdownTextEdit.cpp
@@ -265,6 +294,10 @@ source_group("Markdown Editor" FILES
     document/DocumentSessionStore.h
     document/DocumentTabsController.cpp
     document/DocumentTabsController.h
+    document/DocumentWorkspace.cpp
+    document/DocumentWorkspace.h
+    document/DocumentTypes.cpp
+    document/DocumentTypes.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     export/MarkdownExportService.cpp
@@ -275,6 +308,8 @@ source_group("Markdown Editor" FILES
     notebooks/NotebookPanel.h
     notebooks/NotebookWorkflow.cpp
     notebooks/NotebookWorkflow.h
+    notebooks/NewNoteDialog.cpp
+    notebooks/NewNoteDialog.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp

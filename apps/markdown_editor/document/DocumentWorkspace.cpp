@@ -1,5 +1,7 @@
 #include "DocumentWorkspace.h"
 
+#include "DocumentTypes.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QPlainTextDocumentLayout>
@@ -86,12 +88,14 @@ int DocumentWorkspace::add(
     } else {
         tab->title = title.isEmpty()
             ? (filePath.isEmpty()
-                   ? nextUntitledTitle()
+                   ? nextUntitledTitle(type)
                    : QFileInfo(filePath).fileName())
             : title;
         const QRegularExpressionMatch restoredUntitled =
             QRegularExpression(
-                QStringLiteral("^未命名\\s+(\\d+)\\.md$"))
+                QStringLiteral(
+                    "^未命名\\s+(\\d+)\\.(?:md|html|txt)$"),
+                QRegularExpression::CaseInsensitiveOption)
                 .match(tab->title);
         if (restoredUntitled.hasMatch()) {
             m_untitledSequence = qMax(
@@ -317,6 +321,10 @@ bool DocumentWorkspace::updatePaths(
             : QString();
         tab->filePath = normalizedNew + suffix;
         tab->title = QFileInfo(tab->filePath).fileName();
+        if (!directory) {
+            tab->type = DocumentTypes::fromPath(
+                tab->filePath, tab->type);
+        }
         changed = true;
     }
     return changed;
@@ -346,7 +354,9 @@ bool DocumentWorkspace::detachPath(
     return changed;
 }
 
-QString DocumentWorkspace::nextUntitledTitle()
+QString DocumentWorkspace::nextUntitledTitle(Type type)
 {
-    return tr("未命名 %1.md").arg(m_untitledSequence++);
+    return tr("未命名 %1%2")
+        .arg(m_untitledSequence++)
+        .arg(DocumentTypes::extension(type));
 }

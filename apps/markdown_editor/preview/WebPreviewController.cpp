@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QWebChannel>
 #include <QWebEnginePage>
+#include <QWebEngineHistory>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 
@@ -212,6 +213,14 @@ void WebPreviewController::renderMarkdown(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options)
 {
+    if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
+            m_view->page())) {
+        page->setNavigationMode(
+            PreviewNavigationMode::Markdown);
+        page->setAllowedRoot(QUrl());
+    }
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
     m_renderOptions = options;
     if (markdown.size() <= kFastPreviewCharacterLimit) {
         resetFastState();
@@ -247,6 +256,80 @@ void WebPreviewController::renderMarkdown(
     renderHtml(
         html, options.baseUrl, true,
         &m_nextFastHeadingIndex);
+}
+
+void WebPreviewController::renderHtmlDocument(
+    const QString& html,
+    const QUrl& baseUrl)
+{
+    m_htmlSource = html;
+    m_htmlSourceBaseUrl = baseUrl;
+    if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
+            m_view->page())) {
+        page->setNavigationMode(
+            PreviewNavigationMode::HtmlDocument);
+        page->setAllowedRoot(baseUrl);
+    }
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    resetFastState();
+    m_pendingHtml.clear();
+    m_pendingHeading = -1;
+    m_ready = false;
+    m_shellDirty = true;
+    m_fastMode = false;
+    emit shellLoading();
+    m_view->setHtml(html, baseUrl);
+}
+
+void WebPreviewController::goBack()
+{
+    if (m_view->history()->canGoBack()) {
+        m_view->back();
+    }
+}
+
+bool WebPreviewController::canGoBack() const
+{
+    return m_view->history()->canGoBack();
+}
+
+void WebPreviewController::goForward()
+{
+    if (m_view->history()->canGoForward()) {
+        m_view->forward();
+    }
+}
+
+bool WebPreviewController::canGoForward() const
+{
+    return m_view->history()->canGoForward();
+}
+
+void WebPreviewController::reload()
+{
+    m_view->reload();
+}
+
+void WebPreviewController::reloadSource()
+{
+    if (!m_htmlSource.isEmpty()) {
+        renderHtmlDocument(m_htmlSource, m_htmlSourceBaseUrl);
+    }
+}
+
+void WebPreviewController::navigateTo(const QUrl& url)
+{
+    if (!url.isValid() || url.isEmpty()) {
+        return;
+    }
+    if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
+            m_view->page())) {
+        page->setNavigationMode(
+            PreviewNavigationMode::HtmlDocument);
+        page->setAllowedRoot(m_htmlSourceBaseUrl);
+    }
+    m_view->setUrl(url);
 }
 
 void WebPreviewController::startFastPreviewFromSource(

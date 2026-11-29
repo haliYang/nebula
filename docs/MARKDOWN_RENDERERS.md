@@ -125,11 +125,32 @@ Markdown
 特点：
 
 - 使用一个 `QQuickWidget`，历史消息共享同一 QML 引擎和消息模型。
-- 正文、思考过程、代码和表格都通过可选择 QML `TextArea` 显示。
-- 代码由 C++ 轻量着色并保留换行、缩进，不加载 highlight.js。
+- 正文、思考过程、代码和表格都通过共享 `MarkdownContentView` 组件显示，
+  独立 QML 前端与 Widget 混合界面不再复制块渲染代码。
+- 块模型覆盖标题、嵌套/任务列表、引用、GitHub Alert、代码、GFM 表格、
+  公式和分隔线；块内文字仍可选择。
+- 代码由 `QmlSyntaxHighlighter` 使用主题色轻量着色并保留换行、缩进，
+  覆盖常见 C/C++、QML、JS/TS、Python、Shell、SQL、JSON 和 CMake 代码，
+  不加载 highlight.js。
+- 公式会把常用 LaTeX 命令和上下标转换为 Unicode 可读文本。需要完整
+  KaTeX 排版时仍应选择 WebEngine；QML 路径的定位是接近网页渲染的常见
+  聊天内容效果，同时避免 Chromium 的生命周期和资源成本。
 - 消息列最大宽度约 1000px，宽屏和全屏时居中，不在右侧面板内铺满。
 - 流式 token 通过 `dataChanged` 增量刷新当前消息，并支持自动跟随和主动滚动打断。
 - 不依赖 WebEngine；因此切换主题、滚动和右键文本操作不会进入 Chromium 生命周期。
+
+同一套 `Nebula::QmlMarkdown` 也用于 Markdown Editor 的“QML 增强”预览。
+编辑器显式启用的本地图片会被解析成 QML 图片块；任务标记可回写源码，
+标题元素通过稳定的 `markdownHeadingN` 对象名支持大纲跳转。聊天模块仍使用
+默认图片策略，避免模型输出触发本地文件访问。
+
+Markdown Editor 还支持独立的 HTML 和纯文本笔记类型。HTML 笔记不经过
+Markdown 解析器，而是由 WebEngine 直接加载原始 HTML，因此完整保留 HTML、
+CSS 和文档内脚本；按钮、脚本更新、锚点和同目录页面跳转保持可交互，
+并支持地址栏、前进、后退、刷新和回到本地源码。HTTP/HTTPS 网页会在 HTML
+预览的 WebEngine 中直接访问，而不是转到系统浏览器。相对资源以笔记目录为基准解析。纯文本笔记同样使用
+WebEngine 展示，但内容会先经过 HTML 转义并放入 `<pre>`，不会把 `#`、
+`**`、`<strong>` 等内容解释成格式。
 
 ## 增量更新
 

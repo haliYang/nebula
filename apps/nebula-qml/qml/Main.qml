@@ -972,29 +972,31 @@ ApplicationWindow {
                         Rectangle {
                             width: parent.width
                             height: reasoningHtml !== ""
-                                ? reasoningArea.height + 18 : 0
+                                ? reasoningContent.height + 18 : 0
                             visible: reasoningHtml !== ""
-                            radius: 7
+                            radius: 8
                             color: root.c.appCodeSurface
                             border.color: root.c.appBorder
-                            TextArea {
-                                id: reasoningArea
+
+                            MarkdownContentView {
+                                id: reasoningContent
                                 x: 10
                                 y: 9
                                 width: parent.width - 20
-                                height: contentHeight + 2
-                                text: reasoningHtml
-                                textFormat: TextEdit.RichText
-                                color: root.c.appTextMuted
-                                wrapMode: TextEdit.Wrap
-                                readOnly: true
-                                selectByMouse: true
-                                selectByKeyboard: true
-                                padding: 0
-                                selectionColor: root.c.appSelection
-                                font.family: chatController.sansFamily
-                                font.pixelSize: 11
-                                background: Rectangle { color: "transparent" }
+                                blocks: model.reasoningBlocks || []
+                                themeColors: root.c
+                                sansFamily: chatController.sansFamily
+                                monoFamily: chatController.monoFamily
+                                bodyPixelSize: Math.max(
+                                    11,
+                                    chatController.markdownBodyPixelSize - 2)
+                                codePixelSize:
+                                    chatController.markdownCodePixelSize
+                                cardRadius: chatController.radiusCard
+                                onLinkActivated:
+                                    chatController.openExternalLink(link)
+                                onCopyRequested:
+                                    chatController.copyText(text)
                             }
                         }
 
@@ -1002,274 +1004,21 @@ ApplicationWindow {
                             width: parent.width
                             spacing: 10
 
-                            Repeater {
-                                model: blocks
-
-                                delegate: Column {
-                                    id: markdownBlock
-                                    width: parent.width
-                                    spacing: 6
-                                    property var entry: modelData
-
-                                    TextArea {
-                                        visible: entry.type === "paragraph"
-                                            || entry.type === "list"
-                                        width: parent.width
-                                        height: contentHeight + 2
-                                        text: entry.html || ""
-                                        textFormat: TextEdit.RichText
-                                        color: isError
-                                            ? root.c.appError : root.c.appText
-                                        wrapMode: TextEdit.Wrap
-                                        readOnly: true
-                                        selectByMouse: true
-                                        selectByKeyboard: true
-                                        padding: 0
-                                        selectionColor: root.c.appSelection
-                                        font.family: chatController.sansFamily
-                                        font.pixelSize: chatController.bodyPointSize
-                                        background: Rectangle {
-                                            color: "transparent"
-                                        }
-                                        onLinkActivated: chatController.openExternalLink(link)
-                                    }
-
-                                    TextArea {
-                                        visible: entry.type === "heading"
-                                        width: parent.width
-                                        height: contentHeight + 5
-                                        text: entry.html || ""
-                                        textFormat: TextEdit.RichText
-                                        color: root.c.appText
-                                        wrapMode: TextEdit.Wrap
-                                        readOnly: true
-                                        selectByMouse: true
-                                        selectByKeyboard: true
-                                        padding: 0
-                                        selectionColor: root.c.appSelection
-                                        font.family: chatController.sansFamily
-                                        font.pixelSize: entry.level === 1
-                                            ? 21 : (entry.level === 2 ? 16 : 13)
-                                        font.bold: true
-                                        background: Rectangle {
-                                            color: "transparent"
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: entry.type === "quote"
-                                        width: parent.width
-                                        height: quoteText.height + 18
-                                        radius: 7
-                                        color: Qt.rgba(root.c.appCodeSurface.r,
-                                            root.c.appCodeSurface.g,
-                                            root.c.appCodeSurface.b, 0.55)
-                                        border.color: root.c.appBorder
-
-                                        Rectangle {
-                                            width: 3
-                                            height: parent.height - 12
-                                            x: 1
-                                            y: 6
-                                            radius: 2
-                                            color: root.c.appAccent
-                                        }
-                                        TextArea {
-                                            id: quoteText
-                                            x: 12
-                                            y: 8
-                                            width: parent.width - 22
-                                            height: contentHeight + 2
-                                            text: entry.html || ""
-                                            textFormat: TextEdit.RichText
-                                            color: root.c.appTextMuted
-                                            wrapMode: TextEdit.Wrap
-                                            readOnly: true
-                                            selectByMouse: true
-                                            selectByKeyboard: true
-                                            padding: 0
-                                            selectionColor: root.c.appSelection
-                                            font.family: chatController.sansFamily
-                                            font.pixelSize: chatController.bodyPointSize
-                                            background: Rectangle {
-                                                color: "transparent"
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: entry.type === "code"
-                                        width: parent.width
-                                        height: 30
-                                            + Math.max(30,
-                                                codeTextArea.contentHeight + 24)
-                                        radius: 8
-                                        color: root.c.appCodeSurface
-                                        border.color: root.c.appBorder
-                                        clip: true
-
-                                        Column {
-                                            id: codeContent
-                                            width: parent.width
-                                            spacing: 0
-
-                                            Rectangle {
-                                                width: parent.width
-                                                height: 30
-                                                color: Qt.rgba(
-                                                    root.c.appTextMuted.r,
-                                                    root.c.appTextMuted.g,
-                                                    root.c.appTextMuted.b, 0.08)
-                                                Text {
-                                                    anchors.left: parent.left
-                                                    anchors.leftMargin: 10
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: entry.language || "code"
-                                                    color: root.c.appTextMuted
-                                                    font.pixelSize: 10
-                                                }
-                                                Text {
-                                                    anchors.right: parent.right
-                                                    anchors.rightMargin: 10
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: "复制"
-                                                    color: codeCopyArea.containsMouse
-                                                        ? root.c.appText : root.c.appTextMuted
-                                                    font.pixelSize: 10
-                                                    MouseArea {
-                                                        id: codeCopyArea
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: chatController.copyText(
-                                                            entry.code || "")
-                                                    }
-                                                }
-                                            }
-
-                                            TextArea {
-                                                id: codeTextArea
-                                                width: parent.width
-                                                // TextArea.contentHeight 不包含 padding，
-                                                // 代码块上下各 12px，必须一起计入高度。
-                                                height: contentHeight + 26
-                                                text: (entry.html
-                                                    && entry.html.length > 0)
-                                                    ? entry.html : (entry.code || "")
-                                                textFormat: TextEdit.RichText
-                                                color: root.c.appCodeText
-                                                wrapMode: TextEdit.WrapAnywhere
-                                                readOnly: true
-                                                selectByMouse: true
-                                                selectByKeyboard: true
-                                                padding: 12
-                                                selectionColor: root.c.appSelection
-                                                font.family: "Consolas"
-                                                font.pixelSize: chatController.codePointSize
-                                                background: Rectangle {
-                                                    color: "transparent"
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Column {
-                                        visible: entry.type === "table"
-                                        width: parent.width
-                                        spacing: 0
-
-                                        Row {
-                                            width: parent.width
-                                            Repeater {
-                                                model: entry.headers || []
-                                                Rectangle {
-                                                    width: markdownBlock.width
-                                                        / Math.max(1, entry.columns || 1)
-                                                    height: headerCell.height + 14
-                                                    color: Qt.rgba(
-                                                        root.c.appTextMuted.r,
-                                                        root.c.appTextMuted.g,
-                                                        root.c.appTextMuted.b, 0.12)
-                                                    border.color: root.c.appBorder
-                                                    TextArea {
-                                                        id: headerCell
-                                                        x: 8
-                                                        y: 7
-                                                        width: parent.width - 16
-                                                        height: contentHeight + 2
-                                                        text: modelData
-                                                        textFormat: TextEdit.RichText
-                                                        color: root.c.appText
-                                                        wrapMode: TextEdit.Wrap
-                                                        readOnly: true
-                                                        selectByMouse: true
-                                                        selectByKeyboard: true
-                                                        padding: 0
-                                                        font.family: chatController.sansFamily
-                                                        font.pixelSize: chatController.bodyPointSize
-                                                        font.bold: true
-                                                        background: Rectangle {
-                                                            color: "transparent"
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Repeater {
-                                            model: entry.rows || []
-                                            Row {
-                                                width: parent.width
-                                                property var rowData: modelData
-                                                property var cells:
-                                                    rowData.cells || []
-                                                Repeater {
-                                                    model: parent.cells
-                                                    Rectangle {
-                                                        width: markdownBlock.width
-                                                            / Math.max(1,
-                                                                markdownBlock.entry.columns || 1)
-                                                        height: rowCell.height + 14
-                                                        color: parent.rowData.index % 2 === 1
-                                                                ? Qt.rgba(
-                                                                    root.c.appTextMuted.r,
-                                                                    root.c.appTextMuted.g,
-                                                                    root.c.appTextMuted.b, 0.045)
-                                                                : "transparent"
-                                                        border.color: root.c.appBorder
-                                                        TextArea {
-                                                            id: rowCell
-                                                            x: 8
-                                                            y: 7
-                                                            width: parent.width - 16
-                                                            height: contentHeight + 2
-                                                            text: modelData
-                                                            textFormat: TextEdit.RichText
-                                                            color: root.c.appText
-                                                            wrapMode: TextEdit.Wrap
-                                                            readOnly: true
-                                                            selectByMouse: true
-                                                            selectByKeyboard: true
-                                                            padding: 0
-                                                            font.family: chatController.sansFamily
-                                                            font.pixelSize: chatController.bodyPointSize
-                                                            background: Rectangle {
-                                                                color: "transparent"
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: entry.type === "rule"
-                                        width: parent.width
-                                        height: 1
-                                        color: root.c.appBorder
-                                    }
-                                }
+                            MarkdownContentView {
+                                width: parent.width
+                                blocks: model.blocks || []
+                                themeColors: root.c
+                                sansFamily: chatController.sansFamily
+                                monoFamily: chatController.monoFamily
+                                bodyPixelSize:
+                                    chatController.markdownBodyPixelSize
+                                codePixelSize:
+                                    chatController.markdownCodePixelSize
+                                cardRadius: chatController.radiusCard
+                                onLinkActivated:
+                                    chatController.openExternalLink(link)
+                                onCopyRequested:
+                                    chatController.copyText(text)
                             }
 
                             Text {

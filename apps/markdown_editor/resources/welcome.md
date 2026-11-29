@@ -1,12 +1,16 @@
 # 用 Markdown 记录想法
 
-这是一个直接复用 `Nebula::MarkdownRuntime` 的独立示例。左侧输入 Markdown，右侧由可复用的渲染模块实时生成安全 HTML。
+这是一个直接复用 `Nebula::MarkdownRuntime` 和 `Nebula::QmlMarkdown` 的独立示例。左侧输入 Markdown，右侧由共享的 QML 语义块渲染器实时显示。
 
 > 模块负责解析，示例只负责编辑器交互和显示适配。
 >
-> 预览区右上角可以切换 Qt 原生、md4c + Qt、WebEngine 和 QML 原生四种后端。
+> 预览区右上角可以切换 Qt 原生、md4c + Qt、WebEngine 和 QML 增强四种后端。
 
 ## 可以试用的格式
+
+新建或选择“新建笔记”时，可以选择 Markdown、HTML 或纯文本类型。
+
+左侧源码按标题级别、任务状态、表格、链接、强调和代码语言分层着色。
 
 - **粗体**、*斜体*、~~删除线~~ 和 `行内代码`
 - 任务列表：
@@ -35,7 +39,7 @@ const QString html =
 ### 图表与提示
 
 > [!TIP]
-> WebEngine 预览中的代码块支持语言标签与一键复制，宽表格可以独立横向滚动。
+> QML 增强与 WebEngine 预览中的代码块都支持语言标签与一键复制；任务标记可以直接点击回写源码。
 
 ```mermaid
 flowchart LR

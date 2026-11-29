@@ -1,4 +1,5 @@
 #include "DocumentTabsController.h"
+#include "DocumentTypes.h"
 
 #include "../ai/ConversationController.h"
 #include "../ui/ClosableListWidget.h"
@@ -165,8 +166,10 @@ void DocumentTabsController::updateTab(int index)
 
 void DocumentTabsController::refreshIcons()
 {
-    const QIcon documentIcon = themedIcon(
+    const QIcon markdownIcon = themedIcon(
         QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
+    const QIcon documentIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_20_regular"), 14);
     const QIcon aiIcon = themedIcon(
         QStringLiteral("ic_fluent_sparkle_20_regular"), 14);
     const QIcon settingsIcon = themedIcon(
@@ -181,7 +184,10 @@ void DocumentTabsController::refreshIcons()
             tab->type == DocumentWorkspace::Type::AiConversation
                 ? aiIcon
                 : (tab->type == DocumentWorkspace::Type::Settings
-                       ? settingsIcon : documentIcon));
+                       ? settingsIcon
+                       : (tab->type
+                                  == DocumentWorkspace::Type::Markdown
+                              ? markdownIcon : documentIcon)));
         if (tab->closeButton) {
             tab->closeButton->setIcon(closeIcon);
         }
@@ -199,6 +205,8 @@ void DocumentTabsController::refreshOpenDocuments()
     m_list->clear();
     const QIcon markdownIcon = themedIcon(
         QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
+    const QIcon documentIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_20_regular"), 14);
     const QIcon aiIcon = themedIcon(
         QStringLiteral("ic_fluent_sparkle_20_regular"), 14);
     const QIcon settingsIcon = themedIcon(
@@ -212,7 +220,10 @@ void DocumentTabsController::refreshOpenDocuments()
             == DocumentWorkspace::Type::Settings;
         auto* item = new QListWidgetItem(
             settings ? settingsIcon
-                     : (ai ? aiIcon : markdownIcon),
+                     : (ai ? aiIcon
+                           : (tab->type
+                                      == DocumentWorkspace::Type::Markdown
+                                  ? markdownIcon : documentIcon)),
             tab->dirty
                 ? tab->title + QStringLiteral(" *")
                 : tab->title,
@@ -256,6 +267,14 @@ QString DocumentTabsController::tabToolTip(
     if (tab.type == DocumentWorkspace::Type::Settings) {
         return tr("程序设置");
     }
+    if (DocumentTypes::isEditable(tab.type)) {
+        return (tab.filePath.isEmpty()
+                    ? tr("%1\n%2\n尚未保存")
+                          .arg(title, DocumentTypes::label(tab.type))
+                    : tr("%1\n%2")
+                          .arg(QDir::toNativeSeparators(tab.filePath),
+                               DocumentTypes::label(tab.type)));
+    }
     return tab.filePath.isEmpty()
         ? tr("%1\n尚未保存").arg(title)
         : QDir::toNativeSeparators(tab.filePath);
@@ -271,7 +290,7 @@ void DocumentTabsController::showTabContextMenu(
     selectTab(index);
     const DocumentWorkspace::Tab* tab = m_workspace->at(index);
     const QString path =
-        tab && tab->type == DocumentWorkspace::Type::Markdown
+        tab && DocumentTypes::isEditable(tab->type)
         ? tab->filePath : QString();
     QMenu menu(m_tabs);
     QAction* close = menu.addAction(tr("关闭标签页"));
@@ -317,7 +336,7 @@ void DocumentTabsController::showOpenDocumentsContextMenu(
     selectTab(row);
     const DocumentWorkspace::Tab* tab = m_workspace->at(row);
     const QString path =
-        tab && tab->type == DocumentWorkspace::Type::Markdown
+        tab && DocumentTypes::isEditable(tab->type)
         ? tab->filePath : QString();
     QMenu menu(m_list);
     QAction* close = menu.addAction(tr("关闭"));

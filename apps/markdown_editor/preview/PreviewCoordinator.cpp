@@ -4,16 +4,21 @@
 #include "PreviewDocumentBuilder.h"
 #include "WebPreviewController.h"
 
+#include "QmlMarkdownBlocks.h"
 #include <nebula/markdown/MarkdownRuntime.h>
 
 #include <QDesktopServices>
 #include <QEvent>
+#include <QFont>
 #include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QQmlContext>
 #include <QQuickItem>
-#include <QQuickTextDocument>
+#include <QQuickWindow>
 #include <QQuickWidget>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -22,6 +27,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWebEngineView>
@@ -35,11 +41,13 @@ PreviewCoordinator::PreviewCoordinator(
     , m_root(new QSplitter(Qt::Vertical, widgetParent))
     , m_stack(new QStackedWidget(m_root))
     , m_textPreview(new MarkdownPreviewBrowser(m_stack))
-    , m_qmlPreview(new QQuickWidget(m_stack))
+    , m_qmlHost(new QWidget(m_stack))
+    , m_qmlPreview(new QQuickWidget(m_qmlHost))
     , m_noticePage(new QWidget(m_stack))
     , m_noticeLabel(new QLabel(m_noticePage))
     , m_web(new WebPreviewController(runtime, widgetParent, this))
     , m_runtime(runtime)
+    , m_qmlContext(qmlContext)
 {
     auto* splitter = qobject_cast<QSplitter*>(m_root);
     splitter->setObjectName(
@@ -52,6 +60,72 @@ PreviewCoordinator::PreviewCoordinator(
     splitter->setStretchFactor(1, 1);
 
     m_stack->setObjectName(QStringLiteral("MarkdownPreviewStack"));
+    m_qmlHost->setObjectName(QStringLiteral("QmlPreviewHost"));
+    m_qmlHost->hide();
+
+    m_webHost = new QWidget(m_stack);
+    m_webHost->setObjectName(QStringLiteral("WebPreviewHost"));
+    auto* webLayout = new QVBoxLayout(m_webHost);
+    webLayout->setContentsMargins(0, 0, 0, 0);
+    webLayout->setSpacing(0);
+    m_browserBar = new QWidget(m_webHost);
+    m_browserBar->setObjectName(QStringLiteral("HtmlBrowserBar"));
+    auto* browserLayout = new QHBoxLayout(m_browserBar);
+    browserLayout->setContentsMargins(6, 4, 6, 4);
+    browserLayout->setSpacing(4);
+    auto makeButton = [this, browserLayout](
+                          const QString& text,
+                          const QString& tooltip) {
+        auto* button = new QToolButton(m_browserBar);
+        button->setText(text);
+        button->setToolTip(tooltip);
+        button->setAutoRaise(true);
+        browserLayout->addWidget(button);
+        return button;
+    };
+    m_backButton = makeButton(
+        QStringLiteral("←"), tr("后退"));
+    m_forwardButton = makeButton(
+        QStringLiteral("→"), tr("前进"));
+    auto* reloadButton = makeButton(
+        QStringLiteral("⟳"), tr("刷新当前页面"));
+    auto* sourceButton = makeButton(
+        QStringLiteral("源码"), tr("回到原始 HTML 内容"));
+    m_addressEdit = new QLineEdit(m_browserBar);
+    m_addressEdit->setObjectName(QStringLiteral("HtmlAddress"));
+    m_addressEdit->setPlaceholderText(
+        tr("输入网址，例如 https://www.qt.io"));
+    browserLayout->addWidget(m_addressEdit, 1);
+    auto* goButton = makeButton(
+        QStringLiteral("打开"), tr("访问地址"));
+    m_browserBar->hide();
+    webLayout->addWidget(m_browserBar);
+    webLayout->addWidget(m_web->view(), 1);
+
+    connect(m_backButton, &QToolButton::clicked,
+            m_web, &WebPreviewController::goBack);
+    connect(m_forwardButton, &QToolButton::clicked,
+            m_web, &WebPreviewController::goForward);
+    connect(reloadButton, &QToolButton::clicked,
+            m_web, &WebPreviewController::reload);
+    connect(sourceButton, &QToolButton::clicked,
+            m_web, &WebPreviewController::reloadSource);
+    connect(goButton, &QToolButton::clicked,
+            this, &PreviewCoordinator::navigateAddress);
+    connect(m_addressEdit, &QLineEdit::returnPressed,
+            this, &PreviewCoordinator::navigateAddress);
+    connect(m_web->view(), &QWebEngineView::urlChanged,
+            this, [this](const QUrl& url) {
+                if (m_addressEdit) {
+                    m_addressEdit->setText(
+                        url.scheme() == QStringLiteral("about")
+                        ? QString() : url.toString());
+                }
+                syncBrowserControls();
+            });
+    connect(m_web->view(), &QWebEngineView::loadFinished,
+            this, [this](bool) { syncBrowserControls(); });
+    syncBrowserControls();
     m_textPreview->setObjectName(QStringLiteral("MarkdownPreview"));
     m_textPreview->setFrameShape(QFrame::NoFrame);
     m_textPreview->setOpenLinks(false);
@@ -69,18 +143,6 @@ PreviewCoordinator::PreviewCoordinator(
                 }
             });
 
-    m_qmlPreview->setObjectName(
-        QStringLiteral("QmlMarkdownPreview"));
-    m_qmlPreview->setResizeMode(
-        QQuickWidget::SizeRootObjectToView);
-    m_qmlPreview->setClearColor(Qt::transparent);
-    m_qmlPreview->rootContext()->setContextProperty(
-        QStringLiteral("markdownEditor"), qmlContext);
-    m_qmlPreview->setSource(QUrl(
-        QStringLiteral(
-            "qrc:/markdown-editor/qml/MarkdownPreview.qml")));
-    m_qmlPreview->installEventFilter(this);
-
     m_noticePage->setObjectName(
         QStringLiteral("MarkdownPreviewNotice"));
     auto* noticeLayout = new QVBoxLayout(m_noticePage);
@@ -93,8 +155,19 @@ PreviewCoordinator::PreviewCoordinator(
     noticeLayout->addWidget(m_noticeLabel);
     noticeLayout->addStretch(1);
 
+    m_qmlPreview->setObjectName(
+        QStringLiteral("QmlMarkdownPreview"));
+    m_qmlPreview->setResizeMode(
+        QQuickWidget::SizeRootObjectToView);
+    m_qmlPreview->setClearColor(Qt::transparent);
+    m_qmlPreview->rootContext()->setContextProperty(
+        QStringLiteral("markdownEditor"), qmlContext);
+    m_qmlPreview->setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/MarkdownPreview.qml")));
+
     m_stack->addWidget(m_textPreview);
-    m_stack->addWidget(m_web->view());
+    m_stack->addWidget(m_webHost);
     m_stack->addWidget(m_qmlPreview);
     m_stack->addWidget(m_noticePage);
     m_stack->setCurrentWidget(m_textPreview);
@@ -119,7 +192,7 @@ PreviewCoordinator::PreviewCoordinator(
             });
     connect(m_web, &WebPreviewController::ready, this, [this] {
         if (m_backend == MarkdownRenderer::Backend::WebEngine) {
-            m_stack->setCurrentWidget(m_web->view());
+            m_stack->setCurrentWidget(m_webHost);
         }
     });
 }
@@ -143,14 +216,106 @@ MarkdownRenderer::Backend PreviewCoordinator::backend() const
     return m_backend;
 }
 
+void PreviewCoordinator::ensureQmlPreview()
+{
+    if (!m_qmlPreview) {
+        m_qmlPreview = new QQuickWidget(m_stack);
+        m_qmlPreview->setObjectName(
+            QStringLiteral("QmlMarkdownPreview"));
+        m_qmlPreview->setResizeMode(
+            QQuickWidget::SizeRootObjectToView);
+        m_qmlPreview->setClearColor(Qt::transparent);
+        m_qmlPreview->rootContext()->setContextProperty(
+            QStringLiteral("markdownEditor"), m_qmlContext);
+    }
+    const QUrl previewUrl(QStringLiteral(
+        "qrc:/markdown-editor/qml/MarkdownPreview.qml"));
+    if (m_qmlPreview->source() != previewUrl) {
+        m_qmlPreview->setSource(previewUrl);
+    }
+    if (m_qmlPreview->parent() != m_stack) {
+        m_qmlPreview->setParent(m_stack);
+    }
+    if (m_stack->indexOf(m_qmlPreview) < 0) {
+        m_stack->addWidget(m_qmlPreview);
+    }
+}
+
+void PreviewCoordinator::detachQmlPreview()
+{
+    if (m_qmlPreview) {
+        if (m_stack->indexOf(m_qmlPreview) >= 0) {
+            m_stack->removeWidget(m_qmlPreview);
+        }
+        m_qmlPreview->hide();
+        m_qmlPreview->setAttribute(
+            Qt::WA_DontShowOnScreen, true);
+        if (m_qmlPreview->source().isValid()) {
+            m_qmlPreview->setSource(QUrl(QStringLiteral(
+                "qrc:/markdown-editor/qml/MarkdownPreviewHidden.qml")));
+        }
+        if (QQuickWindow* window = m_qmlPreview->quickWindow()) {
+            window->hide();
+        }
+        m_qmlPreview->setParent(m_qmlHost);
+        m_qmlHost->hide();
+    }
+}
+
 void PreviewCoordinator::render(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options,
     const PreviewStyle& style,
-    qreal scrollRatio)
+    qreal scrollRatio,
+    PreviewContentType contentType)
 {
     m_renderOptions = options;
     m_style = style;
+    m_contentType = contentType;
+    m_browserBar->setVisible(
+        contentType == PreviewContentType::Html);
+    m_web->setBackground(
+        contentType == PreviewContentType::Html
+            ? QColor(Qt::white) : style.surface);
+    QFont previewFont(style.sansFamily);
+    QString previewSize = style.bodySize;
+    previewSize.remove(QStringLiteral("pt"), Qt::CaseInsensitive);
+    bool previewSizeOk = false;
+    const qreal previewPoints =
+        previewSize.trimmed().toDouble(&previewSizeOk);
+    previewFont.setPointSizeF(
+        previewSizeOk && previewPoints > 0 ? previewPoints : 10.0);
+    m_textPreview->document()->setDefaultFont(previewFont);
+    if (contentType == PreviewContentType::Html) {
+        detachQmlPreview();
+        m_stack->setCurrentWidget(m_webHost);
+        m_web->renderHtmlDocument(markdown, options.baseUrl);
+        m_web->setScrollRatio(scrollRatio);
+        return;
+    }
+    if (contentType == PreviewContentType::Text) {
+        detachQmlPreview();
+        m_browserBar->hide();
+        m_stack->setCurrentWidget(m_webHost);
+        const QString document = QStringLiteral(
+            "<!doctype html><html><head><meta charset=\"utf-8\">"
+            "<style>html,body{margin:0;padding:0;background:%1;"
+            "color:%2;}body{padding:24px 28px;}pre{margin:0;"
+            "white-space:pre-wrap;overflow-wrap:anywhere;"
+            "font-family:'%3';font-size:%4;line-height:1.62;}"
+            "::selection{background:%5;}</style></head>"
+            "<body><pre>%6</pre></body></html>")
+            .arg(style.surface.name(), style.text.name(),
+                 style.monoFamily, style.bodySize,
+                 style.selection.name(),
+                 markdown.toHtmlEscaped());
+        m_web->renderHtmlDocument(document, options.baseUrl);
+        setScrollRatio(scrollRatio);
+        return;
+    }
+    if (m_backend != MarkdownRenderer::Backend::QmlNative) {
+        detachQmlPreview();
+    }
     switch (m_backend) {
     case MarkdownRenderer::Backend::QtMarkdown: {
         m_stack->setCurrentWidget(m_textPreview);
@@ -173,26 +338,34 @@ void PreviewCoordinator::render(
         break;
     }
     case MarkdownRenderer::Backend::WebEngine:
-        m_stack->setCurrentWidget(m_web->view());
+        m_stack->setCurrentWidget(m_webHost);
         m_web->renderMarkdown(markdown, options);
         m_web->setScrollRatio(scrollRatio);
         break;
     case MarkdownRenderer::Backend::QmlNative: {
+        ensureQmlPreview();
+        m_qmlPreview->setAttribute(
+            Qt::WA_DontShowOnScreen, false);
+        m_qmlPreview->show();
         m_stack->setCurrentWidget(m_qmlPreview);
-        const QString html =
-            m_runtime->renderHtml(markdown, options);
         if (QQuickItem* root = m_qmlPreview->rootObject()) {
-            m_qmlHtml = PreviewDocumentBuilder::qmlFragment(
-                PreviewDocumentBuilder::injectHeadingAnchors(html),
-                m_qmlPreview->width());
-            root->setProperty("html", m_qmlHtml);
+            root->setProperty(
+                "blocks", QmlMarkdownBlocks::parse(markdown, options));
             root->setProperty("darkTheme", style.darkTheme);
             root->setProperty("backgroundColor", style.surface);
             root->setProperty("foregroundColor", style.text);
             root->setProperty("mutedColor", style.muted);
             root->setProperty("accentColor", style.accent);
             root->setProperty("selectionColor", style.selection);
+            root->setProperty("borderColor", style.border);
+            root->setProperty("codeSurfaceColor", style.codeSurface);
+            root->setProperty("codeTextColor", style.codeText);
+            root->setProperty("successColor", style.success);
+            root->setProperty("errorColor", style.error);
             root->setProperty("sansFamily", style.sansFamily);
+            root->setProperty("monoFamily", style.monoFamily);
+            root->setProperty("bodyPixelSize", style.bodyPixelSize);
+            root->setProperty("codePixelSize", style.codePixelSize);
         }
         setScrollRatio(scrollRatio);
         break;
@@ -222,12 +395,18 @@ void PreviewCoordinator::startFastPreviewFromSource(
 
 void PreviewCoordinator::setScrollRatio(qreal ratio)
 {
-    if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+    if (m_contentType == PreviewContentType::Html
+        || m_contentType == PreviewContentType::Text
+        || m_backend == MarkdownRenderer::Backend::WebEngine) {
         m_web->setScrollRatio(ratio);
         return;
     }
     if (m_backend == MarkdownRenderer::Backend::QmlNative) {
-        if (QQuickItem* root = m_qmlPreview->rootObject()) {
+        if (m_qmlPreview) {
+            QQuickItem* root = m_qmlPreview->rootObject();
+            if (!root) {
+                return;
+            }
             root->setProperty("scrollRatio", ratio);
             root->setProperty(
                 "scrollSerial", ++m_qmlScrollSerial);
@@ -289,81 +468,32 @@ void PreviewCoordinator::scrollToHeading(
         return;
     }
     if (m_backend == MarkdownRenderer::Backend::QmlNative) {
+        if (!m_qmlPreview) {
+            return;
+        }
         QQuickItem* root = m_qmlPreview->rootObject();
-        QObject* content = root
-            ? root->findChild<QObject*>(
+        QQuickItem* viewport = root
+            ? root->findChild<QQuickItem*>(
+                  QStringLiteral("markdownViewport"))
+            : nullptr;
+        QQuickItem* content = root
+            ? root->findChild<QQuickItem*>(
                   QStringLiteral("markdownContent"))
             : nullptr;
-        auto* textDocument = content
-            ? qvariant_cast<QQuickTextDocument*>(
-                  content->property("textDocument"))
+        QQuickItem* heading = root
+            ? root->findChild<QQuickItem*>(
+                  QStringLiteral("markdownHeading%1").arg(headingIndex))
             : nullptr;
-        if (textDocument) {
-            int position = -1;
-            int outlineIndex = 0;
-            for (QTextBlock block =
-                     textDocument->textDocument()->begin();
-                 block.isValid(); block = block.next()) {
-                const bool heading =
-                    block.blockFormat().headingLevel() > 0;
-                const bool titleMatch =
-                    outlineIndex < allHeadings.size()
-                    && block.text().trimmed()
-                        == allHeadings.at(outlineIndex);
-                if (!heading && !titleMatch) {
-                    continue;
-                }
-                if (outlineIndex == headingIndex) {
-                    position = block.position();
-                    break;
-                }
-                ++outlineIndex;
-            }
-            if (position >= 0) {
-                QRectF target;
-                const bool measured = content
-                    && QMetaObject::invokeMethod(
-                        content, "positionToRectangle",
-                        Q_RETURN_ARG(QRectF, target),
-                        Q_ARG(int, position));
-                if (measured && root) {
-                    if (QQuickItem* viewport =
-                            root->findChild<QQuickItem*>(
-                                QStringLiteral("markdownViewport"))) {
-                        const qreal maximum = qMax<qreal>(
-                            0,
-                            viewport->property("contentHeight").toReal()
-                                - viewport->height());
-                        viewport->setProperty(
-                            "contentY",
-                            qBound<qreal>(
-                                0, target.top() - 8, maximum));
-                        return;
-                    }
-                }
-            }
-        }
-        QString plain = QTextDocumentFragment::fromHtml(
-            m_qmlHtml).toPlainText();
-        int searchFrom = 0;
-        int position = -1;
-        for (int index = 0; index <= headingIndex
-             && index < allHeadings.size(); ++index) {
-            const QString text = allHeadings.at(index);
-            int found = plain.indexOf(text, searchFrom);
-            if (found < 0 && !text.isEmpty()) {
-                found = plain.indexOf(text);
-            }
-            if (index == headingIndex) {
-                position = found;
-            } else if (found >= 0) {
-                searchFrom = found + text.size();
-            }
-        }
-        if (position >= 0 && root) {
-            root->setProperty("jumpPosition", position);
-            root->setProperty(
-                "jumpSerial", ++m_qmlJumpSerial);
+        if (viewport && content && heading) {
+            const QPointF target =
+                heading->mapToItem(content, QPointF(0, 0));
+            const qreal maximum = qMax<qreal>(
+                0,
+                viewport->property("contentHeight").toReal()
+                    - viewport->height());
+            viewport->setProperty(
+                "contentY", qBound<qreal>(0, target.y() - 8, maximum));
+            return;
         }
         return;
     }
@@ -392,6 +522,16 @@ void PreviewCoordinator::showNotice(const QString& html)
 
 void PreviewCoordinator::openInternalAnchor(const QString& fragment)
 {
+    if (m_backend == MarkdownRenderer::Backend::QmlNative) {
+        static const QRegularExpression headingFragment(
+            QStringLiteral("^md-heading-(\\d+)$"));
+        const auto match = headingFragment.match(fragment);
+        if (match.hasMatch()) {
+            scrollToHeading(
+                match.captured(1).toInt(), QString(), QStringList());
+        }
+        return;
+    }
     m_textPreview->scrollToAnchor(fragment);
 }
 
@@ -410,6 +550,60 @@ void PreviewCoordinator::showDevTools(
     }
 }
 
+void PreviewCoordinator::goBack()
+{
+    m_web->goBack();
+}
+
+bool PreviewCoordinator::canGoBack() const
+{
+    return m_web->canGoBack();
+}
+
+void PreviewCoordinator::goForward()
+{
+    m_web->goForward();
+}
+
+bool PreviewCoordinator::canGoForward() const
+{
+    return m_web->canGoForward();
+}
+
+void PreviewCoordinator::reload()
+{
+    m_web->reload();
+}
+
+void PreviewCoordinator::navigateAddress()
+{
+    if (!m_addressEdit) {
+        return;
+    }
+    QString value = m_addressEdit->text().trimmed();
+    if (value.isEmpty()) {
+        return;
+    }
+    QUrl url = QUrl::fromUserInput(value);
+    if (url.scheme().isEmpty()) {
+        url = QUrl(QStringLiteral("https://") + value);
+    }
+    if (!url.isValid() || url.host().isEmpty()) {
+        return;
+    }
+    m_web->navigateTo(url);
+}
+
+void PreviewCoordinator::syncBrowserControls()
+{
+    if (m_backButton) {
+        m_backButton->setEnabled(m_web->canGoBack());
+    }
+    if (m_forwardButton) {
+        m_forwardButton->setEnabled(m_web->canGoForward());
+    }
+}
+
 bool PreviewCoordinator::isFastMode() const
 {
     return m_web->isFastMode();
@@ -418,14 +612,4 @@ bool PreviewCoordinator::isFastMode() const
 int PreviewCoordinator::fastRenderedCount() const
 {
     return m_web->fastRenderedCount();
-}
-
-bool PreviewCoordinator::eventFilter(
-    QObject* watched, QEvent* event)
-{
-    if (watched == m_qmlPreview && event->type() == QEvent::Resize
-        && m_backend == MarkdownRenderer::Backend::QmlNative) {
-        emit qmlResizeRenderRequested();
-    }
-    return QObject::eventFilter(watched, event);
 }

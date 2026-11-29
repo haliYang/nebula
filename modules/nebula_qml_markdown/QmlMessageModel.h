@@ -22,6 +22,7 @@ public:
         Html,
         ReasoningHtml,
         Blocks,
+        ReasoningBlocks,
         PlainContent,
         PlainReasoning,
         IsError,
@@ -46,6 +47,7 @@ private:
         QString html;
         QString reasoningHtml;
         QVariantList blocks;
+        QVariantList reasoningBlocks;
         bool streaming = false;
     };
 

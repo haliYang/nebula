@@ -47,8 +47,11 @@ class QmlChatController : public QObject
     Q_PROPERTY(qreal panelOpacity READ panelOpacity NOTIFY themeChanged)
     Q_PROPERTY(QString backgroundImageFit READ backgroundImageFit NOTIFY themeChanged)
     Q_PROPERTY(QString sansFamily READ sansFamily NOTIFY themeChanged)
+    Q_PROPERTY(QString monoFamily READ monoFamily NOTIFY themeChanged)
     Q_PROPERTY(int bodyPointSize READ bodyPointSize NOTIFY themeChanged)
     Q_PROPERTY(int codePointSize READ codePointSize NOTIFY themeChanged)
+    Q_PROPERTY(int markdownBodyPixelSize READ markdownBodyPixelSize NOTIFY themeChanged)
+    Q_PROPERTY(int markdownCodePixelSize READ markdownCodePixelSize NOTIFY themeChanged)
     Q_PROPERTY(int radiusCard READ radiusCard NOTIFY themeChanged)
 
 public:
@@ -79,8 +82,11 @@ public:
     qreal panelOpacity() const;
     QString backgroundImageFit() const;
     QString sansFamily() const;
+    QString monoFamily() const;
     int bodyPointSize() const;
     int codePointSize() const;
+    int markdownBodyPixelSize() const;
+    int markdownCodePixelSize() const;
     int radiusCard() const;
 
     Q_INVOKABLE void newConversation();

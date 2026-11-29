@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFile>
 #include <QUrl>
 
@@ -74,6 +75,13 @@ QString QmlChatFeedAdapter::sansFamily() const
         QStringLiteral("Microsoft YaHei UI"));
 }
 
+QString QmlChatFeedAdapter::monoFamily() const
+{
+    return DesignThemeManager::instance()->stringValue(
+        QStringLiteral("typography.familyMono"),
+        QStringLiteral("Consolas"));
+}
+
 int QmlChatFeedAdapter::bodyPointSize() const
 {
     return tokenPointSize(QStringLiteral("typography.sizeBody"), 10);
@@ -82,6 +90,18 @@ int QmlChatFeedAdapter::bodyPointSize() const
 int QmlChatFeedAdapter::codePointSize() const
 {
     return tokenPointSize(QStringLiteral("typography.sizeCode"), 10);
+}
+
+int QmlChatFeedAdapter::markdownBodyPixelSize() const
+{
+    const int points = bodyPointSize();
+    return qMax(1, qRound(points * 4.0 / 3.0));
+}
+
+int QmlChatFeedAdapter::markdownCodePixelSize() const
+{
+    const int points = codePointSize();
+    return qMax(1, qRound(points * 4.0 / 3.0));
 }
 
 int QmlChatFeedAdapter::radiusCard() const
@@ -148,6 +168,15 @@ void QmlChatFeedAdapter::notifyThemeChanged()
 void QmlChatFeedAdapter::copyText(const QString& text)
 {
     QApplication::clipboard()->setText(text);
+}
+
+void QmlChatFeedAdapter::openExternalLink(const QString& link)
+{
+    const QUrl url(link);
+    if (url.scheme() == QStringLiteral("http")
+        || url.scheme() == QStringLiteral("https")) {
+        QDesktopServices::openUrl(url);
+    }
 }
 
 void QmlChatFeedAdapter::requestRegenerate()

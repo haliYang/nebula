@@ -7,6 +7,7 @@
 #include <QVector>
 
 class MarkdownHighlighter;
+class HtmlHighlighter;
 class QTextDocument;
 class QToolButton;
 
@@ -17,6 +18,8 @@ class DocumentWorkspace final : public QObject
 public:
     enum class Type {
         Markdown,
+        Html,
+        Text,
         AiConversation,
         Settings
     };
@@ -24,6 +27,7 @@ public:
     struct Tab {
         QTextDocument* document = nullptr;
         MarkdownHighlighter* highlighter = nullptr;
+        HtmlHighlighter* htmlHighlighter = nullptr;
         Type type = Type::Markdown;
         QString conversationId;
         QString filePath;
@@ -83,7 +87,7 @@ public:
         const QString& path, bool directory);
 
 private:
-    QString nextUntitledTitle();
+    QString nextUntitledTitle(Type type = Type::Markdown);
 
     QVector<Tab*> m_tabs;
     int m_currentIndex = -1;

@@ -1,6 +1,11 @@
 <RCC>
     <qresource prefix="/markdown-editor">
         <file>qml/MarkdownPreview.qml</file>
+        <file>qml/MarkdownPreviewHidden.qml</file>
+        <file alias="qml/MarkdownContentView.qml">../../modules/nebula_qml_markdown/qml/MarkdownContentView.qml</file>
+        <file alias="qml/MarkdownBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownBlock.qml</file>
+        <file alias="qml/MarkdownCodeBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownCodeBlock.qml</file>
+        <file alias="qml/MarkdownTableBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownTableBlock.qml</file>
         <file>resources/editor.qss</file>
         <file>resources/preview/qt-template.html</file>
         <file>resources/preview/web-enhancement.js</file>

@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_dependency(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Qml Quick)
+find_dependency(NebulaChatCore CONFIG)
+find_dependency(NebulaMarkdownCore CONFIG)
+find_dependency(NebulaThemeWidget CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/NebulaQmlMarkdownTargets.cmake")
+check_required_components(NebulaQmlMarkdown)

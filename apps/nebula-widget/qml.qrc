@@ -1,6 +1,10 @@
 <RCC><qresource prefix="/qml">
 <file alias="ChatFeed.qml">qml/ChatFeed.qml</file>
 <file alias="ChatScrollBar.qml">../../modules/nebula_qml_markdown/qml/ChatScrollBar.qml</file>
+<file alias="MarkdownContentView.qml">../../modules/nebula_qml_markdown/qml/MarkdownContentView.qml</file>
+<file alias="MarkdownBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownBlock.qml</file>
+<file alias="MarkdownCodeBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownCodeBlock.qml</file>
+<file alias="MarkdownTableBlock.qml">../../modules/nebula_qml_markdown/qml/MarkdownTableBlock.qml</file>
 </qresource>
 <qresource prefix="/icons">
 <file alias="chevron-left.svg">../shared/icons/chevron-left.svg</file>

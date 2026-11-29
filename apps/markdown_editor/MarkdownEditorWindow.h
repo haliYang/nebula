@@ -64,6 +64,7 @@ class QTreeWidget;
 class QTreeWidgetItem;
 class QUrl;
 class QWebChannel;
+class HtmlHighlighter;
 class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
@@ -80,6 +81,8 @@ public:
     bool exportCurrentDocumentToHtml(const QString& filePath);
     bool exportCurrentDocumentToPdf(const QString& filePath);
     Q_INVOKABLE void openPreviewLink(const QUrl& url);
+    Q_INVOKABLE void copyPreviewText(const QString& text);
+    Q_INVOKABLE void togglePreviewTask(int taskIndex);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -112,6 +115,7 @@ private:
     void openPathLocation(const QString& path);
     using DocumentTab = DocumentWorkspace::Tab;
     using DocumentTabType = DocumentWorkspace::Type;
+    void configureDocumentHighlighter(DocumentTab* tab);
     int addDocumentTab(const QString& content,
                        const QString& filePath,
                        const QString& title = QString(),
@@ -197,6 +201,7 @@ private:
     MarkdownTextEdit* m_editor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
+    HtmlHighlighter* m_htmlHighlighter = nullptr;
     ThemeBackgroundWidget* m_background = nullptr;
     QFrame* m_editorPane = nullptr;
     QFrame* m_previewPane = nullptr;

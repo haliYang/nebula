@@ -1,6 +1,7 @@
 #include "NotebookPanel.h"
 
 #include "../HeadingTreeWidget.h"
+#include "../document/DocumentTypes.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/theme/widget/DesignThemeManager.h>
@@ -100,8 +101,10 @@ void NotebookPanel::refresh(
         QStringLiteral("ic_fluent_notebook_20_regular"), 14);
     const QIcon folderIcon = themedIcon(
         QStringLiteral("ic_fluent_folder_20_regular"), 14);
-    const QIcon noteIcon = themedIcon(
+    const QIcon markdownIcon = themedIcon(
         QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
+    const QIcon documentIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_20_regular"), 14);
 
     std::function<void(QTreeWidgetItem*, const QDir&)> addDirectory =
         [&](QTreeWidgetItem* parent, const QDir& directory) {
@@ -139,15 +142,19 @@ void NotebookPanel::refresh(
                         folder, QDir(entry.absoluteFilePath()));
                     continue;
                 }
-                const QString suffix = entry.suffix().toLower();
-                if (suffix != QStringLiteral("md")
-                    && suffix != QStringLiteral("markdown")
-                    && suffix != QStringLiteral("mdown")) {
+                if (!DocumentTypes::isSupportedPath(
+                        entry.absoluteFilePath())) {
                     continue;
                 }
                 auto* note = new QTreeWidgetItem(parent);
                 note->setText(0, entry.fileName());
-                note->setIcon(0, noteIcon);
+                const DocumentWorkspace::Type noteType =
+                    DocumentTypes::fromPath(
+                        entry.absoluteFilePath());
+                note->setIcon(
+                    0,
+                    DocumentTypes::isMarkdown(noteType)
+                        ? markdownIcon : documentIcon);
                 note->setData(
                     0, kNodeTypeRole,
                     static_cast<int>(NodeType::Note));
@@ -155,8 +162,11 @@ void NotebookPanel::refresh(
                     0, kPathRole, entry.absoluteFilePath());
                 note->setToolTip(
                     0,
-                    QDir::toNativeSeparators(
-                        entry.absoluteFilePath()));
+                    tr("%1\n%2")
+                        .arg(
+                            QDir::toNativeSeparators(
+                                entry.absoluteFilePath()),
+                            DocumentTypes::label(noteType)));
             }
         };
 

@@ -6,10 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
-#include <QImage>
 #include <QRegularExpression>
-#include <QSize>
-#include <QUrl>
 
 namespace {
 QColor themeColor(const QString& token, const char* fallback)
@@ -117,56 +114,6 @@ QString PreviewDocumentBuilder::fastWebDocument(
         QStringLiteral("</body>"),
         fastScript + QStringLiteral("</body>"));
     return document;
-}
-
-QString PreviewDocumentBuilder::qmlFragment(
-    const QString& html, int qmlViewportWidth)
-{
-    static const QRegularExpression imageTag(
-        QStringLiteral("<img\\b[^>]*>"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression sourceAttribute(
-        QStringLiteral("\\bsrc\\s*=\\s*(['\"])(.*?)\\1"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression widthAttribute(
-        QStringLiteral("\\s+width\\s*=\\s*(['\"]).*?\\1"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression heightAttribute(
-        QStringLiteral("\\s+height\\s*=\\s*(['\"]).*?\\1"),
-        QRegularExpression::CaseInsensitiveOption);
-
-    const int availableWidth = qMax(180, qmlViewportWidth - 64);
-    QString result;
-    int cursor = 0;
-    auto matches = imageTag.globalMatch(html);
-    while (matches.hasNext()) {
-        const QRegularExpressionMatch match = matches.next();
-        result += html.mid(cursor, match.capturedStart() - cursor);
-        cursor = match.capturedEnd();
-
-        const QRegularExpressionMatch sourceMatch =
-            sourceAttribute.match(match.captured());
-        const QUrl imageUrl(sourceMatch.hasMatch()
-                                ? sourceMatch.captured(2) : QString());
-        QImage image(imageUrl.isLocalFile() ? imageUrl.toLocalFile() : QString());
-        if (image.isNull()) {
-            result += match.captured();
-            continue;
-        }
-
-        const QSize scaled = image.size().scaled(
-            QSize(availableWidth, 2000), Qt::KeepAspectRatio);
-        QString tag = match.captured();
-        tag.remove(widthAttribute);
-        tag.remove(heightAttribute);
-        tag.chop(1);
-        tag += QStringLiteral(" width=\"%1\" height=\"%2\">")
-            .arg(scaled.width())
-            .arg(scaled.height());
-        result += tag;
-    }
-    result += html.mid(cursor);
-    return result;
 }
 
 QString PreviewDocumentBuilder::qtDocument(const QString& html)

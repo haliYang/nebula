@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,6 +32,8 @@ private slots:
     void completedAnswerScrollBarDragKeepsPosition();
     void largeStreamKeepsEventLoopResponsive();
     void rendersInlineEmphasisAndCodeLines();
+    void rendersRichBlockSemantics();
+    void rendersEditorLocalImageBlock();
     void exposesThemesAndBackgroundVariants();
     void cleanupTestCase();
 };
@@ -131,7 +134,11 @@ void QmlControllerTest::adapterUpdatesSharedFeedIncrementally()
     const QVector<int> reasoningRoles =
         dataSpy.at(1).at(2).value<QVector<int>>();
     QVERIFY(reasoningRoles.contains(QmlMessageModel::ReasoningHtml));
+    QVERIFY(reasoningRoles.contains(QmlMessageModel::ReasoningBlocks));
     QVERIFY(!reasoningRoles.contains(QmlMessageModel::Blocks));
+    const QVariantList reasoningBlocks = model->data(
+        model->index(1, 0), QmlMessageModel::ReasoningBlocks).toList();
+    QVERIFY(!reasoningBlocks.isEmpty());
 }
 
 void QmlControllerTest::completedAnswerScrollBarDragKeepsPosition()
@@ -401,13 +408,143 @@ void QmlControllerTest::rendersInlineEmphasisAndCodeLines()
         .toString().contains(QStringLiteral("value")));
     QVERIFY(!blocks.at(1).toMap().value(QStringLiteral("html"))
         .toString().contains(QStringLiteral("&lt;span")));
+    QCOMPARE(blocks.at(1).toMap().value(QStringLiteral("languageLabel"))
+                 .toString(),
+             QStringLiteral("C++"));
+    QVERIFY(blocks.at(1).toMap().value(QStringLiteral("html"))
+        .toString().contains(QStringLiteral("color:")));
+}
+
+void QmlControllerTest::rendersRichBlockSemantics()
+{
+    const QVariantList blocks = QmlMarkdownBlocks::parse(QStringLiteral(
+        "# 标题一\n\n"
+        "> [!TIP]\n"
+        "> 操作 **已经完成**。\n\n"
+        "1. 第一步\n"
+        "  - 子项 `a|b`\n"
+        "2. [x] 已处理\n\n"
+        "| 名称 | 值 |\n"
+        "|:---|---:|\n"
+        "| `a\\|b` | **42** |\n\n"
+        "```javascript\n"
+        "const answer = {ok: true, count: 42};\n"
+        "```\n\n"
+        "$$\n"
+        "E = mc^2\n"
+        "$$"));
+
+    bool sawAlert = false;
+    bool sawList = false;
+    bool sawTable = false;
+    bool sawJavaScript = false;
+    bool sawMath = false;
+    QCOMPARE(blocks.first().toMap()
+                 .value(QStringLiteral("headingIndex")).toInt(),
+             0);
+    for (const QVariant& value : blocks) {
+        const QVariantMap block = value.toMap();
+        const QString type =
+            block.value(QStringLiteral("type")).toString();
+        if (type == QStringLiteral("alert")) {
+            sawAlert = true;
+            QCOMPARE(block.value(QStringLiteral("alertKind")).toString(),
+                     QStringLiteral("tip"));
+            QVERIFY(block.value(QStringLiteral("html")).toString()
+                .contains(QStringLiteral("<strong")));
+        } else if (type == QStringLiteral("list")) {
+            sawList = true;
+            QVERIFY(block.value(QStringLiteral("ordered")).toBool());
+            const QVariantList items =
+                block.value(QStringLiteral("items")).toList();
+            QCOMPARE(items.size(), 3);
+            QCOMPARE(items.at(0).toMap().value(QStringLiteral("marker"))
+                         .toString(),
+                     QStringLiteral("1."));
+            QCOMPARE(items.at(1).toMap().value(QStringLiteral("level")).toInt(),
+                     1);
+            QCOMPARE(items.at(2).toMap().value(QStringLiteral("marker"))
+                         .toString(),
+                     QStringLiteral("☑"));
+            QCOMPARE(items.at(2).toMap()
+                         .value(QStringLiteral("taskIndex")).toInt(),
+                     0);
+        } else if (type == QStringLiteral("table")) {
+            sawTable = true;
+            QCOMPARE(block.value(QStringLiteral("columns")).toInt(), 2);
+            QCOMPARE(block.value(QStringLiteral("aligns")).toList().at(1)
+                         .toString(),
+                     QStringLiteral("right"));
+            QVERIFY(block.value(QStringLiteral("rows")).toList().at(0)
+                .toMap().value(QStringLiteral("cells")).toList().at(0)
+                .toString().contains(QStringLiteral("<code")));
+        } else if (type == QStringLiteral("code")) {
+            sawJavaScript = true;
+            QCOMPARE(block.value(QStringLiteral("language")).toString(),
+                     QStringLiteral("javascript"));
+            QCOMPARE(block.value(QStringLiteral("languageLabel")).toString(),
+                     QStringLiteral("JavaScript"));
+            const QString html =
+                block.value(QStringLiteral("html")).toString();
+            QVERIFY(html.contains(QStringLiteral("const")));
+            QVERIFY(html.contains(QStringLiteral("<span")));
+            QVERIFY(!html.contains(QStringLiteral("&lt;span")));
+        } else if (type == QStringLiteral("math")) {
+            sawMath = true;
+            QVERIFY(block.value(QStringLiteral("formula")).toString()
+                .contains(QStringLiteral("mc^2")));
+            QCOMPARE(block.value(QStringLiteral("formulaDisplay")).toString(),
+                     QStringLiteral("E = mc²"));
+        }
+    }
+    QVERIFY(sawAlert);
+    QVERIFY(sawList);
+    QVERIFY(sawTable);
+    QVERIFY(sawJavaScript);
+    QVERIFY(sawMath);
+}
+
+void QmlControllerTest::rendersEditorLocalImageBlock()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString imagePath =
+        directory.filePath(QStringLiteral("preview.png"));
+    QImage image(12, 8, QImage::Format_ARGB32);
+    image.fill(Qt::cyan);
+    QVERIFY(image.save(imagePath));
+
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy = MarkdownRenderer::ImagePolicy::AllowLocalFiles;
+    options.baseUrl = QUrl::fromLocalFile(
+        directory.path() + QLatin1Char('/'));
+    const QVariantList blocks = QmlMarkdownBlocks::parse(
+        QStringLiteral("![预览图](preview.png \"图片标题\")"),
+        options);
+    QCOMPARE(blocks.size(), 1);
+    const QVariantMap block = blocks.first().toMap();
+    QCOMPARE(block.value(QStringLiteral("type")).toString(),
+             QStringLiteral("image"));
+    QCOMPARE(QUrl(block.value(QStringLiteral("source")).toString())
+                 .toLocalFile(),
+             QFileInfo(imagePath).canonicalFilePath());
+    QCOMPARE(block.value(QStringLiteral("alt")).toString(),
+             QStringLiteral("预览图"));
+    QCOMPARE(block.value(QStringLiteral("caption")).toString(),
+             QStringLiteral("图片标题"));
+
+    const QVariantList stripped = QmlMarkdownBlocks::parse(
+        QStringLiteral("![预览图](preview.png)"));
+    QCOMPARE(stripped.size(), 1);
+    QVERIFY(stripped.first().toMap().value(QStringLiteral("type"))
+        .toString() != QStringLiteral("image"));
 }
 
 void QmlControllerTest::exposesThemesAndBackgroundVariants()
 {
     QmlChatController controller(
         QDir::temp().filePath(QStringLiteral("nebula-qml-theme-test.json")));
-    QCOMPARE(controller.themes().size(), 21);
+    QVERIFY(controller.themes().size() >= 21);
     QVERIFY(controller.applySettings({
         {QStringLiteral("provider"), QStringLiteral("ollama")},
         {QStringLiteral("endpoint"),

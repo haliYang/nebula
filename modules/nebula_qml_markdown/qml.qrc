@@ -1,1 +1,7 @@
-<RCC><qresource prefix="/qml"><file>qml/ChatScrollBar.qml</file></qresource></RCC>
+<RCC><qresource prefix="/qml">
+<file>qml/ChatScrollBar.qml</file>
+<file>qml/MarkdownContentView.qml</file>
+<file>qml/MarkdownBlock.qml</file>
+<file>qml/MarkdownCodeBlock.qml</file>
+<file>qml/MarkdownTableBlock.qml</file>
+</qresource></RCC>

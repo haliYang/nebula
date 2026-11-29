@@ -4,34 +4,47 @@ import QtQuick.Controls 2.15
 Item {
     id: root
 
-    property string html: ""
+    property var blocks: []
     property bool darkTheme: true
     property color backgroundColor: darkTheme ? "#0f161f" : "#ffffff"
     property color foregroundColor: darkTheme ? "#dce5f0" : "#273142"
     property color mutedColor: darkTheme ? "#8fa1b7" : "#64748b"
     property color accentColor: darkTheme ? "#7dd3fc" : "#0369a1"
     property color selectionColor: darkTheme ? "#245777" : "#b9dcff"
+    property color borderColor: darkTheme ? "#2b3b4d" : "#d8e0ea"
+    property color codeSurfaceColor: darkTheme ? "#111827" : "#f4f7fb"
+    property color codeTextColor: darkTheme ? "#f9a8d4" : "#9d174d"
+    property color successColor: darkTheme ? "#86efac" : "#15803d"
+    property color errorColor: darkTheme ? "#fda4af" : "#be123c"
     property string sansFamily: "Microsoft YaHei UI"
-    property int jumpPosition: -1
-    property int jumpSerial: 0
+    property string monoFamily: "Consolas"
+    property int bodyPixelSize: 14
+    property int codePixelSize: 13
+    property int radiusCard: 8
     property real scrollRatio: 0
     property int scrollSerial: 0
 
-    onJumpSerialChanged: {
-        if (jumpPosition < 0)
-            return
-        var target = content.positionToRectangle(jumpPosition)
-        var maximum = Math.max(0, viewport.contentHeight - viewport.height)
-        viewport.contentY = Math.max(0, Math.min(maximum, target.y))
-    }
+    readonly property var themeMap: ({
+        appText: foregroundColor,
+        appTextMuted: mutedColor,
+        appAccent: accentColor,
+        appSuccess: successColor,
+        appError: errorColor,
+        appBorder: borderColor,
+        appCodeSurface: codeSurfaceColor,
+        appCodeText: codeTextColor,
+        appSelection: selectionColor
+    })
 
     onScrollSerialChanged: {
         Qt.callLater(root.syncScrollPosition)
     }
 
     function syncScrollPosition() {
-        var maximum = Math.max(0, viewport.contentHeight - viewport.height)
-        viewport.contentY = maximum * Math.max(0, Math.min(1, scrollRatio))
+        var maximum = Math.max(
+            0, viewport.contentHeight - viewport.height)
+        viewport.contentY =
+            maximum * Math.max(0, Math.min(1, scrollRatio))
     }
 
     Rectangle {
@@ -43,10 +56,9 @@ Item {
         id: viewport
         objectName: "markdownViewport"
         anchors.fill: parent
-        anchors.margins: 18
         clip: true
         contentWidth: width
-        contentHeight: content.height
+        contentHeight: contentBody.height
         boundsBehavior: Flickable.StopAtBounds
 
         ScrollBar.vertical: ScrollBar {
@@ -69,22 +81,31 @@ Item {
             }
         }
 
-        TextEdit {
-            id: content
-            objectName: "markdownContent"
+        Item {
+            id: contentBody
             width: viewport.width
-            height: Math.max(contentHeight + 20, viewport.height)
-            text: root.html
-            textFormat: TextEdit.RichText
-            wrapMode: TextEdit.Wrap
-            readOnly: true
-            selectByMouse: true
-            selectByKeyboard: true
-            color: root.foregroundColor
-            selectionColor: root.selectionColor
-            font.family: root.sansFamily
-            font.pixelSize: 15
-            onLinkActivated: markdownEditor.openPreviewLink(link)
+            height: markdownContent.height + 36
+
+            MarkdownContentView {
+                id: markdownContent
+                objectName: "markdownContent"
+                x: Math.max(18, (parent.width - width) / 2)
+                y: 18
+                width: Math.min(parent.width - 36, 1100)
+                blocks: root.blocks
+                themeColors: root.themeMap
+                sansFamily: root.sansFamily
+                monoFamily: root.monoFamily
+                bodyPixelSize: root.bodyPixelSize
+                codePixelSize: root.codePixelSize
+                cardRadius: root.radiusCard
+                onLinkActivated:
+                    markdownEditor.openPreviewLink(link)
+                onCopyRequested:
+                    markdownEditor.copyPreviewText(text)
+                onTaskToggleRequested:
+                    markdownEditor.togglePreviewTask(taskIndex)
+            }
         }
     }
 }

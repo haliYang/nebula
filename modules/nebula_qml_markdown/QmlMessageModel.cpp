@@ -29,6 +29,8 @@ QVariant QmlMessageModel::data(const QModelIndex& index, int role) const
         return row.reasoningHtml;
     case Blocks:
         return row.blocks;
+    case ReasoningBlocks:
+        return row.reasoningBlocks;
     case PlainContent:
         return row.message.content;
     case PlainReasoning:
@@ -49,6 +51,7 @@ QHash<int, QByteArray> QmlMessageModel::roleNames() const
         {Html, "html"},
         {ReasoningHtml, "reasoningHtml"},
         {Blocks, "blocks"},
+        {ReasoningBlocks, "reasoningBlocks"},
         {PlainContent, "plainContent"},
         {PlainReasoning, "plainReasoning"},
         {IsError, "isError"},
@@ -68,6 +71,8 @@ void QmlMessageModel::setMessages(
         row.html = safeHtml(row.message.content);
         row.reasoningHtml = safeHtml(row.message.reasoning);
         row.blocks = QmlMarkdownBlocks::parse(row.message.content);
+        row.reasoningBlocks =
+            QmlMarkdownBlocks::parse(row.message.reasoning);
         row.streaming = index == streamingIndex;
         m_rows.append(row);
     }
@@ -89,7 +94,9 @@ void QmlMessageModel::updateMessage(
     }
     if (row.message.reasoning != message.reasoning) {
         row.reasoningHtml = safeHtml(message.reasoning);
-        changedRoles << ReasoningHtml << PlainReasoning;
+        row.reasoningBlocks =
+            QmlMarkdownBlocks::parse(message.reasoning);
+        changedRoles << ReasoningHtml << ReasoningBlocks << PlainReasoning;
     }
     if (row.message.error != message.error) {
         changedRoles << IsError;

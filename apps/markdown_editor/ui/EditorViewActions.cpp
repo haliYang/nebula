@@ -73,7 +73,7 @@ EditorViewActions::EditorViewActions(QObject* parent)
     m_renderMd4cAction = addRenderAction(tr("md4c + Qt"), 0);
     m_renderWebEngineAction =
         addRenderAction(tr("md4c + WebEngine"), 2);
-    m_renderQmlAction = addRenderAction(tr("QML 原生"), 3);
+    m_renderQmlAction = addRenderAction(tr("QML 增强"), 3);
     m_renderWebEngineAction->setChecked(true);
 
     m_navigationBarAction = addIconAction(

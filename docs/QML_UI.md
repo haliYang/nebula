@@ -21,24 +21,35 @@ WebEngine。它使用与独立 QML 前端相同的 md4c + QML 块渲染思路，
 ## QML 结构
 
 ```text
-src/qml/
-├── Main.qml                 # 主窗口、侧栏、消息列表和输入区
+apps/nebula-qml/qml/
+├── Main.qml                 # 独立 QML 主窗口、侧栏、消息流和输入区
 ├── ChatFeed.qml             # Widget 混合模式使用的完整消息流
-├── ChatScrollBar.qml        # 为变高消息委托实现的显式钳制滚动条
-├── NebulaComboBox.qml       # 主题感知下拉框和选项悬停样式
-├── QmlChatController.*      # 会话、网络、设置和主题桥接
-├── QmlChatFeedAdapter.*     # Widget 会话到共享 QML 消息流的适配层
-├── QmlMessageModel.*        # 面向 ListView 的消息角色模型
-└── QmlMarkdownBlocks.*      # 原生 Markdown 块解析与语法着色
+└── ...                      # 主题感知控件和设置页
+
+modules/nebula_qml_markdown/
+├── qml/MarkdownContentView.qml # 两个前端共享的内容入口
+├── qml/MarkdownBlock.qml       # 段落、标题、列表、引用、提示和公式
+├── qml/MarkdownCodeBlock.qml   # 代码语言栏、行数、复制和高亮
+├── qml/MarkdownTableBlock.qml  # 可换行 GFM 表格
+├── QmlMessageModel.*           # 正文和思考过程的消息角色模型
+├── QmlMarkdownBlocks.*         # 语义块解析
+├── QmlMarkdownFormatter.*      # 主题化行内 HTML 与公式降级
+└── QmlSyntaxHighlighter.*      # 不依赖 highlight.js 的轻量高亮
 ```
 
 `QmlMessageModel` 对流式回答使用 `dataChanged` 增量更新，避免每个 token
 都重置整个 ListView。Markdown 由 md4c 先做安全解析，再由
-`QmlMarkdownBlocks` 拆分成标题、段落、引用、列表、代码和表格块：
+`QmlMarkdownBlocks` 拆分成标题、段落、引用、提示、嵌套/任务列表、代码、
+表格、公式和分隔线块。两个 QML 页面共享 `MarkdownContentView`，不再各自
+维护一套块渲染代码：
 
 - 标题、段落、强调和链接使用可选择 QML RichText。
-- 代码块使用独立卡片、语言栏、复制按钮、保留换行缩进和主题化语法着色。
-- GFM 表格拆成真实 QML 行列单元格，包含边框、表头和斑马纹。
+- 代码块使用独立卡片、语言标签、行数、复制按钮、保留空白和主题化语法
+  着色；支持常见 C/C++、QML、JS/TS、Python、Shell、SQL、JSON、CMake 等语言。
+- GFM 表格拆成真实 QML 行列单元格，包含边框、表头、对齐和斑马纹。
+- GitHub Alert（NOTE/TIP/IMPORTANT/WARNING/CAUTION）使用独立提示卡片。
+- 行内与块级公式把常用 LaTeX 命令转换为 Unicode；完整 KaTeX 排版仍由
+  WebEngine 后端提供。
 - 用户消息和助手消息都使用同一套块渲染规则。
 
 ## 功能

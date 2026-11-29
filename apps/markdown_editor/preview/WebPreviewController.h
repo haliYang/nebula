@@ -32,6 +32,16 @@ public:
     void renderMarkdown(
         const QString& markdown,
         const MarkdownRenderer::RenderOptions& options);
+    void renderHtmlDocument(
+        const QString& html,
+        const QUrl& baseUrl);
+    void goBack();
+    bool canGoBack() const;
+    void goForward();
+    bool canGoForward() const;
+    void reload();
+    void reloadSource();
+    void navigateTo(const QUrl& url);
     void startFastPreviewFromSource(
         const QString& markdown,
         bool autoAppend,
@@ -84,4 +94,6 @@ private:
     bool m_fastAutoAppend = false;
     int m_fastAppendBatchRemaining = 0;
     MarkdownRenderer::RenderOptions m_renderOptions;
+    QString m_htmlSource;
+    QUrl m_htmlSourceBaseUrl;
 };

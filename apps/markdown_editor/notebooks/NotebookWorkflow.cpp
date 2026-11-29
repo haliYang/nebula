@@ -1,6 +1,8 @@
 #include "NotebookWorkflow.h"
 
 #include "NotebookRepository.h"
+#include "NewNoteDialog.h"
+#include "../document/DocumentTypes.h"
 
 #include <QDir>
 #include <QFile>
@@ -181,17 +183,18 @@ void NotebookWorkflow::createNote()
     if (parentPath.isEmpty()) {
         return;
     }
-    bool accepted = false;
-    QString name = QInputDialog::getText(
-        m_dialogParent, tr("新建笔记"), tr("笔记名称："),
-        QLineEdit::Normal, tr("新笔记"), &accepted).trimmed();
-    if (!accepted || name.isEmpty()) {
+    QString name;
+    DocumentWorkspace::Type type =
+        DocumentWorkspace::Type::Markdown;
+    if (!NewNoteDialog::getNoteInfo(
+            m_dialogParent, &name, &type, tr("新笔记"))) {
         return;
     }
     name = safeEntryName(name);
-    if (!name.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive)) {
-        name += QStringLiteral(".md");
+    if (name.isEmpty()) {
+        return;
     }
+    name = DocumentTypes::normalizedFileName(name, type);
     const QString path = QDir(parentPath).filePath(name);
     if (QFileInfo::exists(path)) {
         QMessageBox::information(
@@ -208,7 +211,7 @@ void NotebookWorkflow::createNote()
         return;
     }
     const QString title = QFileInfo(name).completeBaseName();
-    file.write(QStringLiteral("# %1\n\n").arg(title).toUtf8());
+    file.write(DocumentTypes::defaultContent(type, title).toUtf8());
     if (!file.commit()) {
         return;
     }
@@ -271,11 +274,15 @@ void NotebookWorkflow::renameItem(
                 : QLatin1Char('.') + oldInfo.suffix();
         } else if (suffix != QStringLiteral("md")
                    && suffix != QStringLiteral("markdown")
-                   && suffix != QStringLiteral("mdown")) {
+                   && suffix != QStringLiteral("mdown")
+                   && suffix != QStringLiteral("html")
+                   && suffix != QStringLiteral("htm")
+                   && suffix != QStringLiteral("txt")
+                   && suffix != QStringLiteral("text")) {
             QMessageBox::warning(
                 m_dialogParent, tr("无法重命名"),
-                tr("Markdown 笔记必须使用 .md、.markdown "
-                   "或 .mdown 扩展名。"));
+                tr("笔记必须使用 .md、.markdown、.mdown、"
+                   ".html、.htm 或 .txt 扩展名。"));
             return;
         }
     }

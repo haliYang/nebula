@@ -63,7 +63,7 @@ int main(int argc, char* argv[])
 
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Nebula Markdown Editor"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("1.1.0"));
     QCoreApplication::setOrganizationName(QStringLiteral("Nebula"));
     app.setProperty(
         "nebula.markdownEditor.sessionEnabled",
@@ -157,6 +157,8 @@ int main(int argc, char* argv[])
     const QString newTabs = argumentValue(
         app.arguments(), QStringLiteral("--new-tabs"));
     if (!newTabs.isEmpty()) {
+        app.setProperty(
+            "nebula.markdownEditor.nonInteractiveNewDocument", true);
         QTimer::singleShot(120, &window, [&window, newTabs] {
             QAction* action = window.findChild<QAction*>(
                 QStringLiteral("NewDocumentAction"));

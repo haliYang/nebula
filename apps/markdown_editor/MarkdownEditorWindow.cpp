@@ -1,6 +1,7 @@
 #include "MarkdownEditorWindow.h"
 
 #include "MarkdownHighlighter.h"
+#include "HtmlHighlighter.h"
 #include "MarkdownTextEdit.h"
 #include "HeadingTreeWidget.h"
 #include "ThemeBackgroundWidget.h"
@@ -9,9 +10,11 @@
 #include "ai/SharedAiConfig.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
 #include "export/MarkdownExportService.h"
 #include "notebooks/NotebookPanel.h"
 #include "notebooks/NotebookWorkflow.h"
+#include "notebooks/NewNoteDialog.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewCoordinator.h"
@@ -173,6 +176,17 @@ bool isDarkTheme()
         "#0F1217").lightnessF() < 0.5;
 }
 
+int pointTokenToPixels(const QString& value, int fallbackPixels)
+{
+    QString copy = value;
+    copy.remove(QStringLiteral("pt"), Qt::CaseInsensitive);
+    bool ok = false;
+    const qreal points = copy.trimmed().toDouble(&ok);
+    return ok && points > 0
+        ? qMax(1, qRound(points * 4.0 / 3.0))
+        : fallbackPixels;
+}
+
 PreviewStyle currentPreviewStyle(bool darkTheme)
 {
     PreviewStyle style;
@@ -190,6 +204,12 @@ PreviewStyle currentPreviewStyle(bool darkTheme)
         QStringLiteral("appCodeSurface"), "#111827");
     style.codeText = themeColor(
         QStringLiteral("appCodeText"), "#F9A8D4");
+    style.border = themeColor(
+        QStringLiteral("appBorder"), "#344052");
+    style.success = themeColor(
+        QStringLiteral("appSuccess"), "#76D7B3");
+    style.error = themeColor(
+        QStringLiteral("appError"), "#FFAAA8");
     style.sansFamily =
         DesignThemeManager::instance()->stringValue(
             QStringLiteral("typography.familySans"),
@@ -202,6 +222,13 @@ PreviewStyle currentPreviewStyle(bool darkTheme)
         DesignThemeManager::instance()->stringValue(
             QStringLiteral("typography.sizeBody"),
             QStringLiteral("10pt"));
+    style.bodyPixelSize =
+        pointTokenToPixels(style.bodySize, 14);
+    style.codePixelSize = pointTokenToPixels(
+        DesignThemeManager::instance()->stringValue(
+            QStringLiteral("typography.sizeCode"),
+            QStringLiteral("10pt")),
+        13);
     style.darkTheme = darkTheme;
     return style;
 }
@@ -256,13 +283,10 @@ constexpr int kHeadingLineRole = Qt::UserRole;
 constexpr int kHeadingIndexRole = Qt::UserRole + 1;
 constexpr int kHeadingLevelRole = Qt::UserRole + 2;
 
-bool isMarkdownFile(const QFileInfo& fileInfo)
+bool isEditableDocumentFile(const QFileInfo& fileInfo)
 {
-    const QString suffix = fileInfo.suffix().toLower();
-    return fileInfo.isFile()
-        && (suffix == QStringLiteral("md")
-            || suffix == QStringLiteral("markdown")
-            || suffix == QStringLiteral("mdown"));
+    return DocumentTypes::isSupportedPath(
+        fileInfo.absoluteFilePath());
 }
 
 QStringList markdownFilesFromMimeData(const QMimeData* mimeData)
@@ -277,7 +301,7 @@ QStringList markdownFilesFromMimeData(const QMimeData* mimeData)
             continue;
         }
         const QFileInfo fileInfo(url.toLocalFile());
-        if (isMarkdownFile(fileInfo)) {
+        if (isEditableDocumentFile(fileInfo)) {
             filePaths.append(fileInfo.absoluteFilePath());
         }
     }
@@ -551,6 +575,8 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
     stream.setEncoding(QStringConverter::Utf8);
 #endif
     const QString content = stream.readAll();
+    const DocumentTabType openedType =
+        DocumentTypes::fromPath(absolutePath);
 
     if (content.size() > kChunkedLoadCharacterLimit) {
         const QString title = QFileInfo(filePath).fileName();
@@ -559,16 +585,20 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
             absolutePath,
             title,
             true,
-            DocumentTabType::Markdown,
+            openedType,
             QString(),
             true);
         DocumentTab* tab = m_documentWorkspace->at(index);
         const quint64 loadSerial = m_documentWorkspace->beginLargeLoad(
             index, content, kInitialLoadChunkCharacters);
-        m_previewCoordinator->startFastPreviewFromSource(
-            content,
-            content.size() <= kAutomaticPreviewCharacterLimit,
-            renderOptions());
+        if (openedType == DocumentTabType::Markdown
+            && m_previewCoordinator->backend()
+                == MarkdownRenderer::Backend::WebEngine) {
+            m_previewCoordinator->startFastPreviewFromSource(
+                content,
+                content.size() <= kAutomaticPreviewCharacterLimit,
+                renderOptions());
+        }
         showLoadingDocumentPreviewHint(
             tab->loadOffset * 100 / qMax(1, content.size()));
         statusBar()->showMessage(
@@ -583,7 +613,8 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
     }
 
     addDocumentTab(
-        content, absolutePath, QFileInfo(filePath).fileName());
+        content, absolutePath, QFileInfo(filePath).fileName(),
+        true, openedType);
     statusBar()->showMessage(
         tr("已打开 %1").arg(QFileInfo(filePath).fileName()), 3000);
     return true;
@@ -644,7 +675,9 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
         m_outlineNeedsRefresh = true;
         m_previewStale = true;
         if (isPreviewVisible()) {
-            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine
+            if (tab->type == DocumentTabType::Markdown
+                && m_previewCoordinator->backend()
+                    == MarkdownRenderer::Backend::WebEngine
                 && m_previewCoordinator->fastRenderedCount() > 0) {
                 m_previewStale = false;
                 if (m_outlineDock && m_outlineDock->isVisible()) {
@@ -673,6 +706,16 @@ void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
                && isPreviewVisible()) {
         m_previewCoordinator->openInternalAnchor(url.fragment());
     }
+}
+
+void MarkdownEditorWindow::copyPreviewText(const QString& text)
+{
+    QApplication::clipboard()->setText(text);
+}
+
+void MarkdownEditorWindow::togglePreviewTask(int taskIndex)
+{
+    toggleTaskAtIndex(taskIndex);
 }
 
 void MarkdownEditorWindow::closeEvent(QCloseEvent* event)
@@ -725,6 +768,26 @@ bool MarkdownEditorWindow::nativeEvent(
 bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type eventType = event->type();
+    if (eventType == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const DocumentTab* activeTab =
+            m_documentWorkspace->at(
+                m_documentWorkspace->currentIndex());
+        if (activeTab
+            && activeTab->type == DocumentTabType::Html
+            && keyEvent->modifiers().testFlag(Qt::AltModifier)) {
+            if (keyEvent->key() == Qt::Key_Left
+                && m_previewCoordinator->canGoBack()) {
+                m_previewCoordinator->goBack();
+                return true;
+            }
+            if (keyEvent->key() == Qt::Key_Right
+                && m_previewCoordinator->canGoForward()) {
+                m_previewCoordinator->goForward();
+                return true;
+            }
+        }
+    }
     if (eventType == QEvent::DragEnter
         || eventType == QEvent::DragMove
         || eventType == QEvent::Drop) {
@@ -737,7 +800,7 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
                     openDroppedMarkdownFiles(dropEvent->mimeData());
                 } else if (eventType == QEvent::DragEnter) {
                     statusBar()->showMessage(
-                        tr("松开以在新的标签页中打开 Markdown 文件"), 2000);
+                        tr("松开以在新的标签页中打开文档"), 2000);
                 }
                 return true;
             }
@@ -757,7 +820,7 @@ void MarkdownEditorWindow::dragEnterEvent(QDragEnterEvent* event)
     if (!markdownFilesFromMimeData(event->mimeData()).isEmpty()) {
         event->acceptProposedAction();
         statusBar()->showMessage(
-            tr("松开以在新的标签页中打开 Markdown 文件"), 2000);
+            tr("松开以在新的标签页中打开文档"), 2000);
         return;
     }
     QMainWindow::dragEnterEvent(event);
@@ -797,9 +860,9 @@ void MarkdownEditorWindow::createActions()
     connect(m_openAction, &QAction::triggered, this, [this] {
         const QString path = QFileDialog::getOpenFileName(
             this,
-            tr("打开 Markdown 文件"),
+            tr("打开文档"),
             m_documentWorkspace->currentFilePath().isEmpty() ? QString() : QFileInfo(m_documentWorkspace->currentFilePath()).path(),
-            tr("Markdown 文件 (*.md *.markdown *.mdown);;文本文件 (*.txt);;所有文件 (*)"));
+            DocumentTypes::fileFilter());
         if (!path.isEmpty()) {
             const QString previousFile = m_documentWorkspace->currentFilePath();
             if (!openMarkdownFile(path)) {
@@ -1364,10 +1427,14 @@ void MarkdownEditorWindow::updateDocumentPathsAfterRename(
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
         m_documentTabsController->updateTab(index);
     }
-    if (const DocumentTab* current =
+    if (DocumentTab* current =
             m_documentWorkspace->at(
                 m_documentWorkspace->currentIndex())) {
         m_documentWorkspace->setCurrentFilePath(current->filePath);
+        configureDocumentHighlighter(current);
+        m_highlighter = current->highlighter;
+        m_htmlHighlighter = current->htmlHighlighter;
+        applyHighlighterTheme();
     }
     updateWindowTitle();
     m_documentTabsController->refreshOpenDocuments();
@@ -1411,7 +1478,7 @@ void MarkdownEditorWindow::openDroppedMarkdownFiles(const QMimeData* mimeData)
     }
     if (openedCount > 1) {
         statusBar()->showMessage(
-            tr("已打开 %1 个 Markdown 文件").arg(openedCount), 3000);
+            tr("已打开 %1 个文档").arg(openedCount), 3000);
     }
 }
 
@@ -1809,9 +1876,6 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_previewCoordinator,
             &PreviewCoordinator::mermaidExportRequested,
             this, &MarkdownEditorWindow::exportMermaidSvg);
-    connect(m_previewCoordinator,
-            &PreviewCoordinator::qmlResizeRenderRequested,
-            this, &MarkdownEditorWindow::schedulePreview);
     m_editorPane->layout()->addWidget(m_editor);
     m_previewPane->layout()->addWidget(
         m_previewCoordinator->widget());
@@ -2014,7 +2078,7 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                 }
                 DocumentTab* tab = m_documentWorkspace->at(tabIndex);
                 if (tab->loading
-                    || tab->type != DocumentTabType::Markdown) {
+                    || !DocumentTypes::isEditable(tab->type)) {
                     return;
                 }
                 m_documentWorkspace->setCurrentDirty(true);
@@ -2023,6 +2087,35 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                 m_documentTabsController->updateTab(tabIndex);
                 updateWindowTitle();
             });
+}
+
+void MarkdownEditorWindow::configureDocumentHighlighter(
+    DocumentTab* tab)
+{
+    if (!tab || tab->loading
+        || tab->document->characterCount()
+            > kSyntaxHighlightCharacterLimit) {
+        return;
+    }
+    if (tab->type != DocumentTabType::Markdown
+        && tab->highlighter) {
+        delete tab->highlighter;
+        tab->highlighter = nullptr;
+    }
+    if (tab->type != DocumentTabType::Html
+        && tab->htmlHighlighter) {
+        delete tab->htmlHighlighter;
+        tab->htmlHighlighter = nullptr;
+    }
+    if (tab->type == DocumentTabType::Markdown
+        && !tab->highlighter) {
+        tab->highlighter =
+            new MarkdownHighlighter(tab->document);
+    } else if (tab->type == DocumentTabType::Html
+               && !tab->htmlHighlighter) {
+        tab->htmlHighlighter =
+            new HtmlHighlighter(tab->document);
+    }
 }
 
 void MarkdownEditorWindow::storeActiveDocumentState()
@@ -2053,12 +2146,9 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     DocumentTab* tab = m_documentWorkspace->at(index);
     m_switchingDocument = true;
     m_editor->setDocument(tab->document);
-    if (!tab->loading && !tab->highlighter
-        && tab->document->characterCount()
-            <= kSyntaxHighlightCharacterLimit) {
-        tab->highlighter = new MarkdownHighlighter(tab->document);
-    }
+    configureDocumentHighlighter(tab);
     m_highlighter = tab->highlighter;
+    m_htmlHighlighter = tab->htmlHighlighter;
     m_documentWorkspace->setCurrentIndex(index);
     m_documentWorkspace->setCurrentFilePath(tab->filePath);
     m_documentWorkspace->setCurrentSavedContent(tab->savedContent);
@@ -2069,7 +2159,15 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         tab->type == DocumentTabType::Settings;
     const bool markdownDocument =
         tab->type == DocumentTabType::Markdown;
-    m_editor->setReadOnly(!markdownDocument || tab->loading);
+    const bool editableDocument =
+        DocumentTypes::isEditable(tab->type);
+    m_editor->setReadOnly(!editableDocument || tab->loading);
+    m_editor->setPlaceholderText(
+        markdownDocument
+            ? tr("从这里开始写 Markdown，右侧会实时预览...")
+            : (tab->type == DocumentTabType::Html
+                   ? tr("编写 HTML 页面，右侧 WebEngine 会渲染结果...")
+                   : tr("输入纯文本内容...")));
     m_conversationPanel->composerWidget()->setVisible(
         aiConversation);
     if (m_splitter) {
@@ -2079,13 +2177,17 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         m_settingsPage->setVisible(settingsTab);
     }
     if (m_editorHeaderLayout && m_editorHeaderLayout->parentWidget()) {
-        m_editorHeaderLayout->parentWidget()->setVisible(markdownDocument);
+        m_editorHeaderLayout->parentWidget()->setVisible(
+            editableDocument);
+    }
+    if (m_formatToolBar) {
+        m_formatToolBar->setVisible(markdownDocument);
     }
     if (m_saveAction) {
-        m_saveAction->setEnabled(markdownDocument);
+        m_saveAction->setEnabled(editableDocument);
     }
     if (m_saveAsAction) {
-        m_saveAsAction->setEnabled(markdownDocument);
+        m_saveAsAction->setEnabled(editableDocument);
     }
     if (aiConversation) {
         m_conversationController->selectConversation(
@@ -2118,7 +2220,9 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     } else {
         m_previewStale = true;
         if (tab->loading) {
-            if (m_previewCoordinator->backend() == MarkdownRenderer::Backend::WebEngine
+            if (tab->type == DocumentTabType::Markdown
+                && m_previewCoordinator->backend()
+                    == MarkdownRenderer::Backend::WebEngine
                 && !tab->loadContent.isEmpty()) {
                 m_previewCoordinator->startFastPreviewFromSource(
                     tab->loadContent,
@@ -2160,9 +2264,20 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     }
 
     if (m_documentWorkspace->count() == 1) {
+        DocumentTab* reset = m_documentWorkspace->at(0);
+        if (reset && reset->htmlHighlighter) {
+            delete reset->htmlHighlighter;
+            reset->htmlHighlighter = nullptr;
+        }
         m_switchingDocument = true;
-        m_documentWorkspace->resetTab(0, m_editor->font());
+        reset = m_documentWorkspace->resetTab(0, m_editor->font());
         m_switchingDocument = false;
+        if (reset && !reset->highlighter) {
+            reset->highlighter =
+                new MarkdownHighlighter(reset->document);
+        }
+        m_highlighter = reset ? reset->highlighter : nullptr;
+        m_htmlHighlighter = nullptr;
         m_documentWorkspace->currentFilePath().clear();
         m_documentWorkspace->setCurrentSavedContent(QString());
         m_documentWorkspace->setCurrentDirty(false);
@@ -2173,6 +2288,9 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
         }
         if (m_editorHeaderLayout && m_editorHeaderLayout->parentWidget()) {
             m_editorHeaderLayout->parentWidget()->show();
+        }
+        if (m_formatToolBar) {
+            m_formatToolBar->show();
         }
         if (m_settingsPage) {
             m_settingsPage->hide();
@@ -2230,16 +2348,26 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
 
 void MarkdownEditorWindow::applyHighlighterTheme()
 {
-    if (!m_highlighter) {
-        return;
+    const QColor text =
+        themeColor(QStringLiteral("appText"), "#E8EDF5");
+    const QColor accent =
+        themeColor(QStringLiteral("appAccent"), "#84B4FF");
+    const QColor muted =
+        themeColor(QStringLiteral("appTextMuted"), "#9AA7B8");
+    const QColor code =
+        themeColor(QStringLiteral("appCodeText"), "#F9A8D4");
+    const QColor success =
+        themeColor(QStringLiteral("appSuccess"), "#76D7B3");
+    const QColor codeBackground =
+        themeColor(QStringLiteral("appCodeSurface"), "#111827");
+    if (m_highlighter) {
+        m_highlighter->setThemePalette(
+            text, accent, muted, code, success, codeBackground);
     }
-    m_highlighter->setThemePalette(
-        themeColor(QStringLiteral("appText"), "#E8EDF5"),
-        themeColor(QStringLiteral("appAccent"), "#84B4FF"),
-        themeColor(QStringLiteral("appTextMuted"), "#9AA7B8"),
-        themeColor(QStringLiteral("appCodeText"), "#F9A8D4"),
-        themeColor(QStringLiteral("appSuccess"), "#76D7B3"),
-        themeColor(QStringLiteral("appCodeSurface"), "#111827"));
+    if (m_htmlHighlighter) {
+        m_htmlHighlighter->setThemePalette(
+            text, accent, muted, code, success, codeBackground);
+    }
 }
 
 bool MarkdownEditorWindow::maybeSaveAll()
@@ -2286,14 +2414,12 @@ void MarkdownEditorWindow::saveSession()
             session.activeTab = session.tabs.size();
         }
         DocumentSessionTab savedTab;
-        savedTab.type =
-            tab->type == DocumentTabType::AiConversation
-            ? QStringLiteral("ai") : QStringLiteral("markdown");
+        savedTab.type = DocumentTypes::id(tab->type);
         savedTab.conversationId = tab->conversationId;
         savedTab.title = tab->title;
         savedTab.filePath = tab->filePath;
         const bool needsStoredContent =
-            tab->type == DocumentTabType::Markdown
+            DocumentTypes::isEditable(tab->type)
             && (tab->dirty || tab->filePath.isEmpty());
         if (needsStoredContent) {
             savedTab.content = tab->document->toPlainText();
@@ -2332,6 +2458,11 @@ bool MarkdownEditorWindow::restoreSession()
         for (const DocumentSessionTab& savedTab : session.tabs) {
             const bool aiConversation =
                 savedTab.type == QStringLiteral("ai");
+            const DocumentTabType restoredType = aiConversation
+                ? DocumentTabType::AiConversation
+                : DocumentTypes::fromId(
+                      savedTab.type,
+                      DocumentTypes::fromPath(savedTab.filePath));
             const QString& conversationId = savedTab.conversationId;
             const QString& title = savedTab.title;
             const QString& filePath = savedTab.filePath;
@@ -2379,9 +2510,7 @@ bool MarkdownEditorWindow::restoreSession()
                     : content,
                 aiConversation ? QString() : filePath,
                 aiConversation ? QStringLiteral("NEBULA") : title, false,
-                aiConversation
-                    ? DocumentTabType::AiConversation
-                    : DocumentTabType::Markdown,
+                restoredType,
                 aiConversation ? conversationId : QString(),
                 chunkedLoad);
             DocumentTab* tab = m_documentWorkspace->at(index);
@@ -2733,6 +2862,10 @@ void MarkdownEditorWindow::applyTheme()
         m_highlighter->setThemePalette(
             text, accent, muted, codeText, success, codeBackground);
     }
+    if (m_htmlHighlighter) {
+        m_htmlHighlighter->setThemePalette(
+            text, accent, muted, codeText, success, codeBackground);
+    }
     m_editor->setThemeColors(
         hover.alpha() == 0 ? raised : hover,
         muted,
@@ -3055,9 +3188,14 @@ void MarkdownEditorWindow::exportPdf()
 void MarkdownEditorWindow::updateHeadingOutline()
 {
     m_largeOutlinePlaceholderShown = false;
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
     const QVector<MarkdownOutline::Entry> entries =
-        MarkdownOutline::parse(
-            m_editor->toPlainText(), tr("未命名标题"));
+        activeTab && activeTab->type == DocumentTabType::Markdown
+        ? MarkdownOutline::parse(
+              m_editor->toPlainText(), tr("未命名标题"))
+        : QVector<MarkdownOutline::Entry>();
 
     bool unchanged = entries.size() == m_outlineEntries.size();
     for (int index = 0; unchanged && index < entries.size(); ++index) {
@@ -3097,7 +3235,11 @@ void MarkdownEditorWindow::updateHeadingOutline()
     }
     if (m_outlineEntries.isEmpty()) {
         auto* empty = new QTreeWidgetItem(m_outlineTree);
-        empty->setText(0, tr("当前文档没有标题"));
+        empty->setText(
+            0,
+            activeTab && activeTab->type == DocumentTabType::Markdown
+                ? tr("当前文档没有标题")
+                : tr("当前文档类型不提供 Markdown 大纲"));
         empty->setFlags(Qt::NoItemFlags);
     }
     m_outlineTree->expandAll();
@@ -3164,7 +3306,21 @@ void MarkdownEditorWindow::renderPreview()
         m_previewStale = true;
         return;
     }
-    const QString markdown = m_editor->toPlainText();
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const QString markdown = activeTab && activeTab->document
+        ? activeTab->document->toPlainText()
+        : m_editor->toPlainText();
+    const DocumentTabType activeType =
+        activeTab ? activeTab->type : DocumentTabType::Markdown;
+    PreviewContentType previewType =
+        PreviewContentType::Markdown;
+    if (activeType == DocumentTabType::Html) {
+        previewType = PreviewContentType::Html;
+    } else if (activeType == DocumentTabType::Text) {
+        previewType = PreviewContentType::Text;
+    }
     QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
     const int maximum = editorScrollBar->maximum();
     const qreal scrollRatio = maximum > 0
@@ -3175,39 +3331,54 @@ void MarkdownEditorWindow::renderPreview()
         : 0.0;
     m_previewCoordinator->render(
         markdown, renderOptions(),
-        currentPreviewStyle(m_darkTheme), scrollRatio);
+        currentPreviewStyle(m_darkTheme), scrollRatio,
+        previewType);
     m_previewStale = false;
 
     QString backendName;
-    switch (m_previewCoordinator->backend()) {
-    case MarkdownRenderer::Backend::QtMarkdown:
-        backendName = tr("Qt 原生");
-        break;
-    case MarkdownRenderer::Backend::WebEngine:
-        backendName =
-            m_previewCoordinator->isFastMode()
-            ? tr("md4c + WebEngine（快速）")
-            : tr("md4c + WebEngine");
-        break;
-    case MarkdownRenderer::Backend::QmlNative:
-        backendName = tr("QML 原生");
-        break;
-    case MarkdownRenderer::Backend::Md4c:
-    default:
-        backendName = tr("md4c + Qt");
-        break;
+    if (activeType == DocumentTabType::Html) {
+        backendName = tr("HTML + WebEngine");
+    } else if (activeType == DocumentTabType::Text) {
+        backendName = tr("纯文本");
+    } else {
+        switch (m_previewCoordinator->backend()) {
+        case MarkdownRenderer::Backend::QtMarkdown:
+            backendName = tr("Qt 原生");
+            break;
+        case MarkdownRenderer::Backend::WebEngine:
+            backendName =
+                m_previewCoordinator->isFastMode()
+                ? tr("md4c + WebEngine（快速）")
+                : tr("md4c + WebEngine");
+            break;
+        case MarkdownRenderer::Backend::QmlNative:
+            backendName = tr("QML 增强");
+            break;
+        case MarkdownRenderer::Backend::Md4c:
+        default:
+            backendName = tr("md4c + Qt");
+            break;
+        }
     }
     m_rendererLabel->setText(
-        tr("Markdown: %1").arg(backendName));
+        activeType == DocumentTabType::Markdown
+            ? tr("Markdown: %1").arg(backendName)
+            : backendName);
     m_rendererLabel->setToolTip(
         tr("当前后端：%1").arg(backendName));
 }
 void MarkdownEditorWindow::applyRenderBackend(
     MarkdownRenderer::Backend backend)
 {
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const bool htmlDocument =
+        activeTab && activeTab->type == DocumentTabType::Html;
     m_previewCoordinator->setBackend(backend);
     MarkdownRenderer::setActiveBackend(backend);
-    if (backend != MarkdownRenderer::Backend::WebEngine) {
+    if (backend != MarkdownRenderer::Backend::WebEngine
+        && !htmlDocument) {
         m_previewCoordinator->showDevTools(false);
         if (m_devToolsAction) {
             const QSignalBlocker blocker(m_devToolsAction);
@@ -3224,7 +3395,14 @@ void MarkdownEditorWindow::applyRenderBackend(
 
 void MarkdownEditorWindow::toggleWebEngineDevTools()
 {
-    if (m_previewCoordinator->backend() != MarkdownRenderer::Backend::WebEngine) {
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const bool htmlDocument =
+        activeTab && activeTab->type == DocumentTabType::Html;
+    if (m_previewCoordinator->backend()
+            != MarkdownRenderer::Backend::WebEngine
+        && !htmlDocument) {
         if (m_devToolsAction) {
             const QSignalBlocker blocker(m_devToolsAction);
             m_devToolsAction->setChecked(false);
@@ -3261,9 +3439,28 @@ MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
 
 void MarkdownEditorWindow::newDocument()
 {
-    addDocumentTab(QString(), QString());
+    if (qApp->property(
+            "nebula.markdownEditor.nonInteractiveNewDocument").toBool()) {
+        addDocumentTab(QString(), QString());
+        m_editor->setFocus();
+        statusBar()->showMessage(tr("已新建标签页"), 2000);
+        return;
+    }
+
+    QString name;
+    DocumentTabType type = DocumentTabType::Markdown;
+    if (!NewNoteDialog::getNoteInfo(
+            this, &name, &type, tr("未命名"))) {
+        return;
+    }
+    const QString title =
+        QFileInfo(name).completeBaseName();
+    addDocumentTab(
+        DocumentTypes::defaultContent(type, title),
+        QString(), name, true, type);
     m_editor->setFocus();
-    statusBar()->showMessage(tr("已新建标签页"), 2000);
+    statusBar()->showMessage(
+        tr("已新建%1").arg(DocumentTypes::label(type)), 2000);
 }
 
 bool MarkdownEditorWindow::saveDocument()
@@ -3276,24 +3473,33 @@ bool MarkdownEditorWindow::saveDocument()
 
 bool MarkdownEditorWindow::saveDocumentAs()
 {
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const DocumentTabType type = activeTab
+        ? activeTab->type : DocumentTabType::Markdown;
+    const QString extension = DocumentTypes::extension(type);
     QString suggested = m_documentWorkspace->currentFilePath();
     if (suggested.isEmpty()) {
         const QString documents = QFileInfo(
             QStandardPaths::writableLocation(
                 QStandardPaths::DocumentsLocation)).absoluteFilePath();
-        suggested = documents + QStringLiteral("/未命名.md");
+        suggested = documents + QStringLiteral("/未命名")
+            + extension;
     }
 
     QString filePath = QFileDialog::getSaveFileName(
         this,
-        tr("保存 Markdown 文件"),
+        tr("保存%1").arg(DocumentTypes::label(type)),
         suggested,
-        tr("Markdown 文件 (*.md);;所有文件 (*)"));
+        tr("%1 (*%2);;%3")
+            .arg(DocumentTypes::label(type), extension,
+                 DocumentTypes::fileFilter()));
     if (filePath.isEmpty()) {
         return false;
     }
     if (QFileInfo(filePath).suffix().isEmpty()) {
-        filePath += QStringLiteral(".md");
+        filePath += extension;
     }
     return writeDocument(filePath);
 }
