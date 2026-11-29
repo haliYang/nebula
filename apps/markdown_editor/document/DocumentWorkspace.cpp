@@ -221,6 +221,45 @@ void DocumentWorkspace::setCurrentIndex(int index)
         ? index : -1;
 }
 
+QString DocumentWorkspace::currentFilePath() const
+{
+    const Tab* tab = at(currentIndex());
+    return tab ? tab->filePath : QString();
+}
+
+void DocumentWorkspace::setCurrentFilePath(const QString& filePath)
+{
+    if (Tab* tab = at(currentIndex())) {
+        tab->filePath = filePath;
+    }
+}
+
+QString DocumentWorkspace::currentSavedContent() const
+{
+    const Tab* tab = at(currentIndex());
+    return tab ? tab->savedContent : QString();
+}
+
+void DocumentWorkspace::setCurrentSavedContent(const QString& content)
+{
+    if (Tab* tab = at(currentIndex())) {
+        tab->savedContent = content;
+    }
+}
+
+bool DocumentWorkspace::currentDirty() const
+{
+    const Tab* tab = at(currentIndex());
+    return tab && tab->dirty;
+}
+
+void DocumentWorkspace::setCurrentDirty(bool dirty)
+{
+    if (Tab* tab = at(currentIndex())) {
+        tab->dirty = dirty;
+    }
+}
+
 quint64 DocumentWorkspace::beginLargeLoad(
     int index,
     const QString& content,

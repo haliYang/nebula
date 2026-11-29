@@ -63,6 +63,12 @@ public:
 
     int currentIndex() const;
     void setCurrentIndex(int index);
+    QString currentFilePath() const;
+    void setCurrentFilePath(const QString& filePath);
+    QString currentSavedContent() const;
+    void setCurrentSavedContent(const QString& content);
+    bool currentDirty() const;
+    void setCurrentDirty(bool dirty);
 
     quint64 beginLargeLoad(
         int index,

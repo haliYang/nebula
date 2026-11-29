@@ -320,6 +320,13 @@ void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
              QStringLiteral("未命名 1.md"));
     workspace.setCurrentIndex(second);
     QCOMPARE(workspace.currentIndex(), second);
+    workspace.setCurrentFilePath(filePath);
+    workspace.setCurrentSavedContent(QStringLiteral("# Saved"));
+    workspace.setCurrentDirty(true);
+    QCOMPARE(workspace.currentFilePath(), filePath);
+    QCOMPARE(
+        workspace.currentSavedContent(), QStringLiteral("# Saved"));
+    QVERIFY(workspace.currentDirty());
 
     const quint64 loadSerial = workspace.beginLargeLoad(
         second, QStringLiteral("# Full document"), 6);

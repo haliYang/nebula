@@ -284,8 +284,6 @@ private:
     bool m_switchingDocument = false;
     DocumentTabsController* m_documentTabsController = nullptr;
 
-    QString m_currentFile;
-    QString m_savedContent;
     AppConfig m_aiConfig;
     LayoutMode m_layoutMode = LayoutMode::Split;
     QVector<MarkdownOutline::Entry> m_outlineEntries;
@@ -295,5 +293,4 @@ private:
     bool m_largeOutlinePlaceholderShown = false;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
-    bool m_dirty = false;
 };

@@ -409,11 +409,11 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                     tr("%1：%2").arg(context, message), 5000);
             });
     m_editor->setPlainText(welcomeDocument());
-    m_savedContent = m_editor->toPlainText();
-    m_dirty = false;
+    m_documentWorkspace->setCurrentSavedContent(m_editor->toPlainText());
+    m_documentWorkspace->setCurrentDirty(false);
     if (DocumentTab* tab = m_documentWorkspace->currentIndex() >= 0
             ? m_documentWorkspace->at(m_documentWorkspace->currentIndex()) : nullptr) {
-        tab->savedContent = m_savedContent;
+        tab->savedContent = m_documentWorkspace->currentSavedContent();
         tab->dirty = false;
         m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
     }
@@ -427,7 +427,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             DocumentTab* tab = m_documentWorkspace->at(m_documentWorkspace->currentIndex());
             hasMarkdownTab = tab->type == DocumentTabType::Markdown;
             if (hasMarkdownTab) {
-                tab->filePath = m_currentFile;
+                tab->filePath = m_documentWorkspace->currentFilePath();
             }
             m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
         }
@@ -446,11 +446,11 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     updateDocumentStatus();
     updateCursorStatus();
     renderPreview();
-    m_savedContent = m_editor->toPlainText();
-    m_dirty = false;
+    m_documentWorkspace->setCurrentSavedContent(m_editor->toPlainText());
+    m_documentWorkspace->setCurrentDirty(false);
     if (DocumentTab* tab = m_documentWorkspace->currentIndex() >= 0
             ? m_documentWorkspace->at(m_documentWorkspace->currentIndex()) : nullptr) {
-        tab->savedContent = m_savedContent;
+        tab->savedContent = m_documentWorkspace->currentSavedContent();
         tab->dirty = false;
         m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
     }
@@ -589,8 +589,8 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
     m_documentTabsController->updateTab(tabIndex);
 
     if (tabIndex == m_documentWorkspace->currentIndex()) {
-        m_savedContent.clear();
-        m_dirty = false;
+        m_documentWorkspace->setCurrentSavedContent(QString());
+        m_documentWorkspace->setCurrentDirty(false);
         m_editor->setReadOnly(false);
         updateDocumentStatus();
         m_outlineNeedsRefresh = true;
@@ -750,12 +750,12 @@ void MarkdownEditorWindow::createActions()
         const QString path = QFileDialog::getOpenFileName(
             this,
             tr("打开 Markdown 文件"),
-            m_currentFile.isEmpty() ? QString() : QFileInfo(m_currentFile).path(),
+            m_documentWorkspace->currentFilePath().isEmpty() ? QString() : QFileInfo(m_documentWorkspace->currentFilePath()).path(),
             tr("Markdown 文件 (*.md *.markdown *.mdown);;文本文件 (*.txt);;所有文件 (*)"));
         if (!path.isEmpty()) {
-            const QString previousFile = m_currentFile;
+            const QString previousFile = m_documentWorkspace->currentFilePath();
             if (!openMarkdownFile(path)) {
-                m_currentFile = previousFile;
+                m_documentWorkspace->setCurrentFilePath(previousFile);
             }
         }
     });
@@ -870,7 +870,7 @@ void MarkdownEditorWindow::createActions()
     m_imageAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     connect(m_imageAction, &QAction::triggered, this, [this] {
-        m_editorCommands->insertImage(m_currentFile);
+        m_editorCommands->insertImage(m_documentWorkspace->currentFilePath());
     });
 
     m_codeBlockAction = new QAction(tr("代码块"), this);
@@ -1407,7 +1407,7 @@ void MarkdownEditorWindow::createToolBars()
                    QStringLiteral("ic_fluent_image_20_regular"));
     connect(imageAction, &QAction::triggered,
             this, [this] {
-                m_editorCommands->insertImage(m_currentFile);
+                m_editorCommands->insertImage(m_documentWorkspace->currentFilePath());
             });
     m_formatToolBar->addSeparator();
 
@@ -1689,7 +1689,7 @@ void MarkdownEditorWindow::updateDocumentPathsAfterRename(
     if (const DocumentTab* current =
             m_documentWorkspace->at(
                 m_documentWorkspace->currentIndex())) {
-        m_currentFile = current->filePath;
+        m_documentWorkspace->setCurrentFilePath(current->filePath);
     }
     updateWindowTitle();
     m_documentTabsController->refreshOpenDocuments();
@@ -1710,9 +1710,9 @@ void MarkdownEditorWindow::detachDocumentsUnderPath(
     if (const DocumentTab* current =
             m_documentWorkspace->at(
                 m_documentWorkspace->currentIndex())) {
-        m_currentFile = current->filePath;
-        m_savedContent.clear();
-        m_dirty = true;
+        m_documentWorkspace->setCurrentFilePath(current->filePath);
+        m_documentWorkspace->setCurrentSavedContent(QString());
+        m_documentWorkspace->setCurrentDirty(true);
     }
     updateWindowTitle();
     m_documentTabsController->refreshOpenDocuments();
@@ -1979,8 +1979,8 @@ void MarkdownEditorWindow::refreshAiTranscript(bool follow)
         tab->dirty = false;
         m_documentTabsController->updateTab(index);
         if (index == m_documentWorkspace->currentIndex()) {
-            m_savedContent = transcript;
-            m_dirty = false;
+            m_documentWorkspace->setCurrentSavedContent(transcript);
+            m_documentWorkspace->setCurrentDirty(false);
             if (follow) {
                 QTextCursor cursor(tab->document);
                 cursor.movePosition(QTextCursor::End);
@@ -2337,8 +2337,8 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                     || tab->type != DocumentTabType::Markdown) {
                     return;
                 }
-                m_dirty = true;
-                tab->filePath = m_currentFile;
+                m_documentWorkspace->setCurrentDirty(true);
+                tab->filePath = m_documentWorkspace->currentFilePath();
                 tab->dirty = true;
                 m_documentTabsController->updateTab(tabIndex);
                 updateWindowTitle();
@@ -2352,9 +2352,9 @@ void MarkdownEditorWindow::storeActiveDocumentState()
         return;
     }
     DocumentTab* tab = m_documentWorkspace->at(m_documentWorkspace->currentIndex());
-    tab->filePath = m_currentFile;
-    tab->savedContent = m_savedContent;
-    tab->dirty = m_dirty;
+    tab->filePath = m_documentWorkspace->currentFilePath();
+    tab->savedContent = m_documentWorkspace->currentSavedContent();
+    tab->dirty = m_documentWorkspace->currentDirty();
     tab->cursorPosition = m_editor->textCursor().position();
     tab->scrollValue = m_editor->verticalScrollBar()->value();
     m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
@@ -2380,9 +2380,9 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
     m_highlighter = tab->highlighter;
     m_documentWorkspace->setCurrentIndex(index);
-    m_currentFile = tab->filePath;
-    m_savedContent = tab->savedContent;
-    m_dirty = tab->dirty;
+    m_documentWorkspace->setCurrentFilePath(tab->filePath);
+    m_documentWorkspace->setCurrentSavedContent(tab->savedContent);
+    m_documentWorkspace->setCurrentDirty(tab->dirty);
     const bool aiConversation =
         tab->type == DocumentTabType::AiConversation;
     const bool settingsTab =
@@ -2483,9 +2483,9 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
         m_switchingDocument = true;
         m_documentWorkspace->resetTab(0, m_editor->font());
         m_switchingDocument = false;
-        m_currentFile.clear();
-        m_savedContent.clear();
-        m_dirty = false;
+        m_documentWorkspace->currentFilePath().clear();
+        m_documentWorkspace->setCurrentSavedContent(QString());
+        m_documentWorkspace->setCurrentDirty(false);
         m_editor->setReadOnly(false);
         m_conversationPanel->composerWidget()->hide();
         if (m_splitter) {
@@ -3115,11 +3115,11 @@ void MarkdownEditorWindow::updateWindowTitle()
         m_documentWorkspace->currentIndex() >= 0
             && m_documentWorkspace->currentIndex() < m_documentWorkspace->count()
         ? m_documentWorkspace->at(m_documentWorkspace->currentIndex())->title
-        : fileDisplayName(m_currentFile);
+        : fileDisplayName(m_documentWorkspace->currentFilePath());
     setWindowTitle(
         tr("%1[*] - Nebula Markdown Editor")
             .arg(title));
-    setWindowModified(m_dirty);
+    setWindowModified(m_documentWorkspace->currentDirty());
 }
 
 void MarkdownEditorWindow::updateDocumentStatus()
@@ -3293,10 +3293,10 @@ void MarkdownEditorWindow::exportMermaidSvg(
     if (svg.trimmed().isEmpty()) {
         return;
     }
-    QString directory = m_currentFile.isEmpty()
+    QString directory = m_documentWorkspace->currentFilePath().isEmpty()
         ? QStandardPaths::writableLocation(
               QStandardPaths::DocumentsLocation)
-        : QFileInfo(m_currentFile).absolutePath();
+        : QFileInfo(m_documentWorkspace->currentFilePath()).absolutePath();
     if (directory.isEmpty()) {
         directory = QDir::homePath();
     }
@@ -3321,7 +3321,7 @@ QString MarkdownEditorWindow::exportFilePath(
     const QString& suffix) const
 {
     return MarkdownExportService::exportFilePath(
-        m_currentFile, suffix);
+        m_documentWorkspace->currentFilePath(), suffix);
 }
 
 void MarkdownEditorWindow::exportHtml()
@@ -3579,7 +3579,7 @@ MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
 {
     MarkdownRenderer::RenderOptions options;
     options.imagePolicy = MarkdownRenderer::ImagePolicy::AllowLocalFiles;
-    const QFileInfo sourceFile(m_currentFile);
+    const QFileInfo sourceFile(m_documentWorkspace->currentFilePath());
     const QString baseDirectory = sourceFile.absolutePath().isEmpty()
         ? QCoreApplication::applicationDirPath()
         : sourceFile.absolutePath();
@@ -3597,15 +3597,15 @@ void MarkdownEditorWindow::newDocument()
 
 bool MarkdownEditorWindow::saveDocument()
 {
-    if (m_currentFile.isEmpty()) {
+    if (m_documentWorkspace->currentFilePath().isEmpty()) {
         return saveDocumentAs();
     }
-    return writeDocument(m_currentFile);
+    return writeDocument(m_documentWorkspace->currentFilePath());
 }
 
 bool MarkdownEditorWindow::saveDocumentAs()
 {
-    QString suggested = m_currentFile;
+    QString suggested = m_documentWorkspace->currentFilePath();
     if (suggested.isEmpty()) {
         const QString documents = QFileInfo(
             QStandardPaths::writableLocation(
@@ -3654,13 +3654,13 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
         return false;
     }
 
-    m_currentFile = QFileInfo(filePath).absoluteFilePath();
-    m_savedContent = m_editor->toPlainText();
-    m_dirty = false;
+    m_documentWorkspace->setCurrentFilePath(QFileInfo(filePath).absoluteFilePath());
+    m_documentWorkspace->setCurrentSavedContent(m_editor->toPlainText());
+    m_documentWorkspace->setCurrentDirty(false);
     if (m_documentWorkspace->currentIndex() >= 0) {
         DocumentTab* tab = m_documentWorkspace->at(m_documentWorkspace->currentIndex());
-        tab->filePath = m_currentFile;
-        tab->savedContent = m_savedContent;
+        tab->filePath = m_documentWorkspace->currentFilePath();
+        tab->savedContent = m_documentWorkspace->currentSavedContent();
         tab->title = QFileInfo(filePath).fileName();
         tab->dirty = false;
         m_documentTabsController->updateTab(m_documentWorkspace->currentIndex());
@@ -3673,7 +3673,7 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
 
 bool MarkdownEditorWindow::maybeSave()
 {
-    if (!m_dirty) {
+    if (!m_documentWorkspace->currentDirty()) {
         return true;
     }
 
@@ -3683,7 +3683,7 @@ bool MarkdownEditorWindow::maybeSave()
         tr("要保存对“%1”的修改吗？")
             .arg(m_documentWorkspace->currentIndex() >= 0
                      ? m_documentWorkspace->at(m_documentWorkspace->currentIndex())->title
-                     : fileDisplayName(m_currentFile)),
+                     : fileDisplayName(m_documentWorkspace->currentFilePath())),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
         QMessageBox::Save);
     if (choice == QMessageBox::Save) {
