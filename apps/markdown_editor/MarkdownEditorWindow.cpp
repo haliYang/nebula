@@ -4,6 +4,7 @@
 #include "MarkdownTextEdit.h"
 #include "HeadingTreeWidget.h"
 #include "ThemeBackgroundWidget.h"
+#include "editor/MarkdownEditorCommands.h"
 #include "preview/MarkdownPreviewBridge.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/PreviewDocumentBuilder.h"
@@ -658,26 +659,6 @@ QString plainHeadingText(QString text)
     return text.simplified();
 }
 
-QString stripLineMarker(QString text)
-{
-    static const QRegularExpression marker(
-        QStringLiteral(
-            "^\\s{0,3}(?:#{1,6}\\s+"
-            "|>\\s?"
-            "|[-*+]\\s+(?:\\[[ xX]\\]\\s+)?"
-            "|\\d+\\.\\s+)"));
-    text.remove(marker);
-    return text;
-}
-
-bool selectionEndsAtBlockStart(const QTextCursor& cursor)
-{
-    return cursor.hasSelection()
-        && cursor.selectionEnd() > cursor.selectionStart()
-        && cursor.document()->findBlock(cursor.selectionEnd()).position()
-            == cursor.selectionEnd();
-}
-
 QString safeNotebookEntryName(QString value)
 {
     value = value.trimmed();
@@ -728,6 +709,14 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             });
 
     createWorkspace();
+    m_editorCommands =
+        new MarkdownEditorCommands(m_editor, this, this);
+    connect(m_editorCommands, &MarkdownEditorCommands::imageInserted,
+            this, [this](const QString& alt) {
+                renderPreview();
+                statusBar()->showMessage(
+                    tr("已插入图片：%1").arg(alt), 2500);
+            });
     createActions();
     createMenus();
     createToolBars();
@@ -1399,8 +1388,9 @@ void MarkdownEditorWindow::createActions()
     boldFont.setBold(true);
     m_boldAction->setFont(boldFont);
     connect(m_boldAction, &QAction::triggered, this, [this] {
-        wrapSelection(QStringLiteral("**"), QStringLiteral("**"),
-                      tr("粗体文字"));
+        m_editorCommands->wrapSelection(
+            QStringLiteral("**"), QStringLiteral("**"),
+            tr("粗体文字"));
     });
 
     m_italicAction = new QAction(tr("I"), this);
@@ -1410,8 +1400,9 @@ void MarkdownEditorWindow::createActions()
     italicFont.setItalic(true);
     m_italicAction->setFont(italicFont);
     connect(m_italicAction, &QAction::triggered, this, [this] {
-        wrapSelection(QStringLiteral("*"), QStringLiteral("*"),
-                      tr("斜体文字"));
+        m_editorCommands->wrapSelection(
+            QStringLiteral("*"), QStringLiteral("*"),
+            tr("斜体文字"));
     });
 
     m_strikeAction = new QAction(tr("S"), this);
@@ -1420,8 +1411,9 @@ void MarkdownEditorWindow::createActions()
     strikeFont.setStrikeOut(true);
     m_strikeAction->setFont(strikeFont);
     connect(m_strikeAction, &QAction::triggered, this, [this] {
-        wrapSelection(QStringLiteral("~~"), QStringLiteral("~~"),
-                      tr("删除文字"));
+        m_editorCommands->wrapSelection(
+            QStringLiteral("~~"), QStringLiteral("~~"),
+            tr("删除文字"));
     });
 
     m_inlineCodeAction = new QAction(tr("<>"), this);
@@ -1429,27 +1421,29 @@ void MarkdownEditorWindow::createActions()
     m_inlineCodeAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft));
     connect(m_inlineCodeAction, &QAction::triggered, this, [this] {
-        wrapSelection(QStringLiteral("`"), QStringLiteral("`"),
-                      tr("code"));
+        m_editorCommands->wrapSelection(
+            QStringLiteral("`"), QStringLiteral("`"),
+            tr("code"));
     });
 
     m_linkAction = new QAction(tr("链接"), this);
     m_linkAction->setToolTip(tr("插入链接 (Ctrl+K)"));
     m_linkAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     connect(m_linkAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertLink);
+            m_editorCommands, &MarkdownEditorCommands::insertLink);
 
     m_imageAction = new QAction(tr("图片"), this);
     m_imageAction->setToolTip(tr("插入本地图片"));
     m_imageAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
-    connect(m_imageAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertImage);
+    connect(m_imageAction, &QAction::triggered, this, [this] {
+        m_editorCommands->insertImage(m_currentFile);
+    });
 
     m_codeBlockAction = new QAction(tr("代码块"), this);
     m_codeBlockAction->setToolTip(tr("插入围栏代码块"));
     connect(m_codeBlockAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertCodeBlock);
+            m_editorCommands, &MarkdownEditorCommands::insertCodeBlock);
 
     m_layoutModeGroup = new QActionGroup(this);
     m_layoutModeGroup->setExclusive(true);
@@ -1737,32 +1731,43 @@ void MarkdownEditorWindow::createMenus()
         headingAction->setShortcut(
             QKeySequence(Qt::CTRL | (Qt::Key_0 + level)));
         connect(headingAction, &QAction::triggered, this, [this, level] {
-            applyLinePrefix(QString(level, QLatin1Char('#'))
-                            + QLatin1Char(' '));
+            m_editorCommands->applyLinePrefix(
+                QString(level, QLatin1Char('#'))
+                + QLatin1Char(' '));
         });
     }
 
     QAction* quoteAction = formatMenu->addAction(tr("引用"));
     connect(quoteAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("> ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("> "));
+            });
     QAction* bulletAction = formatMenu->addAction(tr("无序列表"));
     bulletAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8));
     connect(bulletAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("- ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("- "));
+            });
     QAction* orderedAction = formatMenu->addAction(tr("有序列表"));
     connect(orderedAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::applyNumberedList);
+            m_editorCommands, &MarkdownEditorCommands::applyNumberedList);
     QAction* taskAction = formatMenu->addAction(tr("任务列表"));
     connect(taskAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("- [ ] ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("- [ ] "));
+            });
     formatMenu->addSeparator();
     formatMenu->addAction(m_codeBlockAction);
     QAction* tableAction = formatMenu->addAction(tr("插入表格"));
     connect(tableAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertTable);
+            m_editorCommands, &MarkdownEditorCommands::insertTable);
     QAction* ruleAction = formatMenu->addAction(tr("插入分隔线"));
     connect(ruleAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertHorizontalRule);
+            m_editorCommands,
+            &MarkdownEditorCommands::insertHorizontalRule);
 
     m_renderModeMenu = new QMenu(tr("渲染模式"), this);
     m_renderModeMenu->setObjectName(QStringLiteral("RenderModeMenu"));
@@ -1968,13 +1973,15 @@ void MarkdownEditorWindow::createToolBars()
     bindActionIcon(linkAction,
                    QStringLiteral("ic_fluent_link_20_regular"));
     connect(linkAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertLink);
+            m_editorCommands, &MarkdownEditorCommands::insertLink);
     QAction* imageAction = m_formatToolBar->addAction(tr("图"));
     imageAction->setToolTip(tr("插入本地图片 (Ctrl+Shift+I)"));
     bindActionIcon(imageAction,
                    QStringLiteral("ic_fluent_image_20_regular"));
     connect(imageAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertImage);
+            this, [this] {
+                m_editorCommands->insertImage(m_currentFile);
+            });
     m_formatToolBar->addSeparator();
 
     for (int level = 1; level <= 3; ++level) {
@@ -1986,8 +1993,9 @@ void MarkdownEditorWindow::createToolBars()
             QStringLiteral("ic_fluent_text_header_%1_20_regular")
                 .arg(level));
         connect(headingAction, &QAction::triggered, this, [this, level] {
-            applyLinePrefix(QString(level, QLatin1Char('#'))
-                            + QLatin1Char(' '));
+            m_editorCommands->applyLinePrefix(
+                QString(level, QLatin1Char('#'))
+                + QLatin1Char(' '));
         });
     }
 
@@ -1996,47 +2004,57 @@ void MarkdownEditorWindow::createToolBars()
     bindActionIcon(quoteAction,
                    QStringLiteral("ic_fluent_text_quote_20_regular"));
     connect(quoteAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("> ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("> "));
+            });
     QAction* bulletAction = m_formatToolBar->addAction(QStringLiteral("•"));
     bulletAction->setToolTip(tr("无序列表"));
     bindActionIcon(
         bulletAction,
         QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
     connect(bulletAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("- ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("- "));
+            });
     QAction* orderedAction = m_formatToolBar->addAction(tr("1."));
     orderedAction->setToolTip(tr("有序列表"));
     bindActionIcon(
         orderedAction,
         QStringLiteral("ic_fluent_text_number_list_ltr_20_regular"));
     connect(orderedAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::applyNumberedList);
+            m_editorCommands, &MarkdownEditorCommands::applyNumberedList);
     QAction* taskAction = m_formatToolBar->addAction(QStringLiteral("☐"));
     taskAction->setToolTip(tr("任务列表"));
     bindActionIcon(taskAction,
                    QStringLiteral("ic_fluent_task_list_ltr_20_regular"));
     connect(taskAction, &QAction::triggered, this,
-            [this] { applyLinePrefix(QStringLiteral("- [ ] ")); });
+            [this] {
+                m_editorCommands->applyLinePrefix(
+                    QStringLiteral("- [ ] "));
+            });
     m_formatToolBar->addSeparator();
     QAction* codeBlockAction = m_formatToolBar->addAction(QStringLiteral("</>"));
     codeBlockAction->setToolTip(tr("代码块"));
     bindActionIcon(codeBlockAction,
                    QStringLiteral("ic_fluent_code_20_regular"));
     connect(codeBlockAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertCodeBlock);
+            m_editorCommands, &MarkdownEditorCommands::insertCodeBlock);
     QAction* tableAction = m_formatToolBar->addAction(QStringLiteral("▦"));
     tableAction->setToolTip(tr("插入表格"));
     bindActionIcon(tableAction,
                    QStringLiteral("ic_fluent_table_20_regular"));
     connect(tableAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertTable);
+            m_editorCommands, &MarkdownEditorCommands::insertTable);
     QAction* ruleAction = m_formatToolBar->addAction(QStringLiteral("—"));
     ruleAction->setToolTip(tr("插入分隔线"));
     bindActionIcon(
         ruleAction,
         QStringLiteral("ic_fluent_line_horizontal_1_20_regular"));
     connect(ruleAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::insertHorizontalRule);
+            m_editorCommands,
+            &MarkdownEditorCommands::insertHorizontalRule);
 
     if (m_editorHeaderLayout) {
         m_editorHeaderLayout->addWidget(m_formatToolBar);
@@ -6668,224 +6686,4 @@ bool MarkdownEditorWindow::maybeSave()
         return saveDocument();
     }
     return choice == QMessageBox::Discard;
-}
-
-void MarkdownEditorWindow::wrapSelection(const QString& before,
-                                         const QString& after,
-                                         const QString& placeholder)
-{
-    QTextCursor cursor = m_editor->textCursor();
-    QString selected = cursor.selectedText();
-    selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
-    if (selected.isEmpty()) {
-        selected = placeholder;
-    }
-
-    const int selectionStart = cursor.selectionStart();
-    cursor.beginEditBlock();
-    cursor.insertText(before + selected + after);
-    cursor.endEditBlock();
-
-    QTextCursor restored = m_editor->textCursor();
-    restored.setPosition(selectionStart + before.size());
-    restored.setPosition(selectionStart + before.size() + selected.size(),
-                         QTextCursor::KeepAnchor);
-    m_editor->setTextCursor(restored);
-    m_editor->setFocus();
-}
-
-void MarkdownEditorWindow::applyLinePrefix(const QString& prefix, bool toggle)
-{
-    QTextCursor cursor = m_editor->textCursor();
-    QTextDocument* document = m_editor->document();
-    const int firstBlock =
-        document->findBlock(cursor.selectionStart()).blockNumber();
-    int lastBlock = document->findBlock(cursor.selectionEnd()).blockNumber();
-    if (selectionEndsAtBlockStart(cursor) && lastBlock > firstBlock) {
-        --lastBlock;
-    }
-
-    QTextCursor edit(document);
-    edit.beginEditBlock();
-    for (int blockNumber = firstBlock;
-         blockNumber <= lastBlock;
-         ++blockNumber) {
-        QTextBlock block = document->findBlockByNumber(blockNumber);
-        if (!block.isValid()) {
-            continue;
-        }
-        QTextCursor line(block);
-        line.movePosition(QTextCursor::StartOfBlock);
-        line.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-        const QString original = line.selectedText();
-        const bool alreadyApplied =
-            toggle && original.startsWith(prefix);
-        line.insertText(alreadyApplied
-                            ? stripLineMarker(original)
-                            : prefix + stripLineMarker(original));
-    }
-    edit.endEditBlock();
-
-    QTextCursor restored(document);
-    const QTextBlock first = document->findBlockByNumber(firstBlock);
-    const QTextBlock last = document->findBlockByNumber(lastBlock);
-    restored.setPosition(first.position());
-    restored.setPosition(last.position() + qMax(0, last.length() - 1),
-                         QTextCursor::KeepAnchor);
-    m_editor->setTextCursor(restored);
-    m_editor->setFocus();
-}
-
-void MarkdownEditorWindow::applyNumberedList()
-{
-    QTextCursor cursor = m_editor->textCursor();
-    QTextDocument* document = m_editor->document();
-    const int firstBlock =
-        document->findBlock(cursor.selectionStart()).blockNumber();
-    int lastBlock = document->findBlock(cursor.selectionEnd()).blockNumber();
-    if (selectionEndsAtBlockStart(cursor) && lastBlock > firstBlock) {
-        --lastBlock;
-    }
-
-    QTextCursor edit(document);
-    edit.beginEditBlock();
-    int itemNumber = 1;
-    for (int blockNumber = firstBlock;
-         blockNumber <= lastBlock;
-         ++blockNumber) {
-        QTextBlock block = document->findBlockByNumber(blockNumber);
-        if (!block.isValid()) {
-            continue;
-        }
-        QTextCursor line(block);
-        line.movePosition(QTextCursor::StartOfBlock);
-        line.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-        line.insertText(
-            QStringLiteral("%1. %2")
-                .arg(itemNumber++)
-                .arg(stripLineMarker(line.selectedText())));
-    }
-    edit.endEditBlock();
-    focusEditorAtEnd();
-}
-
-void MarkdownEditorWindow::insertCodeBlock()
-{
-    QTextCursor cursor = m_editor->textCursor();
-    QString selected = cursor.selectedText();
-    selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
-
-    if (selected.isEmpty()) {
-        cursor.beginEditBlock();
-        cursor.insertText(QStringLiteral("```cpp\n\n```"));
-        cursor.endEditBlock();
-        cursor.movePosition(QTextCursor::Up);
-        cursor.movePosition(QTextCursor::EndOfBlock);
-        m_editor->setTextCursor(cursor);
-    } else {
-        const int selectionStart = cursor.selectionStart();
-        cursor.beginEditBlock();
-        cursor.insertText(QStringLiteral("```\n") + selected
-                          + QStringLiteral("\n```"));
-        cursor.endEditBlock();
-        QTextCursor restored = m_editor->textCursor();
-        restored.setPosition(selectionStart + 4);
-        restored.setPosition(selectionStart + 4 + selected.size(),
-                             QTextCursor::KeepAnchor);
-        m_editor->setTextCursor(restored);
-    }
-    m_editor->setFocus();
-}
-
-void MarkdownEditorWindow::insertLink()
-{
-    bool accepted = false;
-    const QString url = QInputDialog::getText(
-        this,
-        tr("插入链接"),
-        tr("链接地址："),
-        QLineEdit::Normal,
-        QStringLiteral("https://"),
-        &accepted);
-    if (!accepted || url.trimmed().isEmpty()) {
-        return;
-    }
-
-    QTextCursor cursor = m_editor->textCursor();
-    QString selected = cursor.selectedText();
-    selected.replace(QChar::ParagraphSeparator, QLatin1Char(' '));
-    if (selected.isEmpty()) {
-        selected = tr("链接文字");
-    }
-    wrapSelection(QStringLiteral("["),
-                  QStringLiteral("](%1)").arg(url.trimmed()),
-                  selected);
-}
-
-void MarkdownEditorWindow::insertImage()
-{
-    const QString startDirectory = m_currentFile.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)
-        : QFileInfo(m_currentFile).absolutePath();
-    const QString imagePath = QFileDialog::getOpenFileName(
-        this,
-        tr("插入本地图片"),
-        startDirectory,
-        tr("图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.svg);;所有文件 (*)"));
-    if (imagePath.isEmpty()) {
-        return;
-    }
-
-    QString alt = QFileInfo(imagePath).completeBaseName();
-    alt.replace(QLatin1Char('['), QStringLiteral("\\["));
-    alt.replace(QLatin1Char(']'), QStringLiteral("\\]"));
-
-    QString source;
-    if (m_currentFile.isEmpty()) {
-        source = QUrl::fromLocalFile(QFileInfo(imagePath).absoluteFilePath())
-                     .toString(QUrl::FullyEncoded);
-    } else {
-        source = QDir(QFileInfo(m_currentFile).absolutePath())
-                     .relativeFilePath(QFileInfo(imagePath).absoluteFilePath());
-        source = QDir::fromNativeSeparators(source);
-    }
-    if (source.contains(QLatin1Char(' '))
-        || source.contains(QLatin1Char('('))
-        || source.contains(QLatin1Char(')'))) {
-        source = QLatin1Char('<') + source + QLatin1Char('>');
-    }
-
-    QTextCursor cursor = m_editor->textCursor();
-    const QString prefix = cursor.block().text().trimmed().isEmpty()
-        ? QString() : QStringLiteral("\n\n");
-    cursor.insertText(
-        prefix + QStringLiteral("![%1](%2)").arg(alt, source)
-        + QStringLiteral("\n\n"));
-    m_editor->setTextCursor(cursor);
-    m_editor->setFocus();
-    renderPreview();
-    statusBar()->showMessage(tr("已插入图片：%1").arg(alt), 2500);
-}
-
-void MarkdownEditorWindow::insertTable()
-{
-    const QString table = QStringLiteral(
-        "\n\n| 列 1 | 列 2 | 列 3 |\n"
-        "| --- | --- | --- |\n"
-        "| 内容 | 内容 | 内容 |\n"
-        "| 内容 | 内容 | 内容 |\n\n");
-    m_editor->textCursor().insertText(table);
-    focusEditorAtEnd();
-}
-
-void MarkdownEditorWindow::insertHorizontalRule()
-{
-    m_editor->textCursor().insertText(QStringLiteral("\n\n---\n\n"));
-    focusEditorAtEnd();
-}
-
-void MarkdownEditorWindow::focusEditorAtEnd()
-{
-    m_editor->setFocus();
-    updateCursorStatus();
 }

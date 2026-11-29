@@ -27,6 +27,7 @@ class QHBoxLayout;
 class QLabel;
 class QListWidget;
 class MarkdownHighlighter;
+class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class MarkdownRuntime;
 class MarkdownTextEdit;
@@ -227,22 +228,11 @@ private:
     bool writeDocument(const QString& filePath);
     bool maybeSave();
 
-    void wrapSelection(const QString& before,
-                       const QString& after,
-                       const QString& placeholder);
-    void applyLinePrefix(const QString& prefix, bool toggle = true);
-    void applyNumberedList();
-    void insertCodeBlock();
-    void insertLink();
-    void insertImage();
-    void insertTable();
-    void insertHorizontalRule();
-    void focusEditorAtEnd();
-
     MarkdownRuntime* m_runtime = nullptr;
     ProviderRuntime* m_aiClient = nullptr;
     ConversationStore* m_aiStore = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
+    MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
     ThemeBackgroundWidget* m_background = nullptr;
     QFrame* m_editorPane = nullptr;
