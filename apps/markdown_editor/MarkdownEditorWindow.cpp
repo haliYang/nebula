@@ -7,6 +7,7 @@
 #include "editor/MarkdownEditorCommands.h"
 #include "preview/MarkdownPreviewBridge.h"
 #include "preview/MarkdownPreviewWidgets.h"
+#include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
 #include "ui/ClosableListWidget.h"
 #include "ui/WindowChrome.h"
@@ -644,19 +645,6 @@ bool pathIsEqualOrChild(const QString& path, const QString& parentPath)
     const QString prefix = normalizedParent.endsWith(QLatin1Char('/'))
         ? normalizedParent : normalizedParent + QLatin1Char('/');
     return normalizedCandidate.startsWith(prefix, pathCaseSensitivity());
-}
-
-QString plainHeadingText(QString text)
-{
-    static const QRegularExpression link(
-        QStringLiteral("!?\\[([^\\]]*)\\]\\([^\\)]*\\)"));
-    static const QRegularExpression decoration(
-        QStringLiteral("(\\*\\*|__|~~|`)"));
-    text.replace(link, QStringLiteral("\\1"));
-    text.remove(decoration);
-    text.replace(QLatin1Char('*'), QString());
-    text.replace(QLatin1Char('_'), QString());
-    return text.simplified();
 }
 
 QString safeNotebookEntryName(QString value)
@@ -5746,59 +5734,9 @@ void MarkdownEditorWindow::exportPdf()
 void MarkdownEditorWindow::updateHeadingOutline()
 {
     m_largeOutlinePlaceholderShown = false;
-    const QStringList lines = m_editor->toPlainText().split(QLatin1Char('\n'));
-    const QRegularExpression headingPattern(
-        QStringLiteral("^\\s{0,3}(#{1,6})\\s+(.+?)\\s*#*\\s*$"));
-    const QRegularExpression setextPattern(
-        QStringLiteral("^\\s{0,3}(=+|-+)\\s*$"));
-
-    QVector<OutlineEntry> entries;
-    bool insideFence = false;
-    QChar fenceCharacter;
-    for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
-        const QString line = lines.at(lineIndex);
-        const QString trimmed = line.trimmed();
-        if (trimmed.startsWith(QStringLiteral("```"))
-            || trimmed.startsWith(QStringLiteral("~~~"))) {
-            const QChar marker = trimmed.at(0);
-            if (!insideFence) {
-                insideFence = true;
-                fenceCharacter = marker;
-            } else if (marker == fenceCharacter) {
-                insideFence = false;
-            }
-            continue;
-        }
-        if (insideFence) {
-            continue;
-        }
-
-        OutlineEntry entry;
-        entry.line = lineIndex;
-        entry.index = entries.size();
-        const QRegularExpressionMatch match = headingPattern.match(line);
-        if (match.hasMatch()) {
-            entry.level = match.captured(1).size();
-            entry.text = plainHeadingText(match.captured(2));
-        } else if (lineIndex + 1 < lines.size()
-                   && !trimmed.isEmpty()) {
-            const QRegularExpressionMatch setext =
-                setextPattern.match(lines.at(lineIndex + 1));
-            if (setext.hasMatch()) {
-                entry.level =
-                    setext.captured(1).startsWith(QLatin1Char('=')) ? 1 : 2;
-                entry.text = plainHeadingText(trimmed);
-            }
-        }
-        if (entry.text.isEmpty()) {
-            if (match.hasMatch()) {
-                entry.text = tr("未命名标题");
-            } else {
-                continue;
-            }
-        }
-        entries.append(entry);
-    }
+    const QVector<MarkdownOutline::Entry> entries =
+        MarkdownOutline::parse(
+            m_editor->toPlainText(), tr("未命名标题"));
 
     bool unchanged = entries.size() == m_outlineEntries.size();
     for (int index = 0; unchanged && index < entries.size(); ++index) {
@@ -5816,7 +5754,7 @@ void MarkdownEditorWindow::updateHeadingOutline()
     const QSignalBlocker blocker(m_outlineTree);
     m_outlineTree->clear();
     QVector<QPair<int, QTreeWidgetItem*>> parents;
-    for (const OutlineEntry& entry : m_outlineEntries) {
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
         while (!parents.isEmpty()
                && parents.last().first >= entry.level) {
             parents.removeLast();

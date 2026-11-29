@@ -14,6 +14,8 @@
 #include <nebula/markdown/MarkdownRenderer.h>
 #include <nebula/settings/AppSettings.h>
 
+#include "preview/OutlineParser.h"
+
 class QAction;
 class QActionGroup;
 class QDockWidget;
@@ -377,21 +379,7 @@ private:
     MarkdownRenderer::Backend m_backend =
         MarkdownRenderer::Backend::WebEngine;
     LayoutMode m_layoutMode = LayoutMode::Split;
-    struct OutlineEntry {
-        int line = 0;
-        int level = 1;
-        int index = 0;
-        QString text;
-
-        bool operator==(const OutlineEntry& other) const
-        {
-            return line == other.line
-                && level == other.level
-                && index == other.index
-                && text == other.text;
-        }
-    };
-    QVector<OutlineEntry> m_outlineEntries;
+    QVector<MarkdownOutline::Entry> m_outlineEntries;
     bool m_outlineNeedsRefresh = true;
     QString m_qmlPreviewHtml;
     int m_qmlJumpSerial = 0;

@@ -106,6 +106,24 @@ if(BUILD_TESTING)
     )
     add_test(NAME nebula_markdown_tests COMMAND nebula_markdown_tests)
 
+    add_executable(nebula_markdown_editor_components_tests
+        tests/tst_markdown_editor_components.cpp
+        apps/markdown_editor/preview/OutlineParser.cpp
+        apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+    )
+    target_include_directories(
+        nebula_markdown_editor_components_tests
+        PRIVATE apps/markdown_editor)
+    target_link_libraries(nebula_markdown_editor_components_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_markdown_editor_components_tests
+        COMMAND nebula_markdown_editor_components_tests)
+
     add_executable(nebula_icons_tests
         tests/tst_iconcatalog.cpp
     )
