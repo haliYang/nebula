@@ -14,7 +14,8 @@ protected:
 
 enum class PreviewNavigationMode {
     Markdown,
-    HtmlDocument
+    HtmlDocument,
+    PdfDocument
 };
 
 class SafeMarkdownWebPage final : public QWebEnginePage

@@ -6,6 +6,7 @@
 
 #include <nebula/markdown/MarkdownRuntime.h>
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTimer>
@@ -120,11 +121,13 @@ WebPreviewController::WebPreviewController(
     m_view->settings()->setAttribute(
         QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
     m_view->settings()->setAttribute(
+        QWebEngineSettings::PluginsEnabled, false);
+    m_view->settings()->setAttribute(
         QWebEngineSettings::JavascriptEnabled, true);
     m_view->settings()->setAttribute(
         QWebEngineSettings::JavascriptCanOpenWindows, false);
     m_view->settings()->setAttribute(
-        QWebEngineSettings::PluginsEnabled, false);
+        QWebEngineSettings::PdfViewerEnabled, true);
 
     m_devTools->setObjectName(QStringLiteral("WebEngineDevTools"));
     m_devTools->setWindowTitle(tr("WebEngine 开发者工具"));
@@ -179,6 +182,11 @@ MarkdownPreviewBridge* WebPreviewController::bridge() const
     return m_bridge;
 }
 
+QUrl WebPreviewController::pdfSource() const
+{
+    return m_pdfSource;
+}
+
 void WebPreviewController::setBackground(const QColor& color)
 {
     m_view->page()->setBackgroundColor(color);
@@ -213,6 +221,7 @@ void WebPreviewController::renderMarkdown(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options)
 {
+    m_pdfSource.clear();
     if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
             m_view->page())) {
         page->setNavigationMode(
@@ -221,6 +230,8 @@ void WebPreviewController::renderMarkdown(
     }
     m_view->settings()->setAttribute(
         QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::PluginsEnabled, false);
     m_renderOptions = options;
     if (markdown.size() <= kFastPreviewCharacterLimit) {
         resetFastState();
@@ -262,6 +273,7 @@ void WebPreviewController::renderHtmlDocument(
     const QString& html,
     const QUrl& baseUrl)
 {
+    m_pdfSource.clear();
     m_htmlSource = html;
     m_htmlSourceBaseUrl = baseUrl;
     if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
@@ -272,6 +284,8 @@ void WebPreviewController::renderHtmlDocument(
     }
     m_view->settings()->setAttribute(
         QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::PluginsEnabled, false);
     resetFastState();
     m_pendingHtml.clear();
     m_pendingHeading = -1;
@@ -280,6 +294,38 @@ void WebPreviewController::renderHtmlDocument(
     m_fastMode = false;
     emit shellLoading();
     m_view->setHtml(html, baseUrl);
+}
+
+void WebPreviewController::renderPdfDocument(const QUrl& source)
+{
+    if (!source.isValid() || source.isEmpty()) {
+        return;
+    }
+    if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
+            m_view->page())) {
+        page->setNavigationMode(
+            PreviewNavigationMode::PdfDocument);
+        page->setAllowedRoot(source.isLocalFile()
+            ? QUrl::fromLocalFile(
+                  QFileInfo(source.toLocalFile()).absolutePath())
+            : QUrl());
+    }
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::PdfViewerEnabled, true);
+    m_view->settings()->setAttribute(
+        QWebEngineSettings::PluginsEnabled, true);
+    resetFastState();
+    m_pendingHtml.clear();
+    m_pendingHeading = -1;
+    m_htmlSource.clear();
+    m_htmlSourceBaseUrl.clear();
+    m_pdfSource = source;
+    m_ready = false;
+    m_shellDirty = false;
+    m_fastMode = false;
+    m_view->setUrl(source);
 }
 
 void WebPreviewController::goBack()
@@ -313,6 +359,10 @@ void WebPreviewController::reload()
 
 void WebPreviewController::reloadSource()
 {
+    if (!m_pdfSource.isEmpty()) {
+        renderPdfDocument(m_pdfSource);
+        return;
+    }
     if (!m_htmlSource.isEmpty()) {
         renderHtmlDocument(m_htmlSource, m_htmlSourceBaseUrl);
     }
@@ -325,9 +375,19 @@ void WebPreviewController::navigateTo(const QUrl& url)
     }
     if (auto* page = dynamic_cast<SafeMarkdownWebPage*>(
             m_view->page())) {
-        page->setNavigationMode(
-            PreviewNavigationMode::HtmlDocument);
-        page->setAllowedRoot(m_htmlSourceBaseUrl);
+        if (!m_pdfSource.isEmpty()) {
+            page->setNavigationMode(
+                PreviewNavigationMode::PdfDocument);
+            page->setAllowedRoot(m_pdfSource.isLocalFile()
+                ? QUrl::fromLocalFile(
+                      QFileInfo(m_pdfSource.toLocalFile())
+                          .absolutePath())
+                : QUrl());
+        } else {
+            page->setNavigationMode(
+                PreviewNavigationMode::HtmlDocument);
+            page->setAllowedRoot(m_htmlSourceBaseUrl);
+        }
     }
     m_view->setUrl(url);
 }

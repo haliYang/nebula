@@ -10,6 +10,7 @@
 class MarkdownRuntime;
 class QLabel;
 class QLineEdit;
+class QQuickView;
 class QQuickWidget;
 class QSplitter;
 class QStackedWidget;
@@ -41,6 +42,10 @@ struct PreviewStyle {
 enum class PreviewContentType {
     Markdown,
     Html,
+    Pdf,
+    Image,
+    Video,
+    StructuredSource,
     Text
 };
 
@@ -66,6 +71,24 @@ public:
         qreal scrollRatio,
         PreviewContentType contentType =
             PreviewContentType::Markdown);
+    void renderPdf(
+        const QUrl& source,
+        const PreviewStyle& style);
+    void renderImage(
+        const QUrl& source,
+        const QString& fileName,
+        const PreviewStyle& style);
+    void renderVideo(
+        const QUrl& source,
+        const QString& fileName,
+        const PreviewStyle& style);
+    void renderStructuredSource(
+        const QString& source,
+        const QString& language,
+        const QString& diagnostic,
+        bool valid,
+        const PreviewStyle& style);
+    void pauseVideo();
     void startFastPreviewFromSource(
         const QString& markdown,
         bool autoAppend,
@@ -96,9 +119,14 @@ signals:
 private:
     void ensureQmlPreview();
     void detachQmlPreview();
+    void applyImageViewerStyle(const PreviewStyle& style);
+    void applyVideoViewerStyle(const PreviewStyle& style);
     void navigateAddress();
     void syncBrowserControls();
+private slots:
+    void setVideoFullscreen(bool fullscreen);
 
+private:
     QWidget* m_root = nullptr;
     QStackedWidget* m_stack = nullptr;
     QTextBrowser* m_textPreview = nullptr;
@@ -107,8 +135,12 @@ private:
     QLineEdit* m_addressEdit = nullptr;
     QToolButton* m_backButton = nullptr;
     QToolButton* m_forwardButton = nullptr;
+    QToolButton* m_sourceButton = nullptr;
     QWidget* m_qmlHost = nullptr;
     QQuickWidget* m_qmlPreview = nullptr;
+    QQuickWidget* m_imagePreview = nullptr;
+    QQuickView* m_videoView = nullptr;
+    QWidget* m_videoHost = nullptr;
     QWidget* m_noticePage = nullptr;
     QLabel* m_noticeLabel = nullptr;
     WebPreviewController* m_web = nullptr;
@@ -121,4 +153,5 @@ private:
     PreviewContentType m_contentType =
         PreviewContentType::Markdown;
     int m_qmlScrollSerial = 0;
+    bool m_videoWindowWasMaximized = false;
 };

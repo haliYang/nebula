@@ -60,10 +60,18 @@ int main(int argc, char* argv[])
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 #endif
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    if (qEnvironmentVariableIsEmpty(
+            "QT_MULTIMEDIA_PREFERRED_PLUGINS")) {
+        qputenv(
+            "QT_MULTIMEDIA_PREFERRED_PLUGINS",
+            QByteArrayLiteral("windowsmediafoundation"));
+    }
+#endif
 
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Nebula Markdown Editor"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("1.1.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(NEBULA_VERSION));
     QCoreApplication::setOrganizationName(QStringLiteral("Nebula"));
     app.setProperty(
         "nebula.markdownEditor.sessionEnabled",
@@ -153,6 +161,14 @@ int main(int argc, char* argv[])
                 QStringLiteral("ToggleToolBarAction"))) {
             action->trigger();
         }
+    }
+    if (app.arguments().contains(QStringLiteral("--live-mode"))) {
+        QTimer::singleShot(420, &window, [&window] {
+            if (QAction* action = window.findChild<QAction*>(
+                    QStringLiteral("LiveModeAction"))) {
+                action->trigger();
+            }
+        });
     }
     const QString newTabs = argumentValue(
         app.arguments(), QStringLiteral("--new-tabs"));

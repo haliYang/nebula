@@ -1,6 +1,7 @@
 ﻿cmake_minimum_required(VERSION 3.16)
 
-project(NebulaChat VERSION 1.1.0 LANGUAGES C CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NEBULA_VERSION LIMIT_COUNT 1)
+project(NebulaChat VERSION "${NEBULA_VERSION}" LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,10 +17,10 @@ endif()
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS
     Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
-    Qml Quick QuickControls2 QuickWidgets)
+    Multimedia Qml Quick QuickControls2 QuickWidgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
     Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
-    Qml Quick QuickControls2 QuickWidgets)
+    Multimedia Qml Quick QuickControls2 QuickWidgets)
 
 # Reusable modules do not depend on the desktop application. Consumers can add
 # one module directory directly, while the desktop targets below compose all of
@@ -109,6 +110,7 @@ if(BUILD_TESTING)
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/qml.qrc
+        third_party/web_assets.qrc
         apps/markdown_editor/ai/ConversationController.cpp
         apps/markdown_editor/ai/ConversationPanel.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
@@ -116,9 +118,13 @@ if(BUILD_TESTING)
         apps/markdown_editor/document/DocumentTabsController.cpp
         apps/markdown_editor/document/DocumentWorkspace.cpp
         apps/markdown_editor/document/DocumentTypes.cpp
+        apps/markdown_editor/document/StructuredSourceFormatter.cpp
         apps/markdown_editor/editor/MarkdownEditorCommands.cpp
+        apps/markdown_editor/editor/LivePreviewBridge.cpp
+        apps/markdown_editor/editor/WebEngineMarkdownEditor.cpp
         apps/markdown_editor/HeadingTreeWidget.cpp
         apps/markdown_editor/MarkdownHighlighter.cpp
+        apps/markdown_editor/StructuredDataHighlighter.cpp
         apps/markdown_editor/HtmlHighlighter.cpp
         apps/markdown_editor/notebooks/NotebookPanel.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp
@@ -143,6 +149,9 @@ if(BUILD_TESTING)
             Nebula::ThemeWidget
             Qt${QT_VERSION_MAJOR}::Widgets
             Qt${QT_VERSION_MAJOR}::WebEngineWidgets
+            Qt${QT_VERSION_MAJOR}::WebChannel
+            Qt${QT_VERSION_MAJOR}::QuickWidgets
+            Qt${QT_VERSION_MAJOR}::Multimedia
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(

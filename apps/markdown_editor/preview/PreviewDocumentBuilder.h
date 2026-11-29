@@ -10,4 +10,9 @@ public:
     static QString webDocument(const QString& html);
     static QString fastWebDocument(const QString& html);
     static QString qtDocument(const QString& html);
+    static QString structuredSourceDocument(
+        const QString& source,
+        const QString& language,
+        const QString& diagnostic,
+        bool valid);
 };

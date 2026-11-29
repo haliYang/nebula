@@ -31,7 +31,10 @@ bool SafeMarkdownWebPage::acceptNavigationRequest(
     bool isMainFrame)
 {
     const QString scheme = url.scheme().toLower();
-    if (m_mode == PreviewNavigationMode::HtmlDocument) {
+    const bool browserDocument =
+        m_mode == PreviewNavigationMode::HtmlDocument
+        || m_mode == PreviewNavigationMode::PdfDocument;
+    if (browserDocument) {
         if (scheme == QStringLiteral("http")
             || scheme == QStringLiteral("https")) {
             return true;
@@ -40,6 +43,11 @@ bool SafeMarkdownWebPage::acceptNavigationRequest(
             || scheme == QStringLiteral("data")
             || scheme == QStringLiteral("blob")
             || scheme == QStringLiteral("qrc")) {
+            return true;
+        }
+        if (m_mode == PreviewNavigationMode::PdfDocument
+            && (scheme == QStringLiteral("chrome-extension")
+                || scheme == QStringLiteral("chrome"))) {
             return true;
         }
         if (url.isLocalFile()) {

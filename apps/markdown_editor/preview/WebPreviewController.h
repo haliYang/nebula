@@ -25,6 +25,7 @@ public:
     QWebEngineView* view() const;
     QWebEngineView* devToolsView() const;
     MarkdownPreviewBridge* bridge() const;
+    QUrl pdfSource() const;
 
     void setBackground(const QColor& color);
     void setScrollRatio(qreal ratio);
@@ -35,6 +36,7 @@ public:
     void renderHtmlDocument(
         const QString& html,
         const QUrl& baseUrl);
+    void renderPdfDocument(const QUrl& source);
     void goBack();
     bool canGoBack() const;
     void goForward();
@@ -96,4 +98,5 @@ private:
     MarkdownRenderer::RenderOptions m_renderOptions;
     QString m_htmlSource;
     QUrl m_htmlSourceBaseUrl;
+    QUrl m_pdfSource;
 };

@@ -105,6 +105,8 @@ void NotebookPanel::refresh(
         QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
     const QIcon documentIcon = themedIcon(
         QStringLiteral("ic_fluent_document_20_regular"), 14);
+    const QIcon imageIcon = themedIcon(
+        QStringLiteral("ic_fluent_image_20_regular"), 14);
 
     std::function<void(QTreeWidgetItem*, const QDir&)> addDirectory =
         [&](QTreeWidgetItem* parent, const QDir& directory) {
@@ -154,7 +156,9 @@ void NotebookPanel::refresh(
                 note->setIcon(
                     0,
                     DocumentTypes::isMarkdown(noteType)
-                        ? markdownIcon : documentIcon);
+                        ? markdownIcon
+                        : (DocumentTypes::isImage(noteType)
+                               ? imageIcon : documentIcon));
                 note->setData(
                     0, kNodeTypeRole,
                     static_cast<int>(NodeType::Note));

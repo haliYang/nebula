@@ -10,6 +10,14 @@ bool isEditable(DocumentWorkspace::Type type);
 bool isMarkdown(DocumentWorkspace::Type type);
 bool isHtml(DocumentWorkspace::Type type);
 bool isText(DocumentWorkspace::Type type);
+bool isJson(DocumentWorkspace::Type type);
+bool isXml(DocumentWorkspace::Type type);
+bool isStructuredSource(DocumentWorkspace::Type type);
+bool isPdf(DocumentWorkspace::Type type);
+bool isImage(DocumentWorkspace::Type type);
+bool isVideo(DocumentWorkspace::Type type);
+bool isReadOnlyFile(DocumentWorkspace::Type type);
+bool usesWebEngineBrowser(DocumentWorkspace::Type type);
 
 QString id(DocumentWorkspace::Type type);
 QString extension(DocumentWorkspace::Type type);
@@ -28,5 +36,6 @@ DocumentWorkspace::Type fromPath(
     DocumentWorkspace::Type fallback = DocumentWorkspace::Type::Markdown);
 
 bool isSupportedPath(const QString& path);
+bool isSupportedExtension(const QString& path);
 
 } // namespace DocumentTypes

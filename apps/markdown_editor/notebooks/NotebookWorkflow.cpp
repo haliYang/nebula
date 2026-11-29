@@ -272,17 +272,11 @@ void NotebookWorkflow::renameItem(
             newName += oldInfo.suffix().isEmpty()
                 ? QStringLiteral(".md")
                 : QLatin1Char('.') + oldInfo.suffix();
-        } else if (suffix != QStringLiteral("md")
-                   && suffix != QStringLiteral("markdown")
-                   && suffix != QStringLiteral("mdown")
-                   && suffix != QStringLiteral("html")
-                   && suffix != QStringLiteral("htm")
-                   && suffix != QStringLiteral("txt")
-                   && suffix != QStringLiteral("text")) {
+        } else if (!DocumentTypes::isSupportedExtension(newName)) {
             QMessageBox::warning(
                 m_dialogParent, tr("无法重命名"),
                 tr("笔记必须使用 .md、.markdown、.mdown、"
-                   ".html、.htm 或 .txt 扩展名。"));
+                   ".html、.htm、.txt、.pdf 或常见图片/视频扩展名。"));
             return;
         }
     }

@@ -7,6 +7,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$version = (Get-Content -LiteralPath `
+    (Join-Path $projectRoot "VERSION") -Raw).Trim()
+$releaseNotes = Join-Path $projectRoot `
+    "docs\RELEASE_NOTES_v$version.md"
 $buildExe = Join-Path $projectRoot "build\apps\nebula-widget\$Configuration\nebula.exe"
 $buildQmlExe = Join-Path $projectRoot "build\apps\nebula-qml\$Configuration\nebula-qml.exe"
 $buildMarkdownEditorExe = Join-Path $projectRoot `
@@ -20,6 +24,9 @@ if (-not (Test-Path -LiteralPath $buildQmlExe -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $buildMarkdownEditorExe -PathType Leaf)) {
     throw "Cannot find $buildMarkdownEditorExe. Build the $Configuration configuration first."
+}
+if (-not (Test-Path -LiteralPath $releaseNotes -PathType Leaf)) {
+    throw "Cannot find release notes for version $version at $releaseNotes."
 }
 
 if (-not $QtBin) {
@@ -43,7 +50,7 @@ Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "VERSION") -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "CHANGELOG.md") -Destination $dist -Force
-Copy-Item -LiteralPath (Join-Path $projectRoot "docs\RELEASE_NOTES_v1.1.0.md") `
+Copy-Item -LiteralPath $releaseNotes `
     -Destination (Join-Path $dist "RELEASE_NOTES.md") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination $dist -Force
@@ -82,6 +89,8 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\highlight\LICENSE") 
     -Destination (Join-Path $licenseDir "highlight.js-LICENSE.txt") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\katex\LICENSE") `
     -Destination (Join-Path $licenseDir "KaTeX-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\codemirror\NOTICE") `
+    -Destination (Join-Path $licenseDir "CodeMirror-NOTICE.txt") -Force
 
 # Qt WebEngine and the other Qt modules are distributed under Qt's own
 # licensing terms. Copy the license texts supplied by the selected Qt kit.

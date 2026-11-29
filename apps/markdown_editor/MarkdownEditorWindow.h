@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QPair>
 #include <QPixmap>
@@ -55,6 +56,7 @@ class QPushButton;
 class QResizeEvent;
 class QShowEvent;
 class QSplitter;
+class QStackedWidget;
 class QTabBar;
 class QTextDocument;
 class QTimer;
@@ -65,9 +67,11 @@ class QTreeWidgetItem;
 class QUrl;
 class QWebChannel;
 class HtmlHighlighter;
+class StructuredDataHighlighter;
 class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
+class WebEngineMarkdownEditor;
 
 class MarkdownEditorWindow final : public QMainWindow
 {
@@ -178,8 +182,9 @@ private:
         const QString& svg, const QString& suggestedName);
     void refreshThemeChoices();
     void selectTheme(const QString& themeId);
-    enum class LayoutMode { Edit, Preview, Split };
+    enum class LayoutMode { Edit, Preview, Split, Live };
     void applyLayoutMode(LayoutMode mode);
+    void updateActiveDocumentLayout();
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
     MarkdownRenderer::RenderOptions renderOptions() const;
@@ -187,6 +192,10 @@ private:
     void jumpToHeading(QTreeWidgetItem* item);
     void jumpPreviewToHeading(int headingIndex, const QString& title);
     void syncPreviewScrollFromEditor();
+    void syncLiveEditorFromSource();
+    void handleLiveEditorText(
+        const QString& stateId, const QString& text);
+    QJsonObject liveEditorTheme() const;
 
     void newDocument();
     bool saveDocument();
@@ -202,11 +211,14 @@ private:
     MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
     HtmlHighlighter* m_htmlHighlighter = nullptr;
+    StructuredDataHighlighter* m_structuredHighlighter = nullptr;
     ThemeBackgroundWidget* m_background = nullptr;
     QFrame* m_editorPane = nullptr;
     QFrame* m_previewPane = nullptr;
+    QStackedWidget* m_editorStack = nullptr;
     QSplitter* m_splitter = nullptr;
     PreviewCoordinator* m_previewCoordinator = nullptr;
+    WebEngineMarkdownEditor* m_liveEditor = nullptr;
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
     QMenu* m_renderModeMenu = nullptr;

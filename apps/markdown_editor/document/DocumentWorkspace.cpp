@@ -72,6 +72,7 @@ int DocumentWorkspace::add(
     const QFont& font)
 {
     auto* tab = new Tab;
+    tab->id = m_nextTabId++;
     tab->document = new QTextDocument;
     tab->document->setDocumentLayout(
         new QPlainTextDocumentLayout(tab->document));

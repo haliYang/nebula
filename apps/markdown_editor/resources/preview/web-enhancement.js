@@ -120,7 +120,7 @@ if (typeof Object.hasOwn !== "function") {
 
     function splitCodeIntoLines(code, highlightedLines) {
         if (code.dataset.nebulaLines === "1") {
-            return;
+            return [];
         }
         var text = code.textContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
         if (text.endsWith("\n")) {
@@ -137,6 +137,7 @@ if (typeof Object.hasOwn !== "function") {
             range.setEnd(end.node, end.offset);
             var line = document.createElement("span");
             line.className = "code-line";
+            line.dataset.nebulaLineIndex = String(index + 1);
             if (highlightedLines[index + 1]) {
                 line.classList.add("is-highlighted");
             }
@@ -144,7 +145,14 @@ if (typeof Object.hasOwn !== "function") {
             if (!fragment.childNodes.length) {
                 fragment.appendChild(document.createTextNode("\u200b"));
             }
-            line.appendChild(fragment);
+            var foldSlot = document.createElement("span");
+            foldSlot.className = "code-line-fold-slot";
+            foldSlot.setAttribute("aria-hidden", "true");
+            line.appendChild(foldSlot);
+            var lineTextElement = document.createElement("span");
+            lineTextElement.className = "code-line-text";
+            lineTextElement.appendChild(fragment);
+            line.appendChild(lineTextElement);
             fragments.push(line);
             offset += lineText.length + 1;
         });
@@ -156,6 +164,256 @@ if (typeof Object.hasOwn !== "function") {
         });
         code.classList.add("code-with-lines");
         code.dataset.nebulaLines = "1";
+        return lines;
+    }
+
+    function deduplicateFoldRanges(ranges) {
+        var byStart = {};
+        ranges.forEach(function (range) {
+            if (!range || range.end <= range.start) {
+                return;
+            }
+            var current = byStart[range.start];
+            if (!current || range.end > current.end) {
+                byStart[range.start] = range;
+            }
+        });
+        return Object.keys(byStart).map(function (key) {
+            return byStart[key];
+        });
+    }
+
+    function jsonFoldRanges(lines) {
+        var ranges = [];
+        var stack = [];
+        var inString = false;
+        var escaped = false;
+        lines.forEach(function (lineText, index) {
+            for (var column = 0; column < lineText.length; ++column) {
+                var character = lineText.charAt(column);
+                if (inString) {
+                    if (escaped) {
+                        escaped = false;
+                    } else if (character === "\\") {
+                        escaped = true;
+                    } else if (character === "\"") {
+                        inString = false;
+                    }
+                    continue;
+                }
+                if (character === "\"") {
+                    inString = true;
+                } else if (character === "{" || character === "[") {
+                    stack.push({character: character, line: index + 1});
+                } else if (character === "}" || character === "]") {
+                    var expected = character === "}" ? "{" : "[";
+                    if (!stack.length
+                        || stack[stack.length - 1].character !== expected) {
+                        continue;
+                    }
+                    var opening = stack.pop();
+                    ranges.push({
+                        start: opening.line,
+                        end: index + 1,
+                        keepEnd: true
+                    });
+                }
+            }
+        });
+        return deduplicateFoldRanges(ranges);
+    }
+
+    function xmlFoldRanges(lines) {
+        var ranges = [];
+        var stack = [];
+        var inComment = false;
+        var inCdata = false;
+        lines.forEach(function (text, index) {
+            var lineText = text;
+            if (inComment) {
+                var commentEnd = lineText.indexOf("-->");
+                if (commentEnd < 0) {
+                    return;
+                }
+                inComment = false;
+                lineText = lineText.slice(commentEnd + 3);
+            }
+            if (inCdata) {
+                var cdataEnd = lineText.indexOf("]]>");
+                if (cdataEnd < 0) {
+                    return;
+                }
+                inCdata = false;
+                lineText = lineText.slice(cdataEnd + 3);
+            }
+            var commentStart = lineText.indexOf("<!--");
+            if (commentStart >= 0
+                && lineText.indexOf("-->", commentStart + 4) < 0) {
+                inComment = true;
+                lineText = lineText.slice(0, commentStart);
+            }
+            var cdataStart = lineText.indexOf("<![CDATA[");
+            if (cdataStart >= 0
+                && lineText.indexOf("]]>", cdataStart + 9) < 0) {
+                inCdata = true;
+                lineText = lineText.slice(0, cdataStart);
+            }
+            lineText = lineText.replace(/<!--[\s\S]*?-->/g, "");
+            lineText = lineText.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+            var tagPattern = /<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
+            var match = tagPattern.exec(lineText);
+            while (match) {
+                var closing = match[1] === "/";
+                var name = match[2];
+                var selfClosing = match[4] === "/";
+                if (closing) {
+                    for (var stackIndex = stack.length - 1;
+                         stackIndex >= 0; --stackIndex) {
+                        if (stack[stackIndex].name === name) {
+                            var opening = stack[stackIndex];
+                            stack.length = stackIndex;
+                            ranges.push({
+                                start: opening.line,
+                                end: index + 1,
+                                keepEnd: true
+                            });
+                            break;
+                        }
+                    }
+                } else if (!selfClosing) {
+                    stack.push({name: name, line: index + 1});
+                }
+                match = tagPattern.exec(lineText);
+            }
+        });
+        return deduplicateFoldRanges(ranges);
+    }
+
+    function indentationWidth(text) {
+        var width = 0;
+        for (var index = 0; index < text.length; ++index) {
+            if (text.charAt(index) === " ") {
+                ++width;
+            } else if (text.charAt(index) === "\t") {
+                width += 4;
+            } else {
+                break;
+            }
+        }
+        return width;
+    }
+
+    function indentationFoldRanges(lines) {
+        var ranges = [];
+        lines.forEach(function (lineText, index) {
+            if (!lineText.trim()) {
+                return;
+            }
+            var baseIndent = indentationWidth(lineText);
+            var end = index;
+            while (end + 1 < lines.length) {
+                var next = lines[end + 1];
+                if (!next.trim()) {
+                    ++end;
+                    continue;
+                }
+                if (indentationWidth(next) <= baseIndent) {
+                    break;
+                }
+                ++end;
+            }
+            if (end > index) {
+                ranges.push({
+                    start: index + 1,
+                    end: end + 1,
+                    keepEnd: false
+                });
+            }
+        });
+        return deduplicateFoldRanges(ranges);
+    }
+
+    function updateCodeLineFolds(code) {
+        var collapsedButtons = Array.from(
+            code.querySelectorAll(
+                ".code-line-fold[aria-expanded=\"false\"]"));
+        code.querySelectorAll(".code-line").forEach(function (line, index) {
+            var lineNumber = index + 1;
+            var hidden = collapsedButtons.some(function (button) {
+                var start = Number(button.dataset.foldStart);
+                var end = Number(button.dataset.foldEnd);
+                var keepEnd = button.dataset.keepEnd === "true";
+                return lineNumber > start
+                    && (keepEnd ? lineNumber < end : lineNumber <= end);
+            });
+            line.classList.toggle("is-fold-hidden", hidden);
+        });
+    }
+
+    function enhanceLineFolds(code, language, lines) {
+        if (!lines.length || code.dataset.nebulaLineFolds === "1") {
+            return;
+        }
+        var ranges;
+        if (language === "json") {
+            ranges = jsonFoldRanges(lines);
+        } else if (language === "xml"
+                   || language === "html"
+                   || language === "svg") {
+            ranges = xmlFoldRanges(lines);
+        } else {
+            ranges = indentationFoldRanges(lines);
+        }
+        var lineElements = code.querySelectorAll(".code-line");
+        ranges.forEach(function (range) {
+            var line = lineElements[range.start - 1];
+            var slot = line
+                ? line.querySelector(".code-line-fold-slot") : null;
+            var lineText = line
+                ? line.querySelector(".code-line-text") : null;
+            if (!line || !slot || !lineText) {
+                return;
+            }
+            var hiddenCount = range.keepEnd
+                ? range.end - range.start - 1
+                : range.end - range.start;
+            if (hiddenCount <= 0) {
+                return;
+            }
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "code-line-fold";
+            button.textContent = "⌄";
+            button.dataset.foldStart = String(range.start);
+            button.dataset.foldEnd = String(range.end);
+            button.dataset.keepEnd = range.keepEnd ? "true" : "false";
+            button.setAttribute("aria-expanded", "true");
+            button.setAttribute(
+                "aria-label", "折叠第 " + range.start + " 行代码段");
+            button.title = "折叠代码段";
+            var summary = document.createElement("span");
+            summary.className = "code-fold-summary";
+            summary.textContent = " … " + hiddenCount + " 行";
+            button.addEventListener("click", function () {
+                var collapsed =
+                    button.getAttribute("aria-expanded") === "true";
+                button.setAttribute(
+                    "aria-expanded", collapsed ? "false" : "true");
+                button.textContent = collapsed ? "›" : "⌄";
+                button.setAttribute(
+                    "aria-label", collapsed
+                        ? "展开第 " + range.start + " 行代码段"
+                        : "折叠第 " + range.start + " 行代码段");
+                button.title = collapsed ? "展开代码段" : "折叠代码段";
+                line.classList.toggle(
+                    "is-fold-start-collapsed", collapsed);
+                updateCodeLineFolds(code);
+            });
+            slot.appendChild(button);
+            lineText.appendChild(summary);
+        });
+        code.dataset.nebulaLineFolds = "1";
+        code.classList.add("code-with-folds");
     }
 
     function enhanceCodeBlock(pre) {
@@ -178,7 +436,7 @@ if (typeof Object.hasOwn !== "function") {
             }
         }
         code._nebulaSource = code.innerText;
-        splitCodeIntoLines(code, highlightedLines);
+        var plainLines = splitCodeIntoLines(code, highlightedLines);
 
         var shell = document.createElement("div");
         shell.className = "code-shell";
@@ -187,19 +445,48 @@ if (typeof Object.hasOwn !== "function") {
         var language = document.createElement("span");
         language.className = "code-language";
         var match = (code.className || "").match(/language-([\w+#.-]+)/);
-        language.textContent = match ? match[1] : "code";
+        var baseLanguage = match ? match[1] : "code";
+        enhanceLineFolds(code, baseLanguage, plainLines);
+        language.textContent = baseLanguage;
+        var lineCount = code.querySelectorAll(".code-line").length;
+        var actions = document.createElement("div");
+        actions.className = "code-toolbar-actions";
+        var fold = document.createElement("button");
+        fold.type = "button";
+        fold.className = "code-fold";
+        fold.textContent = "⌄ 折叠";
+        fold.setAttribute("aria-expanded", "true");
+        fold.setAttribute("aria-label", "折叠代码块");
+        fold.addEventListener("click", function () {
+            var collapsed = !shell.classList.contains("is-collapsed");
+            shell.classList.toggle("is-collapsed", collapsed);
+            fold.textContent = collapsed ? "› 展开" : "⌄ 折叠";
+            fold.setAttribute(
+                "aria-expanded", collapsed ? "false" : "true");
+            fold.setAttribute(
+                "aria-label", collapsed ? "展开代码块" : "折叠代码块");
+            language.textContent = collapsed
+                ? baseLanguage + " · 已折叠 · " + lineCount + " 行"
+                : baseLanguage;
+        });
         var copy = document.createElement("button");
         copy.type = "button";
+        copy.className = "code-copy";
         copy.textContent = "复制";
         copy.setAttribute("aria-label", "复制代码");
         copy.addEventListener("click", function () {
             copyWithFallback(code._nebulaSource || code.innerText, copy);
         });
+        actions.appendChild(fold);
+        actions.appendChild(copy);
         toolbar.appendChild(language);
-        toolbar.appendChild(copy);
+        toolbar.appendChild(actions);
         pre.parentNode.insertBefore(shell, pre);
         shell.appendChild(toolbar);
-        shell.appendChild(pre);
+        var body = document.createElement("div");
+        body.className = "code-body";
+        body.appendChild(pre);
+        shell.appendChild(body);
     }
 
     function enhanceCodeBlocks() {

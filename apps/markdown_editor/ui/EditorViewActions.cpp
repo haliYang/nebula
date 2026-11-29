@@ -24,6 +24,7 @@ EditorViewActions::EditorViewActions(QObject* parent)
         action->setIconText(text);
         action->setObjectName(objectName);
         action->setCheckable(true);
+        action->setData(mode);
         action->setToolTip(tip);
         action->setShortcut(shortcut);
         m_layoutGroup->addAction(action);
@@ -47,12 +48,19 @@ EditorViewActions::EditorViewActions(QObject* parent)
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), 2);
     m_splitModeAction->setIconText(tr("分屏"));
     m_splitModeAction->setChecked(true);
+    m_liveModeAction = addLayoutAction(
+        tr("实时预览编辑"), QStringLiteral("LiveModeAction"),
+        tr("在 CodeMirror 中直接编辑并预览 Markdown (Ctrl+Alt+W)"),
+        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_W), 3);
+    m_liveModeAction->setIconText(tr("实时"));
     bindIcon(m_editModeAction,
              QStringLiteral("ic_fluent_edit_20_regular"), 16);
     bindIcon(m_previewModeAction,
              QStringLiteral("ic_fluent_eye_20_regular"), 16);
     bindIcon(m_splitModeAction,
              QStringLiteral("ic_fluent_layout_column_two_20_regular"), 16);
+    bindIcon(m_liveModeAction,
+             QStringLiteral("ic_fluent_edit_20_regular"), 16);
 
     m_renderGroup = new QActionGroup(this);
     m_renderGroup->setObjectName(QStringLiteral("RenderModeGroup"));
@@ -168,6 +176,7 @@ QActionGroup* EditorViewActions::layoutGroup() const { return m_layoutGroup; }
 QAction* EditorViewActions::editModeAction() const { return m_editModeAction; }
 QAction* EditorViewActions::previewModeAction() const { return m_previewModeAction; }
 QAction* EditorViewActions::splitModeAction() const { return m_splitModeAction; }
+QAction* EditorViewActions::liveModeAction() const { return m_liveModeAction; }
 QActionGroup* EditorViewActions::renderGroup() const { return m_renderGroup; }
 QAction* EditorViewActions::renderQtAction() const { return m_renderQtAction; }
 QAction* EditorViewActions::renderMd4cAction() const { return m_renderMd4cAction; }
@@ -187,10 +196,8 @@ QAction* EditorViewActions::aiNavAction() const { return m_aiNavAction; }
 void EditorViewActions::setLayoutMode(int mode)
 {
     for (QAction* action : m_layoutGroup->actions()) {
-        const int value = action == m_editModeAction
-            ? 0 : (action == m_previewModeAction ? 1 : 2);
         const QSignalBlocker blocker(action);
-        action->setChecked(value == mode);
+        action->setChecked(action->data().toInt() == mode);
     }
 }
 

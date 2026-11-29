@@ -71,6 +71,64 @@ QString PreviewDocumentBuilder::webDocument(
 {
     QString document = qtDocument(html);
     document.replace(
+        QStringLiteral("</head>"),
+        QStringLiteral(
+            "<style>"
+            ".code-toolbar-actions{display:flex;align-items:center;"
+            "gap:4px;}"
+            ".code-body{display:block;}"
+            ".code-shell.is-collapsed .code-body{display:none;}"
+            ".code-fold{white-space:nowrap;}"
+            ".code-line{display:grid!important;"
+            "grid-template-columns:2.8em 1.35em minmax(max-content,1fr);"
+            "column-gap:6px;align-items:start;}"
+            ".code-line::before{grid-column:1;width:auto!important;"
+            "margin-right:0!important;}"
+            ".code-line-fold-slot{grid-column:2;display:inline-flex;"
+            "align-items:center;justify-content:center;"
+            "user-select:none;-webkit-user-select:none;}"
+            ".code-line-text{grid-column:3;min-width:max-content;"
+            "white-space:pre;}"
+            ".code-line-fold{display:inline-flex;align-items:center;"
+            "justify-content:center;width:1.25em;height:1.35em;"
+            "margin:0;padding:0;border:0;border-radius:3px;"
+            "background:transparent;color:var(--md-muted);"
+            "font-family:var(--md-code-font,'Consolas');"
+            "font-size:11px;font-weight:700;line-height:1;"
+            "vertical-align:-1px;cursor:pointer;opacity:.72;"
+            "user-select:none;-webkit-user-select:none;}"
+            ".code-line-fold:hover{background:rgba(127,127,127,.14);"
+            "color:var(--md-text);opacity:1;}"
+            ".code-line-fold:focus-visible{outline:1px solid "
+            "var(--md-accent);}"
+            ".code-line.is-fold-hidden{display:none!important;}"
+            ".code-fold-summary{display:none;margin-left:7px;"
+            "padding:0 6px;border-radius:4px;"
+            "background:rgba(127,127,127,.12);color:var(--md-muted);"
+            "font-size:.9em;font-style:italic;}"
+            ".code-line.is-fold-start-collapsed .code-fold-summary{"
+            "display:inline-block;}"
+            ".code-shell code.hljs{color:var(--md-text);}"
+            ".hljs-comment,.hljs-quote{color:#8b98aa;"
+            "font-style:italic;}"
+            ".hljs-tag,.hljs-punctuation{color:#718096;}"
+            ".hljs-name{color:#4f8cff;font-weight:600;}"
+            ".hljs-attr,.hljs-property{color:#b47ee5;}"
+            ".hljs-string,.hljs-template-variable,.hljs-regexp{"
+            "color:#d19a66;}"
+            ".hljs-number{color:#2aa198;}"
+            ".hljs-literal,.hljs-symbol{color:#c678dd;}"
+            ".hljs-keyword,.hljs-selector-tag,.hljs-built_in{"
+            "color:#4f8cff;}"
+            ".hljs-meta,.hljs-doctag{color:#e06c75;}"
+            ".hljs-title,.hljs-function,.hljs-section{"
+            "color:#61afef;font-weight:600;}"
+            ".hljs-variable,.hljs-template-tag{color:#e5c07b;}"
+            ".hljs-type,.hljs-selector-class{color:#56b6c2;}"
+            "@media print{.code-shell.is-collapsed .code-body{"
+            "display:block!important;}}"
+            "</style></head>"));
+    document.replace(
         QStringLiteral("<head>"),
         QStringLiteral(
             "<head><meta http-equiv=\"Content-Security-Policy\" "
@@ -173,4 +231,43 @@ QString PreviewDocumentBuilder::qtDocument(const QString& html)
         isDarkTheme() ? QStringLiteral("1") : QStringLiteral("0"));
     document.replace(QStringLiteral("@HTML@"), html);
     return document;
+}
+
+QString PreviewDocumentBuilder::structuredSourceDocument(
+    const QString& source,
+    const QString& language,
+    const QString& diagnostic,
+    bool valid)
+{
+    const QString safeLanguage = language.toHtmlEscaped();
+    const QString statusClass =
+        valid ? QStringLiteral("is-valid")
+              : QStringLiteral("is-error");
+    const QString body = QStringLiteral(
+        "<style>"
+        ".structured-source-header{display:flex;align-items:center;gap:10px;"
+        "margin:0 0 14px 0;padding:9px 12px;border:1px solid var(--md-border);"
+        "border-radius:8px;background:var(--md-surface);}"
+        ".structured-source-language{font-weight:700;"
+        "font-family:var(--md-mono);color:var(--md-accent);}"
+        ".structured-source-status{font-size:0.9em;margin-left:10px;"
+        "color:var(--md-muted);}"
+        ".structured-source-status.is-valid{color:#76d7b3;}"
+        ".structured-source-status.is-error{color:#fda4af;}"
+        ".structured-source-preview pre{min-width:0;}"
+        "</style>"
+        "<div class=\"structured-source-preview\">"
+        "<div class=\"structured-source-header\">"
+        "<span class=\"structured-source-language\">%1</span>"
+        "<span class=\"structured-source-status %2\">%3</span>"
+        "</div>"
+        "<pre><code class=\"language-%4\">%5</code></pre>"
+        "</div>")
+        .arg(
+            language.toUpper().toHtmlEscaped(),
+            statusClass,
+            diagnostic.toHtmlEscaped(),
+            safeLanguage,
+            source.toHtmlEscaped());
+    return webDocument(body);
 }

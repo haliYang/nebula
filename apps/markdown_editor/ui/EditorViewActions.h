@@ -19,6 +19,7 @@ public:
     QAction* editModeAction() const;
     QAction* previewModeAction() const;
     QAction* splitModeAction() const;
+    QAction* liveModeAction() const;
 
     QActionGroup* renderGroup() const;
     QAction* renderQtAction() const;
@@ -65,6 +66,7 @@ private:
     QAction* m_editModeAction = nullptr;
     QAction* m_previewModeAction = nullptr;
     QAction* m_splitModeAction = nullptr;
+    QAction* m_liveModeAction = nullptr;
     QActionGroup* m_renderGroup = nullptr;
     QAction* m_renderQtAction = nullptr;
     QAction* m_renderMd4cAction = nullptr;

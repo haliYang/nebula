@@ -8,6 +8,7 @@
 
 class MarkdownHighlighter;
 class HtmlHighlighter;
+class StructuredDataHighlighter;
 class QTextDocument;
 class QToolButton;
 
@@ -20,14 +21,21 @@ public:
         Markdown,
         Html,
         Text,
+        Json,
+        Xml,
+        Pdf,
+        Image,
+        Video,
         AiConversation,
         Settings
     };
 
     struct Tab {
+        quint64 id = 0;
         QTextDocument* document = nullptr;
         MarkdownHighlighter* highlighter = nullptr;
         HtmlHighlighter* htmlHighlighter = nullptr;
+        StructuredDataHighlighter* structuredHighlighter = nullptr;
         Type type = Type::Markdown;
         QString conversationId;
         QString filePath;
@@ -92,5 +100,6 @@ private:
     QVector<Tab*> m_tabs;
     int m_currentIndex = -1;
     int m_untitledSequence = 1;
+    quint64 m_nextTabId = 1;
     quint64 m_nextLoadSerial = 1;
 };

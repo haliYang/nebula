@@ -8,7 +8,9 @@
 #include <nebula/markdown/MarkdownRuntime.h>
 
 #include <QDesktopServices>
+#include <QDir>
 #include <QEvent>
+#include <QFileInfo>
 #include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -16,6 +18,7 @@
 #include <QLineEdit>
 #include <QQmlContext>
 #include <QQuickItem>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QQuickWidget>
 #include <QRegularExpression>
@@ -43,6 +46,10 @@ PreviewCoordinator::PreviewCoordinator(
     , m_textPreview(new MarkdownPreviewBrowser(m_stack))
     , m_qmlHost(new QWidget(m_stack))
     , m_qmlPreview(new QQuickWidget(m_qmlHost))
+    , m_imagePreview(new QQuickWidget(m_stack))
+    , m_videoView(new QQuickView)
+    , m_videoHost(
+          QWidget::createWindowContainer(m_videoView, m_stack))
     , m_noticePage(new QWidget(m_stack))
     , m_noticeLabel(new QLabel(m_noticePage))
     , m_web(new WebPreviewController(runtime, widgetParent, this))
@@ -89,7 +96,7 @@ PreviewCoordinator::PreviewCoordinator(
         QStringLiteral("→"), tr("前进"));
     auto* reloadButton = makeButton(
         QStringLiteral("⟳"), tr("刷新当前页面"));
-    auto* sourceButton = makeButton(
+    m_sourceButton = makeButton(
         QStringLiteral("源码"), tr("回到原始 HTML 内容"));
     m_addressEdit = new QLineEdit(m_browserBar);
     m_addressEdit->setObjectName(QStringLiteral("HtmlAddress"));
@@ -108,7 +115,7 @@ PreviewCoordinator::PreviewCoordinator(
             m_web, &WebPreviewController::goForward);
     connect(reloadButton, &QToolButton::clicked,
             m_web, &WebPreviewController::reload);
-    connect(sourceButton, &QToolButton::clicked,
+    connect(m_sourceButton, &QToolButton::clicked,
             m_web, &WebPreviewController::reloadSource);
     connect(goButton, &QToolButton::clicked,
             this, &PreviewCoordinator::navigateAddress);
@@ -116,9 +123,21 @@ PreviewCoordinator::PreviewCoordinator(
             this, &PreviewCoordinator::navigateAddress);
     connect(m_web->view(), &QWebEngineView::urlChanged,
             this, [this](const QUrl& url) {
-                if (m_addressEdit) {
+                const QString scheme = url.scheme().toLower();
+                const bool internalPdfPage =
+                    scheme == QStringLiteral("chrome-extension")
+                    || scheme == QStringLiteral("chrome");
+                if (m_addressEdit && internalPdfPage
+                    && !m_web->pdfSource().isEmpty()) {
+                    const QUrl source = m_web->pdfSource();
                     m_addressEdit->setText(
-                        url.scheme() == QStringLiteral("about")
+                        source.isLocalFile()
+                            ? QDir::toNativeSeparators(
+                                  source.toLocalFile())
+                            : source.toString());
+                } else if (m_addressEdit && !internalPdfPage) {
+                    m_addressEdit->setText(
+                        scheme == QStringLiteral("about")
                         ? QString() : url.toString());
                 }
                 syncBrowserControls();
@@ -165,10 +184,32 @@ PreviewCoordinator::PreviewCoordinator(
     m_qmlPreview->setSource(QUrl(
         QStringLiteral(
             "qrc:/markdown-editor/qml/MarkdownPreview.qml")));
+    m_imagePreview->setObjectName(
+        QStringLiteral("QmlImageViewer"));
+    m_imagePreview->setResizeMode(
+        QQuickWidget::SizeRootObjectToView);
+    m_imagePreview->setClearColor(Qt::transparent);
+    m_imagePreview->setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/ImageViewer.qml")));
+    m_videoHost->setObjectName(
+        QStringLiteral("QmlVideoViewer"));
+    m_videoView->setResizeMode(
+        QQuickView::SizeRootObjectToView);
+    m_videoView->setColor(Qt::transparent);
+    m_videoView->setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/VideoViewer.qml")));
+    if (QQuickItem* videoRoot = m_videoView->rootObject()) {
+        connect(videoRoot, SIGNAL(fullscreenRequested(bool)),
+                this, SLOT(setVideoFullscreen(bool)));
+    }
 
     m_stack->addWidget(m_textPreview);
     m_stack->addWidget(m_webHost);
     m_stack->addWidget(m_qmlPreview);
+    m_stack->addWidget(m_imagePreview);
+    m_stack->addWidget(m_videoHost);
     m_stack->addWidget(m_noticePage);
     m_stack->setCurrentWidget(m_textPreview);
 
@@ -180,7 +221,8 @@ PreviewCoordinator::PreviewCoordinator(
             this, &PreviewCoordinator::mermaidExportRequested);
     connect(m_web, &WebPreviewController::shellLoading,
             this, [this] {
-                if (m_backend
+                if (m_contentType == PreviewContentType::Markdown
+                    && m_backend
                     == MarkdownRenderer::Backend::WebEngine) {
                     showNotice(tr(
                         "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
@@ -191,7 +233,13 @@ PreviewCoordinator::PreviewCoordinator(
                 }
             });
     connect(m_web, &WebPreviewController::ready, this, [this] {
-        if (m_backend == MarkdownRenderer::Backend::WebEngine) {
+        const bool markdownWebPreview =
+            m_contentType == PreviewContentType::Markdown
+            && m_backend == MarkdownRenderer::Backend::WebEngine;
+        if (m_contentType == PreviewContentType::Html
+            || m_contentType == PreviewContentType::Pdf
+            || m_contentType == PreviewContentType::StructuredSource
+            || markdownWebPreview) {
             m_stack->setCurrentWidget(m_webHost);
         }
     });
@@ -262,6 +310,40 @@ void PreviewCoordinator::detachQmlPreview()
     }
 }
 
+void PreviewCoordinator::applyImageViewerStyle(
+    const PreviewStyle& style)
+{
+    if (!m_imagePreview) {
+        return;
+    }
+    if (QQuickItem* root = m_imagePreview->rootObject()) {
+        root->setProperty("darkTheme", style.darkTheme);
+        root->setProperty("backgroundColor", style.codeSurface);
+        root->setProperty("surfaceColor", style.surface);
+        root->setProperty("foregroundColor", style.text);
+        root->setProperty("mutedColor", style.muted);
+        root->setProperty("accentColor", style.accent);
+        root->setProperty("borderColor", style.border);
+    }
+}
+
+void PreviewCoordinator::applyVideoViewerStyle(
+    const PreviewStyle& style)
+{
+    if (!m_videoView) {
+        return;
+    }
+    if (QQuickItem* root = m_videoView->rootObject()) {
+        root->setProperty("darkTheme", style.darkTheme);
+        root->setProperty("backgroundColor", style.codeSurface);
+        root->setProperty("surfaceColor", style.surface);
+        root->setProperty("foregroundColor", style.text);
+        root->setProperty("mutedColor", style.muted);
+        root->setProperty("accentColor", style.accent);
+        root->setProperty("borderColor", style.border);
+    }
+}
+
 void PreviewCoordinator::render(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options,
@@ -269,13 +351,20 @@ void PreviewCoordinator::render(
     qreal scrollRatio,
     PreviewContentType contentType)
 {
+    if (m_contentType == PreviewContentType::Video) {
+        pauseVideo();
+    }
     m_renderOptions = options;
     m_style = style;
     m_contentType = contentType;
-    m_browserBar->setVisible(
+    const bool browserDocument =
+        contentType == PreviewContentType::Html
+        || contentType == PreviewContentType::Pdf;
+    m_browserBar->setVisible(browserDocument);
+    m_sourceButton->setVisible(
         contentType == PreviewContentType::Html);
     m_web->setBackground(
-        contentType == PreviewContentType::Html
+        browserDocument
             ? QColor(Qt::white) : style.surface);
     QFont previewFont(style.sansFamily);
     QString previewSize = style.bodySize;
@@ -291,6 +380,18 @@ void PreviewCoordinator::render(
         m_stack->setCurrentWidget(m_webHost);
         m_web->renderHtmlDocument(markdown, options.baseUrl);
         m_web->setScrollRatio(scrollRatio);
+        return;
+    }
+    if (contentType == PreviewContentType::Pdf) {
+        return;
+    }
+    if (contentType == PreviewContentType::Image) {
+        return;
+    }
+    if (contentType == PreviewContentType::Video) {
+        return;
+    }
+    if (contentType == PreviewContentType::StructuredSource) {
         return;
     }
     if (contentType == PreviewContentType::Text) {
@@ -384,6 +485,139 @@ void PreviewCoordinator::render(
     }
 }
 
+void PreviewCoordinator::renderPdf(
+    const QUrl& source,
+    const PreviewStyle& style)
+{
+    if (m_contentType == PreviewContentType::Video) {
+        pauseVideo();
+    }
+    m_style = style;
+    m_contentType = PreviewContentType::Pdf;
+    m_browserBar->show();
+    m_sourceButton->hide();
+    m_web->setBackground(Qt::white);
+    if (m_addressEdit) {
+        m_addressEdit->setText(
+            source.isLocalFile()
+                ? QDir::toNativeSeparators(source.toLocalFile())
+                : source.toString());
+    }
+    detachQmlPreview();
+    m_stack->setCurrentWidget(m_webHost);
+    m_web->renderPdfDocument(source);
+}
+
+void PreviewCoordinator::renderImage(
+    const QUrl& source,
+    const QString& fileName,
+    const PreviewStyle& style)
+{
+    if (m_contentType == PreviewContentType::Video) {
+        pauseVideo();
+    }
+    m_style = style;
+    m_contentType = PreviewContentType::Image;
+    m_browserBar->hide();
+    m_web->showDevTools(false);
+    detachQmlPreview();
+    applyImageViewerStyle(style);
+    m_imagePreview->setAttribute(
+        Qt::WA_DontShowOnScreen, false);
+    if (QQuickItem* root = m_imagePreview->rootObject()) {
+        root->setProperty("fileName", fileName);
+        root->setProperty(
+            "animatedImage",
+            fileName.endsWith(
+                QStringLiteral(".gif"), Qt::CaseInsensitive));
+        root->setProperty("imageSource", source);
+    }
+    m_imagePreview->show();
+    m_stack->setCurrentWidget(m_imagePreview);
+}
+
+void PreviewCoordinator::renderVideo(
+    const QUrl& source,
+    const QString& fileName,
+    const PreviewStyle& style)
+{
+    m_style = style;
+    m_contentType = PreviewContentType::Video;
+    m_browserBar->hide();
+    m_web->showDevTools(false);
+    detachQmlPreview();
+    applyVideoViewerStyle(style);
+    if (QQuickItem* root = m_videoView->rootObject()) {
+        root->setProperty("active", true);
+        root->setProperty("fileName", fileName);
+        root->setProperty("videoSource", source);
+    }
+    m_videoHost->show();
+    m_stack->setCurrentWidget(m_videoHost);
+}
+
+void PreviewCoordinator::renderStructuredSource(
+    const QString& source,
+    const QString& language,
+    const QString& diagnostic,
+    bool valid,
+    const PreviewStyle& style)
+{
+    if (m_contentType == PreviewContentType::Video) {
+        pauseVideo();
+    }
+    m_style = style;
+    m_contentType = PreviewContentType::StructuredSource;
+    m_browserBar->hide();
+    m_web->showDevTools(false);
+    m_web->setBackground(style.surface);
+    detachQmlPreview();
+    m_stack->setCurrentWidget(m_webHost);
+    m_web->renderHtmlDocument(
+        PreviewDocumentBuilder::structuredSourceDocument(
+            source, language, diagnostic, valid),
+        QUrl());
+}
+
+void PreviewCoordinator::pauseVideo()
+{
+    if (!m_videoView) {
+        return;
+    }
+    if (QQuickItem* root = m_videoView->rootObject()) {
+        QMetaObject::invokeMethod(root, "deactivate");
+    }
+    if (m_root && m_root->window()
+        && m_root->window()->isFullScreen()) {
+        setVideoFullscreen(false);
+    }
+}
+
+void PreviewCoordinator::setVideoFullscreen(bool fullscreen)
+{
+    if (m_videoView) {
+        if (QQuickItem* root = m_videoView->rootObject()) {
+            root->setProperty("fullscreen", fullscreen);
+        }
+    }
+    QWidget* window = m_root ? m_root->window() : nullptr;
+    if (!window) {
+        return;
+    }
+    if (fullscreen) {
+        if (!window->isFullScreen()) {
+            m_videoWindowWasMaximized = window->isMaximized();
+            window->showFullScreen();
+        }
+    } else if (window->isFullScreen()) {
+        if (m_videoWindowWasMaximized) {
+            window->showMaximized();
+        } else {
+            window->showNormal();
+        }
+    }
+}
+
 void PreviewCoordinator::startFastPreviewFromSource(
     const QString& markdown,
     bool autoAppend,
@@ -395,7 +629,13 @@ void PreviewCoordinator::startFastPreviewFromSource(
 
 void PreviewCoordinator::setScrollRatio(qreal ratio)
 {
+    if (m_contentType == PreviewContentType::Image
+        || m_contentType == PreviewContentType::Video) {
+        return;
+    }
     if (m_contentType == PreviewContentType::Html
+        || m_contentType == PreviewContentType::Pdf
+        || m_contentType == PreviewContentType::StructuredSource
         || m_contentType == PreviewContentType::Text
         || m_backend == MarkdownRenderer::Backend::WebEngine) {
         m_web->setScrollRatio(ratio);
@@ -511,7 +751,12 @@ void PreviewCoordinator::applyStyle(const PreviewStyle& style)
             "font-family:'%2';font-size:%3;line-height:1.7;}")
             .arg(style.text.name(),
                  style.sansFamily, style.bodySize));
-    m_web->setBackground(style.surface);
+    m_web->setBackground(
+        m_contentType == PreviewContentType::Html
+                || m_contentType == PreviewContentType::Pdf
+            ? QColor(Qt::white) : style.surface);
+    applyImageViewerStyle(style);
+    applyVideoViewerStyle(style);
 }
 
 void PreviewCoordinator::showNotice(const QString& html)
@@ -587,6 +832,12 @@ void PreviewCoordinator::navigateAddress()
     QUrl url = QUrl::fromUserInput(value);
     if (url.scheme().isEmpty()) {
         url = QUrl(QStringLiteral("https://") + value);
+    }
+    if (url.isLocalFile()) {
+        if (QFileInfo::exists(url.toLocalFile())) {
+            m_web->navigateTo(url);
+        }
+        return;
     }
     if (!url.isValid() || url.host().isEmpty()) {
         return;

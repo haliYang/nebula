@@ -26,6 +26,19 @@ its own theme-aware token colors.
 The complete upstream BSD-3-Clause license is available at
 [`third_party/highlight/LICENSE`](third_party/highlight/LICENSE).
 
+## CodeMirror 6 and Lezer
+
+- Project: <https://github.com/codemirror/dev>
+- License: MIT
+- Vendored files: `third_party/codemirror/`
+
+CodeMirror 6, its language and search extensions, and the Lezer Markdown
+grammar power the Markdown Editor's Live Preview mode. The application embeds
+a locally built browser bundle and does not load CodeMirror from a CDN.
+
+The complete upstream MIT notice is available at
+[`third_party/codemirror/NOTICE`](third_party/codemirror/NOTICE).
+
 ## Fluent UI System Icons
 
 - Project: <https://github.com/microsoft/fluentui-system-icons>
@@ -72,7 +85,7 @@ The complete upstream MIT license is available at
 
 ## Qt and Qt WebEngine
 
-The application uses Qt 5/6 Core, Gui, Network, Widgets, Sql and
+The application uses Qt 5/6 Core, Gui, Network, Widgets, Sql, Multimedia and
 WebEngineWidgets. Qt and Qt WebEngine are distributed under the terms supplied
 with the selected Qt kit. Packaged builds copy the Qt license texts to
 `licenses/qt/`.

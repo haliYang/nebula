@@ -1,6 +1,9 @@
 <RCC>
     <qresource prefix="/webvendor">
         <file alias="highlight.min.js">highlight/highlight.min.js</file>
+        <file alias="codemirror/live-preview.html">codemirror/live-preview.html</file>
+        <file alias="codemirror/nebula-live-preview.js">codemirror/nebula-live-preview.js</file>
+        <file alias="codemirror/NOTICE">codemirror/NOTICE</file>
         <file alias="mermaid/mermaid.min.js">mermaid/mermaid.min.js</file>
         <file alias="katex/katex.min.js">katex/katex.min.js</file>
         <file alias="katex/auto-render.min.js">katex/auto-render.min.js</file>

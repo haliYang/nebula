@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
-project(NebulaMarkdownEditor LANGUAGES CXX)
+file(STRINGS
+    "${CMAKE_CURRENT_LIST_DIR}/../../VERSION"
+    NEBULA_VERSION
+    LIMIT_COUNT 1)
+project(NebulaMarkdownEditor VERSION "${NEBULA_VERSION}" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,10 +16,10 @@ if(MSVC)
 endif()
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS
-    Core Gui Widgets Network Sql Svg WebEngineWidgets Qml Quick
+    Core Gui Widgets Network Sql Svg WebEngineWidgets Multimedia Qml Quick
     QuickControls2 QuickWidgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
-    Core Gui Widgets Network Sql Svg WebEngineWidgets Qml Quick
+    Core Gui Widgets Network Sql Svg WebEngineWidgets Multimedia Qml Quick
     QuickControls2 QuickWidgets)
 
 option(NEBULA_USE_INSTALLED_PACKAGES
@@ -135,6 +139,8 @@ add_executable(nebula_markdown_editor
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
+    StructuredDataHighlighter.cpp
+    StructuredDataHighlighter.h
     HtmlHighlighter.cpp
     HtmlHighlighter.h
     HeadingTreeWidget.cpp
@@ -157,8 +163,14 @@ add_executable(nebula_markdown_editor
     document/DocumentWorkspace.h
     document/DocumentTypes.cpp
     document/DocumentTypes.h
+    document/StructuredSourceFormatter.cpp
+    document/StructuredSourceFormatter.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    editor/LivePreviewBridge.cpp
+    editor/LivePreviewBridge.h
+    editor/WebEngineMarkdownEditor.cpp
+    editor/WebEngineMarkdownEditor.h
     export/MarkdownExportService.cpp
     export/MarkdownExportService.h
     notebooks/NotebookRepository.cpp
@@ -193,7 +205,9 @@ add_executable(nebula_markdown_editor
     ui/WindowChromeController.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
+    qml/ImageViewer.qml
     qml/MarkdownPreview.qml
+    qml/VideoViewer.qml
 )
 
 if(WIN32)
@@ -206,6 +220,9 @@ set_target_properties(nebula_markdown_editor PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
 )
+target_compile_definitions(
+    nebula_markdown_editor
+    PRIVATE NEBULA_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::MarkdownRuntime
@@ -223,6 +240,7 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Qt${QT_VERSION_MAJOR}::Sql
     Qt${QT_VERSION_MAJOR}::Svg
     Qt${QT_VERSION_MAJOR}::WebEngineWidgets
+    Qt${QT_VERSION_MAJOR}::Multimedia
     Qt${QT_VERSION_MAJOR}::Qml
     Qt${QT_VERSION_MAJOR}::Quick
     Qt${QT_VERSION_MAJOR}::QuickControls2
@@ -276,6 +294,8 @@ source_group("Markdown Editor" FILES
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
+    StructuredDataHighlighter.cpp
+    StructuredDataHighlighter.h
     HtmlHighlighter.cpp
     HtmlHighlighter.h
     HeadingTreeWidget.cpp
@@ -298,8 +318,14 @@ source_group("Markdown Editor" FILES
     document/DocumentWorkspace.h
     document/DocumentTypes.cpp
     document/DocumentTypes.h
+    document/StructuredSourceFormatter.cpp
+    document/StructuredSourceFormatter.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    editor/LivePreviewBridge.cpp
+    editor/LivePreviewBridge.h
+    editor/WebEngineMarkdownEditor.cpp
+    editor/WebEngineMarkdownEditor.h
     export/MarkdownExportService.cpp
     export/MarkdownExportService.h
     notebooks/NotebookRepository.cpp
@@ -334,5 +360,7 @@ source_group("Markdown Editor" FILES
     ui/WindowChromeController.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
+    qml/ImageViewer.qml
     qml/MarkdownPreview.qml
+    qml/VideoViewer.qml
 )

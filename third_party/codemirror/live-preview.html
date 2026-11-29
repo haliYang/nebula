@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline' qrc:; script-src 'unsafe-inline' qrc:; font-src qrc: data:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="qrc:///webvendor/katex/katex.min.css">
+  <style>
+    :root {
+      --lp-background: #111820;
+      --lp-surface: #181d24;
+      --lp-gutter: #181d24;
+      --lp-text: #e8edf5;
+      --lp-muted: #9aa7b8;
+      --lp-accent: #84b4ff;
+      --lp-selection: #29445f;
+      --lp-border: #344052;
+      --lp-code: #111827;
+      --lp-code-text: #d19a66;
+      --lp-sans: "Microsoft YaHei UI";
+      --lp-mono: "Consolas";
+      --lp-body-size: 15px;
+    }
+    * { box-sizing: border-box; }
+    html, body, #editor { width: 100%; height: 100%; margin: 0; }
+    body {
+      overflow: hidden;
+      background: var(--lp-background);
+      color: var(--lp-text);
+      font-family: var(--lp-sans);
+      font-size: var(--lp-body-size);
+    }
+    #toolbar {
+      height: 42px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      background: var(--lp-surface);
+      border-bottom: 1px solid var(--lp-border);
+      user-select: none;
+    }
+    #toolbar .label {
+      margin-right: auto;
+      color: var(--lp-muted);
+      font-size: 12px;
+    }
+    #toolbar button {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 7px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--lp-text);
+      font: 13px/1 var(--lp-sans);
+      cursor: pointer;
+    }
+    #toolbar button:hover {
+      background: rgba(127, 180, 255, .16);
+    }
+    #toolbar button:focus-visible {
+      outline: 1px solid var(--lp-accent);
+      outline-offset: 1px;
+    }
+    #editor {
+      height: calc(100% - 42px);
+    }
+    #live-error {
+      position: fixed;
+      left: 24px;
+      right: 24px;
+      bottom: 24px;
+      z-index: 100;
+      display: none;
+      padding: 12px 14px;
+      border: 1px solid #c94b5b;
+      border-radius: 7px;
+      background: #381821;
+      color: #ffd6dc;
+      font: 13px/1.5 var(--lp-mono);
+      white-space: pre-wrap;
+    }
+    .cm-editor.cm-focused {
+      outline: none;
+    }
+    .cm-lp-widget-row {
+      height: 0 !important;
+      line-height: 0 !important;
+      overflow: hidden;
+    }
+    .cm-foldGutter .cm-gutterElement {
+      padding: 0 3px;
+      color: var(--lp-muted);
+      cursor: pointer;
+    }
+    .cm-foldGutter .cm-gutterElement:hover {
+      color: var(--lp-accent);
+      background: rgba(127, 180, 255, .12);
+      border-radius: 3px;
+    }
+    .cm-content {
+      font-size: var(--lp-body-size);
+    }
+    .cm-lp-h1, .cm-lp-h2, .cm-lp-h3,
+    .cm-lp-h4, .cm-lp-h5, .cm-lp-h6 {
+      color: var(--lp-accent);
+      font-weight: 700;
+      line-height: 1.32;
+    }
+    .cm-lp-h1 { font-size: 2em; padding-top: .65em; }
+    .cm-lp-h2 { font-size: 1.6em; padding-top: .6em; }
+    .cm-lp-h3 { font-size: 1.32em; padding-top: .55em; }
+    .cm-lp-h4 { font-size: 1.15em; }
+    .cm-lp-h5 { font-size: 1.05em; }
+    .cm-lp-h6 {
+      font-size: 1em;
+      color: var(--lp-muted);
+    }
+    .cm-lp-strong { font-weight: 700; }
+    .cm-lp-emphasis { font-style: italic; }
+    .cm-lp-strike { text-decoration: line-through; }
+    .cm-lp-inline-code,
+    .cm-lp-token-code,
+    .cm-lp-code {
+      font-family: var(--lp-mono);
+    }
+    .cm-lp-inline-code {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--lp-code);
+      color: var(--lp-code-text);
+    }
+    .cm-lp-link {
+      color: var(--lp-accent);
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+    }
+    .cm-lp-url {
+      color: var(--lp-muted);
+      font-family: var(--lp-mono);
+      font-size: .92em;
+    }
+    .cm-lp-quote {
+      padding-left: 14px !important;
+      border-left: 3px solid var(--lp-accent);
+      background: rgba(127, 180, 255, .07);
+      color: var(--lp-muted);
+    }
+    .cm-lp-code {
+      background: var(--lp-code);
+      padding-left: 14px !important;
+      padding-right: 14px !important;
+    }
+    .cm-lp-code:first-of-type {
+      border-radius: 7px 7px 0 0;
+    }
+    .cm-lp-code:last-of-type {
+      border-radius: 0 0 7px 7px;
+    }
+    .cm-lp-table {
+      font-family: var(--lp-mono);
+      font-size: .93em;
+    }
+    .cm-lp-task-marker {
+      color: var(--lp-accent);
+      font-weight: 700;
+    }
+    .cm-lp-task-checkbox {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      margin: 0 6px 0 2px;
+      padding: 0;
+      border: 1px solid var(--lp-border);
+      border-radius: 4px;
+      background: var(--lp-code);
+      color: var(--lp-accent);
+      font: 700 12px/1 var(--lp-mono);
+      vertical-align: -3px;
+      cursor: pointer;
+    }
+    .cm-lp-task-checkbox:hover {
+      border-color: var(--lp-accent);
+    }
+    .cm-lp-rule {
+      border-top: 1px solid var(--lp-border);
+      padding-top: .5em;
+      color: transparent;
+    }
+    .cm-lp-image-widget {
+      display: flex;
+      justify-content: center;
+      padding: 10px 0;
+    }
+    .cm-lp-image-widget img {
+      display: block;
+      max-width: min(100%, 900px);
+      max-height: 520px;
+      border-radius: 8px;
+      border: 1px solid var(--lp-border);
+      object-fit: contain;
+    }
+    .cm-lp-table-widget {
+      padding: 12px 0;
+      overflow-x: auto;
+    }
+    .cm-lp-table-widget table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+    }
+    .cm-lp-table-widget th,
+    .cm-lp-table-widget td {
+      padding: 7px 11px;
+      border: 1px solid var(--lp-border);
+    }
+    .cm-lp-table-widget th {
+      background: var(--lp-surface);
+      font-weight: 700;
+    }
+    .cm-lp-math-widget {
+      padding: 14px 0;
+      overflow-x: auto;
+      text-align: center;
+    }
+    .cm-lp-mermaid-widget {
+      padding: 14px;
+      border: 1px solid var(--lp-border);
+      border-radius: 7px;
+      background: var(--lp-surface);
+      overflow: auto;
+      text-align: center;
+    }
+    .cm-lp-mermaid-widget svg {
+      max-width: 100%;
+      height: auto;
+    }
+    .cm-lp-widget-fallback {
+      text-align: left;
+      white-space: pre-wrap;
+      font-family: var(--lp-mono);
+    }
+    .cm-lp-token-code { color: var(--lp-code-text); }
+    .cm-lp-token-meta { color: #e06c75; }
+    .cm-lp-token-muted { color: var(--lp-muted); }
+    .cm-tooltip-autocomplete > ul > li[aria-selected] {
+      background: var(--lp-selection);
+      color: var(--lp-text);
+    }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <span class="label" id="live-status">实时预览编辑 · 正在初始化</span>
+    <button type="button" data-live-command="heading" data-heading="1"
+            title="一级标题">H1</button>
+    <button type="button" data-live-command="heading" data-heading="2"
+            title="二级标题">H2</button>
+    <button type="button" data-live-command="bold" title="粗体">B</button>
+    <button type="button" data-live-command="italic" title="斜体">I</button>
+    <button type="button" data-live-command="strike" title="删除线">S</button>
+    <button type="button" data-live-command="inlineCode" title="行内代码">&lt;/&gt;</button>
+    <button type="button" data-live-command="link" title="链接">Link</button>
+    <button type="button" data-live-command="quote" title="引用">Quote</button>
+    <button type="button" data-live-command="bulletList" title="无序列表">List</button>
+    <button type="button" data-live-command="codeBlock" title="代码块">Code</button>
+  </div>
+  <div id="editor"></div>
+  <div id="live-error"></div>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script>
+    window.__showLiveErrorEarly = function (message) {
+      var panel = document.getElementById("live-error");
+      if (panel) {
+        panel.style.display = "block";
+        panel.textContent = String(message || "未知错误");
+      }
+    };
+    window.addEventListener("error", function (event) {
+      window.__showLiveErrorEarly(
+        event.error && event.error.stack
+          ? event.error.stack : (event.message || event.error));
+    });
+  </script>
+  <script src="qrc:///webvendor/katex/katex.min.js"></script>
+  <script>
+    if (typeof window.structuredClone !== "function") {
+      window.structuredClone = function (value) {
+        return value == null
+          ? value : JSON.parse(JSON.stringify(value));
+      };
+    }
+    if (typeof Object.hasOwn !== "function") {
+      Object.hasOwn = function (object, property) {
+        return Object.prototype.hasOwnProperty.call(object, property);
+      };
+    }
+  </script>
+  <script src="qrc:///webvendor/mermaid/mermaid.min.js"></script>
+  <script src="qrc:///webvendor/codemirror/nebula-live-preview.js"></script>
+  <script>
+    function showLiveError(message) {
+      var panel = document.getElementById("live-error");
+      panel.style.display = "block";
+      panel.textContent = String(message || "未知错误");
+    }
+    window.addEventListener("error", function (event) {
+      showLiveError(
+        event.error && event.error.stack
+          ? event.error.stack : (event.message || event.error));
+    });
+    window.addEventListener("unhandledrejection", function (event) {
+      showLiveError(event.reason);
+    });
+    window.addEventListener("DOMContentLoaded", function () {
+      try {
+        NebulaCodeMirror.create({ content: "", darkTheme: true });
+      } catch (error) {
+        showLiveError(error && error.stack ? error.stack : error);
+      }
+    });
+  </script>
+</body>
+</html>

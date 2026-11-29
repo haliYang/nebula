@@ -50,6 +50,12 @@ NewNoteDialog::NewNoteDialog(
     m_typeCombo->addItem(
         tr("纯文本 (.txt)"),
         static_cast<int>(DocumentWorkspace::Type::Text));
+    m_typeCombo->addItem(
+        tr("JSON 文档 (.json)"),
+        static_cast<int>(DocumentWorkspace::Type::Json));
+    m_typeCombo->addItem(
+        tr("XML 文档 (.xml)"),
+        static_cast<int>(DocumentWorkspace::Type::Xml));
     form->addRow(tr("类型"), m_typeCombo);
     layout->addLayout(form);
     layout->addStretch(1);

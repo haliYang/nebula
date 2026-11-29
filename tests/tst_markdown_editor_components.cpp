@@ -3,11 +3,14 @@
 #include "ai/SharedAiConfig.h"
 #include "HtmlHighlighter.h"
 #include "MarkdownHighlighter.h"
+#include "StructuredDataHighlighter.h"
 #include "document/DocumentSessionStore.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentWorkspace.h"
 #include "document/DocumentTypes.h"
+#include "document/StructuredSourceFormatter.h"
 #include "editor/MarkdownEditorCommands.h"
+#include "editor/WebEngineMarkdownEditor.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
 #include "notebooks/NewNoteDialog.h"
@@ -20,12 +23,19 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
+#include <QColor>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QImage>
 #include <QMainWindow>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QQuickWidget>
 #include <QSignalSpy>
 #include <QTabBar>
 #include <QTemporaryDir>
@@ -39,6 +49,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextLayout>
+#include <QVariantMap>
 
 namespace {
 QTextCharFormat formatAt(
@@ -57,6 +68,56 @@ QTextCharFormat formatAt(
     }
     return result;
 }
+
+QByteArray minimalPdfDocument()
+{
+    QByteArray document = QByteArrayLiteral("%PDF-1.4\n");
+    QVector<int> offsets(6, -1);
+    auto addObject = [&document, &offsets](
+                         int number, const QByteArray& body) {
+        offsets[number] = document.size();
+        document += QByteArray::number(number);
+        document += QByteArrayLiteral(" 0 obj\n");
+        document += body;
+        document += QByteArrayLiteral("\nendobj\n");
+    };
+
+    addObject(1, QByteArrayLiteral(
+        "<< /Type /Catalog /Pages 2 0 R >>"));
+    addObject(2, QByteArrayLiteral(
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
+    addObject(3, QByteArrayLiteral(
+        "<< /Type /Page /Parent 2 0 R "
+        "/MediaBox [0 0 612 792] "
+        "/Resources << /Font << /F1 5 0 R >> >> "
+        "/Contents 4 0 R >>"));
+    const QByteArray stream =
+        QByteArrayLiteral(
+            "BT /F1 24 Tf 72 720 Td "
+            "(Nebula PDF preview) Tj ET");
+    QByteArray streamObject =
+        QByteArrayLiteral("<< /Length ")
+        + QByteArray::number(stream.size())
+        + QByteArrayLiteral(" >>\nstream\n")
+        + stream + QByteArrayLiteral("\nendstream");
+    addObject(4, streamObject);
+    addObject(5, QByteArrayLiteral(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"));
+
+    const int xrefOffset = document.size();
+    document += QByteArrayLiteral("xref\n0 6\n");
+    document += QByteArrayLiteral("0000000000 65535 f \n");
+    for (int index = 1; index < offsets.size(); ++index) {
+        document += QStringLiteral("%1 00000 n \n")
+            .arg(offsets.at(index), 10, 10, QLatin1Char('0'))
+            .toLatin1();
+    }
+    document += QByteArrayLiteral(
+        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n");
+    document += QByteArray::number(xrefOffset);
+    document += QByteArrayLiteral("\n%%EOF\n");
+    return document;
+}
 }
 
 class MarkdownEditorComponentsTest : public QObject
@@ -64,6 +125,7 @@ class MarkdownEditorComponentsTest : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void parsesMarkdownHeadings();
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
@@ -73,7 +135,15 @@ private slots:
     void recognizesDocumentTypes();
     void newNoteDialogOffersDocumentTypes();
     void highlightsHtmlSource();
+    void highlightsStructuredSource();
+    void formatsStructuredSource();
+    void foldsCodeBlocks();
+    void loadsCodeMirrorLiveEditor();
     void previewsInteractiveHtmlAndNavigates();
+    void displaysPdfInWebEngine();
+    void loadsImageViewer();
+    void loadsVideoViewer();
+    void playsVideoWhenProvided();
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
     void managesConversationSelection();
@@ -85,6 +155,16 @@ private slots:
     void buildsEditorViewActions();
     void buildsFormattingToolbar();
 };
+
+void MarkdownEditorComponentsTest::initTestCase()
+{
+    if (qEnvironmentVariableIsEmpty(
+            "QT_MULTIMEDIA_PREFERRED_PLUGINS")) {
+        qputenv(
+            "QT_MULTIMEDIA_PREFERRED_PLUGINS",
+            QByteArrayLiteral("windowsmediafoundation"));
+    }
+}
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
 {
@@ -247,6 +327,80 @@ void MarkdownEditorComponentsTest::recognizesDocumentTypes()
         DocumentTypes::fromPath(QStringLiteral("readme.txt")),
         DocumentWorkspace::Type::Text);
     QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("manual.PDF")),
+        DocumentWorkspace::Type::Pdf);
+    QCOMPARE(
+        DocumentTypes::fromId(QStringLiteral("pdf")),
+        DocumentWorkspace::Type::Pdf);
+    QVERIFY(!DocumentTypes::isEditable(
+        DocumentWorkspace::Type::Pdf));
+    QVERIFY(DocumentTypes::isPdf(
+        DocumentWorkspace::Type::Pdf));
+    QCOMPARE(
+        DocumentTypes::extension(DocumentWorkspace::Type::Pdf),
+        QStringLiteral(".pdf"));
+    QVERIFY(DocumentTypes::defaultContent(
+        DocumentWorkspace::Type::Pdf, QStringLiteral("Preview"))
+                .isEmpty());
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("photo.JPEG")),
+        DocumentWorkspace::Type::Image);
+    QCOMPARE(
+        DocumentTypes::fromId(QStringLiteral("image")),
+        DocumentWorkspace::Type::Image);
+    QVERIFY(DocumentTypes::isImage(
+        DocumentWorkspace::Type::Image));
+    QVERIFY(DocumentTypes::isReadOnlyFile(
+        DocumentWorkspace::Type::Image));
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("animated.gif")));
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("vector.svg")));
+    QVERIFY(!DocumentTypes::isEditable(
+        DocumentWorkspace::Type::Image));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.webp")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.svg")));
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("clip.MP4")),
+        DocumentWorkspace::Type::Video);
+    QCOMPARE(
+        DocumentTypes::fromId(QStringLiteral("video")),
+        DocumentWorkspace::Type::Video);
+    QVERIFY(DocumentTypes::isVideo(
+        DocumentWorkspace::Type::Video));
+    QVERIFY(DocumentTypes::isReadOnlyFile(
+        DocumentWorkspace::Type::Video));
+    QVERIFY(!DocumentTypes::isEditable(
+        DocumentWorkspace::Type::Video));
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("clip.webm")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.mp4")));
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("settings.json")),
+        DocumentWorkspace::Type::Json);
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("layout.xml")),
+        DocumentWorkspace::Type::Xml);
+    QVERIFY(DocumentTypes::isStructuredSource(
+        DocumentWorkspace::Type::Json));
+    QVERIFY(DocumentTypes::isStructuredSource(
+        DocumentWorkspace::Type::Xml));
+    QVERIFY(DocumentTypes::isEditable(
+        DocumentWorkspace::Type::Json));
+    QVERIFY(DocumentTypes::isEditable(
+        DocumentWorkspace::Type::Xml));
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("data.json")));
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("data.xml")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.json")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.xml")));
+    QCOMPARE(
         DocumentTypes::normalizedFileName(
             QStringLiteral("page.md"), DocumentWorkspace::Type::Html),
         QStringLiteral("page.html"));
@@ -269,7 +423,7 @@ void MarkdownEditorComponentsTest::newNoteDialogOffersDocumentTypes()
         dialog.findChild<QComboBox*>(QStringLiteral("NewNoteType"));
     QVERIFY(nameEdit);
     QVERIFY(typeCombo);
-    QCOMPARE(typeCombo->count(), 3);
+    QCOMPARE(typeCombo->count(), 5);
     QCOMPARE(dialog.noteType(), DocumentWorkspace::Type::Markdown);
     typeCombo->setCurrentIndex(1);
     QCOMPARE(dialog.noteType(), DocumentWorkspace::Type::Html);
@@ -277,6 +431,12 @@ void MarkdownEditorComponentsTest::newNoteDialogOffersDocumentTypes()
     typeCombo->setCurrentIndex(2);
     QCOMPARE(dialog.noteType(), DocumentWorkspace::Type::Text);
     QCOMPARE(dialog.noteName(), QStringLiteral("新笔记.txt"));
+    typeCombo->setCurrentIndex(3);
+    QCOMPARE(dialog.noteType(), DocumentWorkspace::Type::Json);
+    QCOMPARE(dialog.noteName(), QStringLiteral("新笔记.json"));
+    typeCombo->setCurrentIndex(4);
+    QCOMPARE(dialog.noteType(), DocumentWorkspace::Type::Xml);
+    QCOMPARE(dialog.noteName(), QStringLiteral("新笔记.xml"));
 }
 
 void MarkdownEditorComponentsTest::highlightsHtmlSource()
@@ -298,6 +458,379 @@ void MarkdownEditorComponentsTest::highlightsHtmlSource()
     QVERIFY(tag.fontFixedPitch());
     QVERIFY(tag.fontWeight() >= QFont::DemiBold);
     QVERIFY(tag.foreground().color().isValid());
+}
+
+void MarkdownEditorComponentsTest::highlightsStructuredSource()
+{
+    QTextDocument jsonDocument;
+    StructuredDataHighlighter jsonHighlighter(
+        StructuredDataHighlighter::Mode::Json, &jsonDocument);
+    jsonDocument.setPlainText(QStringLiteral(
+        "{\n"
+        "  \"name\": \"Nebula\",\n"
+        "  \"count\": 42,\n"
+        "  \"active\": true\n"
+        "}\n"));
+    jsonHighlighter.rehighlight();
+    QVERIFY(formatAt(&jsonDocument, 1, 3).fontWeight()
+            >= QFont::DemiBold);
+    const QString countLine =
+        jsonDocument.findBlockByNumber(2).text();
+    const int numberOffset = countLine.indexOf(QStringLiteral("42"));
+    QVERIFY(formatAt(&jsonDocument, 2, numberOffset)
+        .foreground().color().isValid());
+
+    QTextDocument xmlDocument;
+    StructuredDataHighlighter xmlHighlighter(
+        StructuredDataHighlighter::Mode::Xml, &xmlDocument);
+    xmlDocument.setPlainText(QStringLiteral(
+        "<root id=\"1\">\n"
+        "  <item>value</item><!-- note -->\n"
+        "</root>\n"));
+    xmlHighlighter.rehighlight();
+    QVERIFY(formatAt(&xmlDocument, 0, 1).fontWeight()
+            >= QFont::DemiBold);
+    QVERIFY(formatAt(&xmlDocument, 1, 25).fontItalic());
+}
+
+void MarkdownEditorComponentsTest::formatsStructuredSource()
+{
+    const StructuredSourceAnalysis json =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Json,
+            QStringLiteral("{\"name\":\"Nebula\",\"items\":[1,2]}"));
+    QVERIFY(json.valid);
+    QVERIFY(json.preview.contains(
+        QStringLiteral("\"name\": \"Nebula\"")));
+    QVERIFY(json.preview.contains(QStringLiteral("\n")));
+    QVERIFY(json.diagnostic.contains(QStringLiteral("有效")));
+    const StructuredSourceAnalysis defaultJson =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Json,
+            DocumentTypes::defaultContent(
+                DocumentWorkspace::Type::Json,
+                QStringLiteral("Demo")));
+    QVERIFY(defaultJson.valid);
+
+    const StructuredSourceAnalysis badJson =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Json,
+            QStringLiteral("{\"name\":}"));
+    QVERIFY(!badJson.valid);
+    QVERIFY(badJson.diagnostic.contains(
+        QStringLiteral("第 1 行")));
+
+    const StructuredSourceAnalysis xml =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Xml,
+            QStringLiteral("<root><item>value</item></root>"));
+    QVERIFY(xml.valid);
+    QVERIFY(xml.preview.contains(
+        QStringLiteral("\n  <item>value</item>")));
+    const StructuredSourceAnalysis defaultXml =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Xml,
+            DocumentTypes::defaultContent(
+                DocumentWorkspace::Type::Xml,
+                QStringLiteral("Demo")));
+    QVERIFY(defaultXml.valid);
+
+    const StructuredSourceAnalysis badXml =
+        StructuredSourceFormatter::analyze(
+            DocumentWorkspace::Type::Xml,
+            QStringLiteral("<root><item></root>"));
+    QVERIFY(!badXml.valid);
+    QVERIFY(badXml.diagnostic.contains(QStringLiteral("XML")));
+}
+
+void MarkdownEditorComponentsTest::foldsCodeBlocks()
+{
+    const QString appData =
+        QStandardPaths::writableLocation(
+            QStandardPaths::AppLocalDataLocation);
+    QVERIFY(QDir().mkpath(
+        appData + QStringLiteral("/QtWebEngine/Default")));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+    QWebEngineView view(&parent);
+    auto* page = new SafeMarkdownWebPage(&view);
+    page->setNavigationMode(
+        PreviewNavigationMode::HtmlDocument);
+    view.setPage(page);
+    view.settings()->setAttribute(
+        QWebEngineSettings::JavascriptEnabled, true);
+    view.resize(720, 520);
+    view.show();
+
+    QSignalSpy loaded(page, &QWebEnginePage::loadFinished);
+    view.setHtml(
+        PreviewDocumentBuilder::webDocument(QStringLiteral(
+            "<pre><code class=\"language-json\">"
+            "{\n"
+            "  \"outer\": {\n"
+            "    \"name\": \"Nebula\",\n"
+            "    \"enabled\": true\n"
+            "  },\n"
+            "  \"items\": [1, 2]\n"
+            "}"
+            "</code></pre>")),
+        QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 5000);
+    QVERIFY(loaded.takeLast().at(0).toBool());
+    QTest::qWait(250);
+
+    bool inspected = false;
+    QVariantMap result;
+    page->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var shell=document.querySelector('.code-shell');"
+            "var code=document.querySelector('pre code');"
+            "var fold=document.querySelector('.code-fold');"
+            "var lineFold=document.querySelector('.code-line-fold');"
+            "var attr=document.createElement('span');"
+            "attr.className='hljs-attr';code.appendChild(attr);"
+            "var stringValue=document.createElement('span');"
+            "stringValue.className='hljs-string';code.appendChild(stringValue);"
+            "var before={attr:getComputedStyle(attr).color,"
+            "string:getComputedStyle(stringValue).color};"
+            "var lineTexts=Array.from("
+            "document.querySelectorAll('.code-line-text'));"
+            "var sampleText=lineTexts[1]?lineTexts[1].textContent:'';"
+            "var sampleStyle=lineTexts[1]"
+            "?getComputedStyle(lineTexts[1]):null;"
+            "var sampleWidth=lineTexts[1]"
+            "?lineTexts[1].getBoundingClientRect().width:0;"
+            "if(lineFold)lineFold.click();"
+            "var hidden=document.querySelectorAll("
+            "'.code-line.is-fold-hidden').length;"
+            "var summary=document.querySelector('.code-fold-summary');"
+            "var languageElement=document.querySelector('.code-language');"
+            "if(fold)fold.click();"
+            "return {hasShell:!!shell,hasFold:!!fold,"
+            "hasLineFold:!!lineFold,"
+            "collapsed:!!shell&&shell.classList.contains('is-collapsed'),"
+            "expanded:fold?fold.getAttribute('aria-expanded'):'',"
+            "language:languageElement?languageElement.textContent:'',"
+            "lineFolded:hidden>0,lineSummary:summary.textContent,"
+            "sampleText:sampleText,"
+            "sampleDisplay:sampleStyle?sampleStyle.display:'',"
+            "sampleVisibility:sampleStyle?sampleStyle.visibility:'',"
+            "sampleWidth:sampleWidth,"
+            "separateFold:lineFold.parentElement.classList.contains("
+            "'code-line-fold-slot'),"
+            "copyClean:!!code&&(code._nebulaSource||'').indexOf('⌄')<0,"
+            "attr:before.attr,string:before.string};"
+            "})();"),
+        [&inspected, &result](const QVariant& value) {
+            result = value.toMap();
+            inspected = !result.isEmpty();
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QCOMPARE(result.value(QStringLiteral("hasShell")).toBool(), true);
+    QCOMPARE(result.value(QStringLiteral("hasFold")).toBool(), true);
+    QCOMPARE(result.value(QStringLiteral("hasLineFold")).toBool(), true);
+    QVERIFY(result.value(QStringLiteral("sampleText")).toString()
+        .contains(QStringLiteral("outer")));
+    QVERIFY(result.value(QStringLiteral("sampleWidth")).toDouble()
+        > 1);
+    QCOMPARE(result.value(QStringLiteral("collapsed")).toBool(), true);
+    QCOMPARE(
+        result.value(QStringLiteral("expanded")).toString(),
+        QStringLiteral("false"));
+    QVERIFY(result.value(QStringLiteral("language")).toString()
+        .contains(QStringLiteral("已折叠")));
+    QCOMPARE(
+        result.value(QStringLiteral("lineFolded")).toBool(), true);
+    QVERIFY(result.value(QStringLiteral("lineSummary")).toString()
+        .contains(QStringLiteral("行")));
+    QCOMPARE(
+        result.value(QStringLiteral("separateFold")).toBool(), true);
+    QCOMPARE(
+        result.value(QStringLiteral("copyClean")).toBool(), true);
+    QCOMPARE(
+        result.value(QStringLiteral("attr")).toString(),
+        QStringLiteral("rgb(180, 126, 229)"));
+    QCOMPARE(
+        result.value(QStringLiteral("string")).toString(),
+        QStringLiteral("rgb(209, 154, 102)"));
+}
+
+void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
+{
+    const QString appData =
+        QStandardPaths::writableLocation(
+            QStandardPaths::AppLocalDataLocation);
+    QVERIFY(QDir().mkpath(
+        appData + QStringLiteral("/QtWebEngine/Default")));
+
+    QWidget parent;
+    parent.resize(900, 700);
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+    WebEngineMarkdownEditor editor(&parent);
+    editor.widget()->setGeometry(parent.rect());
+    editor.widget()->show();
+    QSignalSpy ready(
+        &editor, &WebEngineMarkdownEditor::ready);
+    QSignalSpy changed(
+        &editor, &WebEngineMarkdownEditor::textChanged);
+    editor.setDocument(
+        QStringLiteral("tab-a"),
+        QStringLiteral("# Live\n\n**bold** and *italic*"),
+        QUrl::fromLocalFile(QDir::tempPath()),
+        QJsonObject());
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 5000);
+    QTest::qWait(250);
+
+    auto readEditorContent = [&editor]() -> QString {
+        QString result;
+        bool finished = false;
+        editor.view()->page()->runJavaScript(
+            QStringLiteral(
+                "window.NebulaCodeMirror"
+                " ? window.NebulaCodeMirror.getContent() : ''"),
+            [&result, &finished](const QVariant& value) {
+                result = value.toString();
+                finished = true;
+            });
+        QElapsedTimer timer;
+        timer.start();
+        while (!finished && timer.elapsed() < 3000) {
+            QTest::qWait(20);
+        }
+        return result;
+    };
+
+    const QString initialContent = readEditorContent();
+    QVERIFY(!initialContent.isEmpty());
+    QCOMPARE(
+        initialContent,
+        QStringLiteral("# Live\n\n**bold** and *italic*"));
+
+    editor.view()->page()->runJavaScript(QStringLiteral(
+        "document.querySelector("
+        "'[data-live-command=\"bold\"]').click();"));
+    QTRY_VERIFY_WITH_TIMEOUT(changed.count() > 0, 3000);
+    const QList<QVariant> changeEvent = changed.takeFirst();
+    QCOMPARE(
+        changeEvent.at(0).toString(),
+        QStringLiteral("tab-a"));
+    QVERIFY(changeEvent.at(1).toString()
+        .contains(QStringLiteral("**粗体**")));
+    const QString firstContent = readEditorContent();
+    QVERIFY(firstContent.contains(QStringLiteral("**粗体**")));
+
+    editor.setDocument(
+        QStringLiteral("tab-b"),
+        QStringLiteral("## Second tab"),
+        QUrl::fromLocalFile(QDir::tempPath()),
+        QJsonObject());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        readEditorContent(),
+        QStringLiteral("## Second tab"),
+        3000);
+    editor.setDocument(
+        QStringLiteral("tab-a"),
+        firstContent,
+        QUrl::fromLocalFile(QDir::tempPath()),
+        QJsonObject());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        readEditorContent(), firstContent, 3000);
+
+    const QString widgetContent = QStringLiteral(
+        "# Widgets\n\n"
+        "| A | B |\n"
+        "| --- | --- |\n"
+        "| 1 | 2 |\n\n"
+        "$$\n"
+        "x^2\n"
+        "$$\n\n"
+        "```mermaid\n"
+        "flowchart LR\n"
+        "    A --> B\n"
+        "```\n");
+    editor.setDocument(
+        QStringLiteral("widgets"),
+        widgetContent,
+        QUrl::fromLocalFile(QDir::tempPath()),
+        QJsonObject());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        readEditorContent(), widgetContent, 3000);
+
+    bool widgetsInspected = false;
+    QVariantMap widgetCounts;
+    editor.view()->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "return {"
+            "tables:document.querySelectorAll('.cm-lp-table-widget').length,"
+            "math:document.querySelectorAll('.cm-lp-math-widget').length,"
+            "mermaid:document.querySelectorAll('.cm-lp-mermaid-widget').length"
+            "};})();"),
+        [&widgetsInspected, &widgetCounts](const QVariant& value) {
+            widgetCounts = value.toMap();
+            widgetsInspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(widgetsInspected, 3000);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("tables")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("math")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("mermaid")).toInt(), 1);
+
+    const QString pointerContent =
+        QStringLiteral("line one\nline two\nline three");
+    editor.setDocument(
+        QStringLiteral("pointer"),
+        pointerContent,
+        QUrl::fromLocalFile(QDir::tempPath()),
+        QJsonObject());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        readEditorContent(), pointerContent, 3000);
+    QTest::qWait(100);
+
+    bool linesMeasured = false;
+    QVariantList lineRects;
+    editor.view()->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "return Array.from(document.querySelectorAll('.cm-line'))"
+            ".slice(0,3).map(function(line){"
+            "var rect=line.getBoundingClientRect();"
+            "return {left:rect.left,top:rect.top,"
+            "width:rect.width,height:rect.height};"
+            "});})();"),
+        [&linesMeasured, &lineRects](const QVariant& value) {
+            lineRects = value.toList();
+            linesMeasured = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(linesMeasured, 3000);
+    QCOMPARE(lineRects.size(), 3);
+
+    bool pointerMapped = false;
+    int mappedLine = 0;
+    editor.view()->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var lines=document.querySelectorAll('.cm-line');"
+            "var rect=lines[1].getBoundingClientRect();"
+            "var x=rect.left+rect.width/2;"
+            "var y=rect.top+rect.height/2;"
+            "var content=document.querySelector('.cm-content');"
+            "var view=content.cmTile.view;"
+            "var position=view.posAtCoords({x:x,y:y},true);"
+            "return view.state.doc.lineAt(position).number;"
+            "})();"),
+        [&pointerMapped, &mappedLine](const QVariant& value) {
+            mappedLine = value.toInt();
+            pointerMapped = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(pointerMapped, 3000);
+    QCOMPARE(mappedLine, 2);
 }
 
 void MarkdownEditorComponentsTest::previewsInteractiveHtmlAndNavigates()
@@ -396,6 +929,157 @@ void MarkdownEditorComponentsTest::previewsInteractiveHtmlAndNavigates()
         loaded.count() > loadsBeforeWeb, 5000);
     QTRY_COMPARE_WITH_TIMEOUT(
         view.url().host(), QStringLiteral("127.0.0.1"), 5000);
+}
+
+void MarkdownEditorComponentsTest::displaysPdfInWebEngine()
+{
+    const QString appData =
+        QStandardPaths::writableLocation(
+            QStandardPaths::AppLocalDataLocation);
+    QVERIFY(QDir().mkpath(
+        appData + QStringLiteral("/QtWebEngine/Default")));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString pdfPath =
+        directory.filePath(QStringLiteral("preview.pdf"));
+    const QByteArray pdfData = minimalPdfDocument();
+    QFile pdf(pdfPath);
+    QVERIFY(pdf.open(QIODevice::WriteOnly));
+    QCOMPARE(pdf.write(pdfData), qint64(pdfData.size()));
+    pdf.close();
+    QVERIFY(DocumentTypes::isSupportedPath(pdfPath));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+    QWebEngineView view(&parent);
+    auto* page = new SafeMarkdownWebPage(&view);
+    page->setNavigationMode(
+        PreviewNavigationMode::PdfDocument);
+    page->setAllowedRoot(QUrl::fromLocalFile(directory.path()));
+    view.setPage(page);
+    view.settings()->setAttribute(
+        QWebEngineSettings::JavascriptEnabled, true);
+    view.settings()->setAttribute(
+        QWebEngineSettings::PdfViewerEnabled, true);
+    view.settings()->setAttribute(
+        QWebEngineSettings::PluginsEnabled, true);
+    view.resize(720, 520);
+    view.show();
+
+    QVERIFY(view.settings()->testAttribute(
+        QWebEngineSettings::PdfViewerEnabled));
+    QSignalSpy loaded(page, &QWebEnginePage::loadFinished);
+    view.setUrl(QUrl::fromLocalFile(pdfPath));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        view.url().scheme() == QStringLiteral("chrome-extension"),
+        5000);
+    QVERIFY(!loaded.isEmpty());
+    QVERIFY(view.url().path().endsWith(
+        QStringLiteral("/index.html")));
+}
+
+void MarkdownEditorComponentsTest::loadsImageViewer()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString imagePath =
+        directory.filePath(QStringLiteral("preview.png"));
+    QImage image(160, 96, QImage::Format_ARGB32_Premultiplied);
+    image.fill(QColor(QStringLiteral("#84B4FF")));
+    QVERIFY(image.save(imagePath, "PNG"));
+
+    QQuickWidget viewer;
+    viewer.setAttribute(Qt::WA_DontShowOnScreen, true);
+    viewer.setResizeMode(QQuickWidget::SizeRootObjectToView);
+    viewer.resize(720, 480);
+    viewer.setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/ImageViewer.qml")));
+    viewer.show();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        viewer.status(), QQuickWidget::Ready, 3000);
+
+    QObject* root = viewer.rootObject();
+    QVERIFY(root);
+    root->setProperty("fileName", QStringLiteral("preview.png"));
+    root->setProperty(
+        "imageSource", QUrl::fromLocalFile(imagePath));
+    auto* content = root->findChild<QQuickItem*>(
+        QStringLiteral("imageContent"));
+    QVERIFY(content);
+    QTRY_VERIFY_WITH_TIMEOUT(content->width() > 1, 3000);
+
+    QVERIFY(QMetaObject::invokeMethod(
+        root, "showActualSize"));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        qRound(content->width()), image.width(), 3000);
+}
+
+void MarkdownEditorComponentsTest::loadsVideoViewer()
+{
+    QQuickView viewer;
+    viewer.setResizeMode(QQuickView::SizeRootObjectToView);
+    viewer.resize(720, 480);
+    viewer.setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/VideoViewer.qml")));
+    viewer.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        viewer.status(), QQuickView::Ready, 3000);
+
+    QObject* root = viewer.rootObject();
+    QVERIFY(root);
+    QVERIFY(root->findChild<QObject*>(
+        QStringLiteral("videoPlayer")));
+    QVERIFY(root->findChild<QQuickItem*>(
+        QStringLiteral("videoOutput")));
+    QCOMPARE(root->property("active").toBool(), true);
+    QVERIFY(QMetaObject::invokeMethod(root, "deactivate"));
+    QCOMPARE(root->property("active").toBool(), false);
+    QCOMPARE(root->property("fullscreen").toBool(), false);
+}
+
+void MarkdownEditorComponentsTest::playsVideoWhenProvided()
+{
+    const QString videoPath =
+        qEnvironmentVariable("NEBULA_TEST_VIDEO_FILE");
+    if (videoPath.isEmpty() || !QFileInfo::exists(videoPath)) {
+        QSKIP("NEBULA_TEST_VIDEO_FILE is not configured");
+    }
+
+    QQuickView viewer;
+    viewer.setResizeMode(QQuickView::SizeRootObjectToView);
+    viewer.resize(720, 480);
+    viewer.setSource(QUrl(
+        QStringLiteral(
+            "qrc:/markdown-editor/qml/VideoViewer.qml")));
+    viewer.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        viewer.status(), QQuickView::Ready, 3000);
+
+    QObject* root = viewer.rootObject();
+    QVERIFY(root);
+    auto* player = root->findChild<QObject*>(
+        QStringLiteral("videoPlayer"));
+    QVERIFY(player);
+    root->setProperty(
+        "videoSource", QUrl::fromLocalFile(videoPath));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        player->property("duration").toLongLong() > 0, 5000);
+    QCOMPARE(player->property("error").toInt(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        player->property("status").toInt() == 6, 8000);
+
+    QVERIFY(QMetaObject::invokeMethod(
+        root, "togglePlayback"));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        player->property("playbackState").toInt(), 1, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        player->property("position").toLongLong() > 0, 4000);
 }
 
 void MarkdownEditorComponentsTest::persistsNotebookRepositoryState()
@@ -680,7 +1364,9 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
 void MarkdownEditorComponentsTest::buildsEditorViewActions()
 {
     EditorViewActions actions;
-    QCOMPARE(actions.layoutGroup()->actions().size(), 3);
+    QCOMPARE(actions.layoutGroup()->actions().size(), 4);
+    QVERIFY(actions.liveModeAction());
+    QCOMPARE(actions.liveModeAction()->data().toInt(), 3);
     QCOMPARE(actions.renderGroup()->actions().size(), 4);
     QCOMPARE(actions.navigationGroup()->actions().size(), 3);
 
