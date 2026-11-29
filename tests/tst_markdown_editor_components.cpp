@@ -1,6 +1,9 @@
+#include "notebooks/NotebookRepository.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
 
+#include <QDir>
+#include <QTemporaryDir>
 #include <QTest>
 
 class MarkdownEditorComponentsTest : public QObject
@@ -11,6 +14,7 @@ private slots:
     void parsesMarkdownHeadings();
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
+    void persistsNotebookRepositoryState();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -65,6 +69,40 @@ void MarkdownEditorComponentsTest::injectsSequentialHeadingAnchors()
     QVERIFY(anchored.contains(
         QStringLiteral("<a name=\"md-heading-4\"></a><h2 id=\"md-heading-4\">")));
     QCOMPARE(nextHeading, 5);
+}
+
+void MarkdownEditorComponentsTest::persistsNotebookRepositoryState()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString metadataPath =
+        directory.filePath(QStringLiteral("state/notebooks.json"));
+    const QString defaultRoot =
+        directory.filePath(QStringLiteral("notebooks"));
+
+    NotebookRepository repository(metadataPath, defaultRoot);
+    QString error;
+    QVERIFY2(repository.load(QStringLiteral("My Notes"), &error),
+             qPrintable(error));
+    QCOMPARE(repository.notebooks().size(), 1);
+    QVERIFY(QDir(repository.notebooks().first().rootPath).exists());
+
+    const QString extraRoot =
+        directory.filePath(QStringLiteral("extra"));
+    QVERIFY(QDir().mkpath(extraRoot));
+    repository.append(QStringLiteral("Extra"), extraRoot);
+    NotebookInfo* extra = repository.findRoot(extraRoot);
+    QVERIFY(extra);
+    extra->name = QStringLiteral("Renamed");
+    QVERIFY2(repository.save(&error), qPrintable(error));
+
+    NotebookRepository restored(metadataPath, defaultRoot);
+    QVERIFY2(restored.load(QStringLiteral("My Notes"), &error),
+             qPrintable(error));
+    QCOMPARE(restored.notebooks().size(), 2);
+    const NotebookInfo* renamed = restored.findRoot(extraRoot);
+    QVERIFY(renamed);
+    QCOMPARE(renamed->name, QStringLiteral("Renamed"));
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

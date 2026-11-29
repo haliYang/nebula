@@ -15,6 +15,7 @@
 #include <nebula/settings/AppSettings.h>
 
 #include "preview/OutlineParser.h"
+#include "notebooks/NotebookRepository.h"
 
 class QAction;
 class QActionGroup;
@@ -171,7 +172,6 @@ private:
     void finishAiRequest(const QString& status);
     bool ensureAiRequestConfig();
     Conversation* currentAiConversation();
-    QString notebookMetadataPath() const;
     QString selectedNotebookDirectory() const;
     void applyTheme();
     void updateWindowTitle();
@@ -338,12 +338,7 @@ private:
     QFrame* m_aiComposerPanel = nullptr;
     QPlainTextEdit* m_aiInput = nullptr;
     QToolButton* m_aiSendButton = nullptr;
-    struct NotebookInfo {
-        QString id;
-        QString name;
-        QString rootPath;
-    };
-    QVector<NotebookInfo> m_notebooks;
+    NotebookRepository m_notebookRepository;
 
     struct DocumentTab {
         QTextDocument* document = nullptr;

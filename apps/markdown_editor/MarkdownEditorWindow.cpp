@@ -2283,82 +2283,24 @@ void MarkdownEditorWindow::createOpenDocumentsDock()
     addDockWidget(Qt::RightDockWidgetArea, m_openDocumentsDock);
 }
 
-QString MarkdownEditorWindow::notebookMetadataPath() const
-{
-    const QString overridePath =
-        qEnvironmentVariable("NEBULA_NOTEBOOKS_FILE").trimmed();
-    if (!overridePath.isEmpty()) {
-        return overridePath;
-    }
-    return QDir(QStandardPaths::writableLocation(
-                    QStandardPaths::AppDataLocation))
-        .filePath(QStringLiteral("notebooks.json"));
-}
-
 void MarkdownEditorWindow::loadNotebooks()
 {
-    m_notebooks.clear();
-    QFile file(notebookMetadataPath());
-    if (file.open(QIODevice::ReadOnly)) {
-        const QJsonDocument document =
-            QJsonDocument::fromJson(file.readAll());
-        const QJsonArray notebooks =
-            document.object().value(QStringLiteral("notebooks")).toArray();
-        for (const QJsonValue& value : notebooks) {
-            const QJsonObject object = value.toObject();
-            NotebookInfo notebook;
-            notebook.id = object.value(QStringLiteral("id")).toString();
-            notebook.name = object.value(QStringLiteral("name")).toString();
-            notebook.rootPath =
-                object.value(QStringLiteral("rootPath")).toString();
-            if (!notebook.id.isEmpty() && !notebook.name.isEmpty()
-                && QDir(notebook.rootPath).exists()) {
-                m_notebooks.append(notebook);
-            }
-        }
-    }
-
-    if (m_notebooks.isEmpty()) {
-        const QString baseDirectory =
-            QDir(QStandardPaths::writableLocation(
-                     QStandardPaths::AppDataLocation))
-                .filePath(QStringLiteral("notebooks"));
-        const QString rootPath =
-            QDir(baseDirectory).filePath(tr("我的笔记"));
-        QDir().mkpath(rootPath);
-        NotebookInfo notebook;
-        notebook.id =
-            QUuid::createUuid().toString(QUuid::WithoutBraces);
-        notebook.name = tr("我的笔记");
-        notebook.rootPath = QDir(rootPath).absolutePath();
-        m_notebooks.append(notebook);
-        saveNotebooks();
+    QString error;
+    if (!m_notebookRepository.load(tr("我的笔记"), &error)
+        && !error.isEmpty()) {
+        statusBar()->showMessage(
+            tr("笔记本加载失败：%1").arg(error), 5000);
     }
     refreshNotebookTree();
 }
 
 void MarkdownEditorWindow::saveNotebooks()
 {
-    QJsonArray notebooks;
-    for (const NotebookInfo& notebook : m_notebooks) {
-        QJsonObject object;
-        object.insert(QStringLiteral("id"), notebook.id);
-        object.insert(QStringLiteral("name"), notebook.name);
-        object.insert(QStringLiteral("rootPath"), notebook.rootPath);
-        notebooks.append(object);
+    QString error;
+    if (!m_notebookRepository.save(&error) && !error.isEmpty()) {
+        statusBar()->showMessage(
+            tr("笔记本保存失败：%1").arg(error), 5000);
     }
-    QJsonObject root;
-    root.insert(QStringLiteral("version"), 1);
-    root.insert(QStringLiteral("notebooks"), notebooks);
-
-    const QString path = notebookMetadataPath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return;
-    }
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    file.commit();
 }
 
 void MarkdownEditorWindow::refreshNotebookTree()
@@ -2447,7 +2389,8 @@ void MarkdownEditorWindow::refreshNotebookTree()
             }
         };
 
-    for (const NotebookInfo& notebook : m_notebooks) {
+    for (const NotebookInfo& notebook :
+         m_notebookRepository.notebooks()) {
         auto* notebookItem = new QTreeWidgetItem(m_notebookTree);
         notebookItem->setText(0, notebook.name);
         notebookItem->setIcon(0, notebookIcon);
@@ -2511,8 +2454,8 @@ QString MarkdownEditorWindow::selectedNotebookDirectory() const
         m_notebookTree ? m_notebookTree->currentItem() : nullptr;
     QString path = item
         ? item->data(0, kNotebookPathRole).toString() : QString();
-    if (path.isEmpty() && !m_notebooks.isEmpty()) {
-        path = m_notebooks.first().rootPath;
+    if (path.isEmpty() && !m_notebookRepository.isEmpty()) {
+        path = m_notebookRepository.firstRootPath();
     }
     const QFileInfo info(path);
     return info.isFile() ? info.absolutePath() : info.absoluteFilePath();
@@ -2532,9 +2475,7 @@ void MarkdownEditorWindow::createNotebook()
         return;
     }
     const QString baseDirectory =
-        QDir(QStandardPaths::writableLocation(
-                 QStandardPaths::AppDataLocation))
-            .filePath(QStringLiteral("notebooks"));
+        m_notebookRepository.defaultNotebookRoot();
     QDir().mkpath(baseDirectory);
     QString rootPath = QDir(baseDirectory).filePath(safeName);
     int suffix = 2;
@@ -2548,11 +2489,7 @@ void MarkdownEditorWindow::createNotebook()
             tr("无法创建目录：%1").arg(QDir::toNativeSeparators(rootPath)));
         return;
     }
-    NotebookInfo notebook;
-    notebook.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    notebook.name = name;
-    notebook.rootPath = QDir(rootPath).absolutePath();
-    m_notebooks.append(notebook);
+    m_notebookRepository.append(name, rootPath);
     saveNotebooks();
     refreshNotebookTree();
     selectNavigationPage(0);
@@ -2567,22 +2504,17 @@ void MarkdownEditorWindow::addExistingNotebook()
         return;
     }
     const QString absolutePath = QDir(rootPath).absolutePath();
-    for (const NotebookInfo& notebook : m_notebooks) {
-        if (QDir(notebook.rootPath).absolutePath() == absolutePath) {
+    if (m_notebookRepository.containsRoot(absolutePath)) {
             QMessageBox::information(
                 this, tr("笔记本已存在"),
                 tr("该文件夹已经作为笔记本添加。"));
             return;
-        }
     }
-    NotebookInfo notebook;
-    notebook.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    notebook.name = QFileInfo(absolutePath).fileName();
-    if (notebook.name.isEmpty()) {
-        notebook.name = tr("未命名笔记本");
+    QString notebookName = QFileInfo(absolutePath).fileName();
+    if (notebookName.isEmpty()) {
+        notebookName = tr("未命名笔记本");
     }
-    notebook.rootPath = absolutePath;
-    m_notebooks.append(notebook);
+    m_notebookRepository.append(notebookName, absolutePath);
     saveNotebooks();
     refreshNotebookTree();
     selectNavigationPage(0);
@@ -2764,15 +2696,13 @@ void MarkdownEditorWindow::renameNotebookItem(QTreeWidgetItem* item)
             return;
         }
 
-        for (NotebookInfo& notebook : m_notebooks) {
-            if (pathsEqual(notebook.rootPath, oldPath)) {
-                notebook.name = newName;
-                saveNotebooks();
-                refreshNotebookTree();
-                statusBar()->showMessage(
-                    tr("已将笔记本重命名为“%1”").arg(newName), 3000);
-                return;
-            }
+        if (NotebookInfo* notebook =
+                m_notebookRepository.findRoot(oldPath)) {
+            notebook->name = newName;
+            saveNotebooks();
+            refreshNotebookTree();
+            statusBar()->showMessage(
+                tr("已将笔记本重命名为“%1”").arg(newName), 3000);
         }
         return;
     }
@@ -2873,11 +2803,9 @@ void MarkdownEditorWindow::deleteNotebookItem(QTreeWidgetItem* item)
     }
 
     if (nodeType == NotebookNodeType::Notebook) {
-        for (int index = 0; index < m_notebooks.size(); ++index) {
-            if (!pathsEqual(m_notebooks.at(index).rootPath, path)) {
-                continue;
-            }
-            const QString notebookName = m_notebooks.at(index).name;
+        if (const NotebookInfo* notebook =
+                m_notebookRepository.findRoot(path)) {
+            const QString notebookName = notebook->name;
             const QMessageBox::StandardButton choice = QMessageBox::question(
                 this, tr("移除笔记本"),
                 tr("确定要从列表中移除笔记本“%1”吗？\n\n"
@@ -2885,14 +2813,13 @@ void MarkdownEditorWindow::deleteNotebookItem(QTreeWidgetItem* item)
                     .arg(notebookName),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
             if (choice == QMessageBox::Yes) {
-                m_notebooks.removeAt(index);
+                m_notebookRepository.removeRoot(path);
                 saveNotebooks();
                 refreshNotebookTree();
                 statusBar()->showMessage(
                     tr("已从列表中移除笔记本“%1”").arg(notebookName),
                     3000);
             }
-            return;
         }
         return;
     }
@@ -2902,7 +2829,8 @@ void MarkdownEditorWindow::deleteNotebookItem(QTreeWidgetItem* item)
     const QString canonicalPath = info.canonicalFilePath().isEmpty()
         ? normalizedPath(path) : normalizedPath(info.canonicalFilePath());
     bool withinNotebook = false;
-    for (const NotebookInfo& notebook : m_notebooks) {
+    for (const NotebookInfo& notebook :
+         m_notebookRepository.notebooks()) {
         const QFileInfo rootInfo(notebook.rootPath);
         const QString canonicalRoot =
             rootInfo.canonicalFilePath().isEmpty()

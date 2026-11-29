@@ -123,6 +123,8 @@ add_executable(nebula_markdown_editor
     ThemeBackgroundWidget.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    notebooks/NotebookRepository.cpp
+    notebooks/NotebookRepository.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
@@ -227,6 +229,8 @@ source_group("Markdown Editor" FILES
     ThemeBackgroundWidget.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
+    notebooks/NotebookRepository.cpp
+    notebooks/NotebookRepository.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
