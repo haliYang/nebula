@@ -1,3 +1,4 @@
+#include "document/DocumentSessionStore.h"
 #include "notebooks/NotebookRepository.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewDocumentBuilder.h"
@@ -15,6 +16,7 @@ private slots:
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
     void persistsNotebookRepositoryState();
+    void roundTripsDocumentSession();
 };
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -103,6 +105,57 @@ void MarkdownEditorComponentsTest::persistsNotebookRepositoryState()
     const NotebookInfo* renamed = restored.findRoot(extraRoot);
     QVERIFY(renamed);
     QCOMPARE(renamed->name, QStringLiteral("Renamed"));
+}
+
+void MarkdownEditorComponentsTest::roundTripsDocumentSession()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path =
+        directory.filePath(QStringLiteral("state/open-tabs.json"));
+    DocumentSessionData session;
+    session.activeTab = 1;
+    session.layoutMode = 0;
+    session.themeId = QStringLiteral("nebula-dark");
+    session.windowState = QByteArrayLiteral("state");
+    session.windowGeometry = QByteArrayLiteral("geometry");
+
+    DocumentSessionTab markdown;
+    markdown.type = QStringLiteral("markdown");
+    markdown.title = QStringLiteral("Scratch.md");
+    markdown.content = QStringLiteral("# Scratch");
+    markdown.savedContent = QStringLiteral("# Old");
+    markdown.cursor = 4;
+    markdown.scroll = 12;
+    markdown.dirty = true;
+    session.tabs.append(markdown);
+
+    DocumentSessionTab ai;
+    ai.type = QStringLiteral("ai");
+    ai.conversationId = QStringLiteral("conversation");
+    ai.title = QStringLiteral("NEBULA");
+    session.tabs.append(ai);
+
+    DocumentSessionStore store(path);
+    QString error;
+    QVERIFY2(store.save(session, &error), qPrintable(error));
+    DocumentSessionData restored;
+    QVERIFY2(store.load(&restored, &error), qPrintable(error));
+
+    QCOMPARE(restored.activeTab, 1);
+    QCOMPARE(restored.layoutMode, 0);
+    QCOMPARE(restored.themeId, QStringLiteral("nebula-dark"));
+    QCOMPARE(restored.windowState, QByteArrayLiteral("state"));
+    QCOMPARE(restored.windowGeometry, QByteArrayLiteral("geometry"));
+    QCOMPARE(restored.tabs.size(), 2);
+    QCOMPARE(restored.tabs.at(0).content,
+             QStringLiteral("# Scratch"));
+    QCOMPARE(restored.tabs.at(0).savedContent,
+             QStringLiteral("# Old"));
+    QCOMPARE(restored.tabs.at(0).cursor, 4);
+    QVERIFY(restored.tabs.at(0).dirty);
+    QCOMPARE(restored.tabs.at(1).conversationId,
+             QStringLiteral("conversation"));
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

@@ -16,6 +16,7 @@
 
 #include "preview/OutlineParser.h"
 #include "notebooks/NotebookRepository.h"
+#include "document/DocumentSessionStore.h"
 
 class QAction;
 class QActionGroup;
@@ -131,7 +132,6 @@ private:
     void applyHighlighterTheme();
     bool maybeSaveAll();
     QString nextUntitledTitle();
-    QString sessionFilePath() const;
     bool sessionPersistenceEnabled() const;
     void saveSession();
     bool restoreSession();
@@ -339,6 +339,7 @@ private:
     QPlainTextEdit* m_aiInput = nullptr;
     QToolButton* m_aiSendButton = nullptr;
     NotebookRepository m_notebookRepository;
+    DocumentSessionStore m_sessionStore;
 
     struct DocumentTab {
         QTextDocument* document = nullptr;

@@ -121,6 +121,8 @@ add_executable(nebula_markdown_editor
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    document/DocumentSessionStore.cpp
+    document/DocumentSessionStore.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     notebooks/NotebookRepository.cpp
@@ -227,6 +229,8 @@ source_group("Markdown Editor" FILES
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    document/DocumentSessionStore.cpp
+    document/DocumentSessionStore.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
     notebooks/NotebookRepository.cpp

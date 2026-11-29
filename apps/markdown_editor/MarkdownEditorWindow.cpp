@@ -4486,18 +4486,6 @@ bool MarkdownEditorWindow::maybeSaveAll()
     return true;
 }
 
-QString MarkdownEditorWindow::sessionFilePath() const
-{
-    const QString overridePath =
-        qEnvironmentVariable("NEBULA_MARKDOWN_SESSION_FILE").trimmed();
-    if (!overridePath.isEmpty()) {
-        return overridePath;
-    }
-    const QString directory =
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return QDir(directory).filePath(QStringLiteral("open-tabs.json"));
-}
-
 bool MarkdownEditorWindow::sessionPersistenceEnabled() const
 {
     const QVariant configured =
@@ -4512,63 +4500,46 @@ void MarkdownEditorWindow::saveSession()
     }
     storeActiveDocumentState();
 
-    QJsonArray tabs;
-    int activeSavedTab = 0;
+    DocumentSessionData session;
+    session.activeTab = 0;
+    session.layoutMode = static_cast<int>(m_layoutMode);
+    session.themeId =
+        DesignThemeManager::instance()->currentThemeId();
+    session.windowState = saveState(4);
+    session.windowGeometry = saveGeometry();
     for (int index = 0; index < m_documents.size(); ++index) {
         const DocumentTab* tab = m_documents.at(index);
         if (tab->type == DocumentTabType::Settings) {
             continue;
         }
         if (index == m_currentDocumentIndex) {
-            activeSavedTab = tabs.size();
+            session.activeTab = session.tabs.size();
         }
-        QJsonObject object;
-        object.insert(
-            QStringLiteral("type"),
+        DocumentSessionTab savedTab;
+        savedTab.type =
             tab->type == DocumentTabType::AiConversation
-                ? QStringLiteral("ai") : QStringLiteral("markdown"));
-        object.insert(QStringLiteral("conversationId"), tab->conversationId);
-        object.insert(QStringLiteral("title"), tab->title);
-        object.insert(QStringLiteral("filePath"), tab->filePath);
+            ? QStringLiteral("ai") : QStringLiteral("markdown");
+        savedTab.conversationId = tab->conversationId;
+        savedTab.title = tab->title;
+        savedTab.filePath = tab->filePath;
         const bool needsStoredContent =
             tab->type == DocumentTabType::Markdown
             && (tab->dirty || tab->filePath.isEmpty());
         if (needsStoredContent) {
-            object.insert(QStringLiteral("content"),
-                          tab->document->toPlainText());
-            object.insert(QStringLiteral("savedContent"),
-                          tab->savedContent);
+            savedTab.content = tab->document->toPlainText();
+            savedTab.savedContent = tab->savedContent;
         }
-        object.insert(QStringLiteral("cursor"), tab->cursorPosition);
-        object.insert(QStringLiteral("scroll"), tab->scrollValue);
-        object.insert(QStringLiteral("dirty"), tab->dirty);
-        tabs.append(object);
+        savedTab.cursor = tab->cursorPosition;
+        savedTab.scroll = tab->scrollValue;
+        savedTab.dirty = tab->dirty;
+        session.tabs.append(savedTab);
     }
 
-    QJsonObject root;
-    root.insert(QStringLiteral("version"), 2);
-    root.insert(QStringLiteral("activeTab"), activeSavedTab);
-    root.insert(QStringLiteral("layoutMode"),
-                static_cast<int>(m_layoutMode));
-    root.insert(
-        QStringLiteral("themeId"),
-        DesignThemeManager::instance()->currentThemeId());
-    root.insert(
-        QStringLiteral("windowState"),
-        QString::fromLatin1(saveState(4).toBase64()));
-    root.insert(
-        QStringLiteral("windowGeometry"),
-        QString::fromLatin1(saveGeometry().toBase64()));
-    root.insert(QStringLiteral("tabs"), tabs);
-
-    const QString path = sessionFilePath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        return;
+    QString error;
+    if (!m_sessionStore.save(session, &error) && !error.isEmpty()) {
+        statusBar()->showMessage(
+            tr("会话保存失败：%1").arg(error), 5000);
     }
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    file.commit();
 }
 
 bool MarkdownEditorWindow::restoreSession()
@@ -4576,20 +4547,12 @@ bool MarkdownEditorWindow::restoreSession()
     if (!sessionPersistenceEnabled()) {
         return false;
     }
-    QFile file(sessionFilePath());
-    if (!file.open(QIODevice::ReadOnly)) {
+    DocumentSessionData session;
+    QString error;
+    if (!m_sessionStore.load(&session, &error)) {
         return false;
     }
-    QJsonParseError parseError;
-    const QJsonDocument document =
-        QJsonDocument::fromJson(file.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError
-        || !document.isObject()) {
-        return false;
-    }
-    const QJsonObject root = document.object();
-    const QJsonArray tabs = root.value(QStringLiteral("tabs")).toArray();
-    if (tabs.isEmpty()) {
+    if (session.tabs.isEmpty()) {
         return false;
     }
 
@@ -4597,21 +4560,15 @@ bool MarkdownEditorWindow::restoreSession()
     int maximumUntitled = 0;
     {
         const QSignalBlocker blocker(m_documentTabs);
-        for (const QJsonValue& value : tabs) {
-            const QJsonObject object = value.toObject();
+        for (const DocumentSessionTab& savedTab : session.tabs) {
             const bool aiConversation =
-                object.value(QStringLiteral("type")).toString()
-                == QStringLiteral("ai");
-            const QString conversationId =
-                object.value(QStringLiteral("conversationId")).toString();
-            const QString title = object.value(QStringLiteral("title")).toString();
-            const QString filePath =
-                object.value(QStringLiteral("filePath")).toString();
-            QString content =
-                object.value(QStringLiteral("content")).toString();
-            QString savedContent =
-                object.value(QStringLiteral("savedContent")).toString();
-            bool dirty = object.value(QStringLiteral("dirty")).toBool();
+                savedTab.type == QStringLiteral("ai");
+            const QString& conversationId = savedTab.conversationId;
+            const QString& title = savedTab.title;
+            const QString& filePath = savedTab.filePath;
+            QString content = savedTab.content;
+            QString savedContent = savedTab.savedContent;
+            bool dirty = savedTab.dirty;
 
             if (aiConversation) {
                 const Conversation* conversation = nullptr;
@@ -4675,10 +4632,8 @@ bool MarkdownEditorWindow::restoreSession()
                     continueLargeDocumentLoad(loadSerial);
                 });
             }
-            tab->cursorPosition =
-                object.value(QStringLiteral("cursor")).toInt();
-            tab->scrollValue =
-                object.value(QStringLiteral("scroll")).toInt();
+            tab->cursorPosition = savedTab.cursor;
+            tab->scrollValue = savedTab.scroll;
             updateDocumentTabPresentation(index);
 
             if (!aiConversation) {
@@ -4695,8 +4650,7 @@ bool MarkdownEditorWindow::restoreSession()
     }
     m_untitledSequence = qMax(m_untitledSequence, maximumUntitled + 1);
 
-    const QString sessionTheme =
-        root.value(QStringLiteral("themeId")).toString();
+    const QString& sessionTheme = session.themeId;
     if (!sessionTheme.isEmpty()
         && !qApp->property(
                "nebula.markdownEditor.themeOverride").toBool()
@@ -4704,21 +4658,15 @@ bool MarkdownEditorWindow::restoreSession()
             != DesignThemeManager::instance()->currentThemeId()) {
         DesignThemeManager::instance()->selectTheme(sessionTheme);
     }
-    const QByteArray windowGeometry = QByteArray::fromBase64(
-        root.value(QStringLiteral("windowGeometry")).toString().toLatin1());
-    if (!windowGeometry.isEmpty()) {
-        restoreGeometry(windowGeometry);
+    if (!session.windowGeometry.isEmpty()) {
+        restoreGeometry(session.windowGeometry);
     }
-    const QByteArray windowState = QByteArray::fromBase64(
-        root.value(QStringLiteral("windowState")).toString().toLatin1());
-    if (!windowState.isEmpty()) {
-        restoreState(windowState, 4);
+    if (!session.windowState.isEmpty()) {
+        restoreState(session.windowState, 4);
     }
 
     const int activeTab = qBound(
-        0,
-        root.value(QStringLiteral("activeTab")).toInt(),
-        m_documents.size() - 1);
+        0, session.activeTab, m_documents.size() - 1);
     m_currentDocumentIndex = -1;
     {
         // QTabBar 通常已经自动指向恢复后的第一个标签；如果再次设置相同索引，
@@ -4728,7 +4676,7 @@ bool MarkdownEditorWindow::restoreSession()
     }
     activateDocumentTab(activeTab);
     const int layoutMode = qBound(
-        0, root.value(QStringLiteral("layoutMode")).toInt(),
+        0, session.layoutMode,
         static_cast<int>(LayoutMode::Split));
     applyLayoutMode(static_cast<LayoutMode>(layoutMode));
     return true;
