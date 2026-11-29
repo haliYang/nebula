@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QObject>
+
+class MarkdownPreviewBridge final : public QObject
+{
+    Q_OBJECT
+
+public:
+    using QObject::QObject;
+
+public slots:
+    void copyCode(const QString& text);
+
+    void toggleTask(int taskIndex)
+    {
+        emit taskToggleRequested(taskIndex);
+    }
+
+    void exportMermaidSvg(
+        const QString& svg, const QString& suggestedName)
+    {
+        emit mermaidExportRequested(svg, suggestedName);
+    }
+
+    void requestMorePreviewContent()
+    {
+        emit morePreviewContentRequested();
+    }
+
+    void reportCurrentHeading(int headingIndex)
+    {
+        emit currentHeadingChanged(headingIndex);
+    }
+
+signals:
+    void currentHeadingChanged(int headingIndex);
+    void taskToggleRequested(int taskIndex);
+    void mermaidExportRequested(
+        const QString& svg, const QString& suggestedName);
+    void morePreviewContentRequested();
+};

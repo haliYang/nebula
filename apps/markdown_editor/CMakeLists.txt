@@ -121,6 +121,14 @@ add_executable(nebula_markdown_editor
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    preview/MarkdownPreviewBridge.cpp
+    preview/MarkdownPreviewBridge.h
+    preview/MarkdownPreviewWidgets.cpp
+    preview/MarkdownPreviewWidgets.h
+    ui/ClosableListWidget.cpp
+    ui/ClosableListWidget.h
+    ui/WindowChrome.cpp
+    ui/WindowChrome.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
     qml/MarkdownPreview.qml
@@ -211,6 +219,14 @@ source_group("Markdown Editor" FILES
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    preview/MarkdownPreviewBridge.cpp
+    preview/MarkdownPreviewBridge.h
+    preview/MarkdownPreviewWidgets.cpp
+    preview/MarkdownPreviewWidgets.h
+    ui/ClosableListWidget.cpp
+    ui/ClosableListWidget.h
+    ui/WindowChrome.cpp
+    ui/WindowChrome.h
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
     qml/MarkdownPreview.qml
