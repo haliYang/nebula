@@ -84,6 +84,10 @@ int DocumentWorkspace::add(
     tab->loading = loading;
     if (type == Type::AiConversation) {
         tab->title = tr("NEBULA");
+    } else if (type == Type::AiExtensions) {
+        tab->title = tr("AI 扩展");
+    } else if (type == Type::RelationshipGraph) {
+        tab->title = tr("关系图谱");
     } else if (type == Type::Settings) {
         tab->title = tr("设置");
     } else {

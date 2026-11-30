@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-document-editing",
+  "name": "安全文档编辑",
+  "version": "1.0.0",
+  "description": "在不引入无关改动的前提下审阅和修改当前 Markdown 文档。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": [
+    "document.read",
+    "selection.read",
+    "selection.write"
+  ],
+  "editor": {
+    "actions": [
+      {
+        "id": "review-change",
+        "label": "审阅修改风险",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      },
+      {
+        "id": "minimal-edit",
+        "label": "最小范围修改",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

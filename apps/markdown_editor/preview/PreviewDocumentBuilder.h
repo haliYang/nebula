@@ -7,8 +7,10 @@ class PreviewDocumentBuilder final
 public:
     static QString injectHeadingAnchors(
         const QString& html, int* nextHeadingIndex = nullptr);
-    static QString webDocument(const QString& html);
-    static QString fastWebDocument(const QString& html);
+    static QString webDocument(
+        const QString& html, bool embedBackgroundImage = true);
+    static QString fastWebDocument(
+        const QString& html, bool embedBackgroundImage = false);
     static QString qtDocument(const QString& html);
     static QString structuredSourceDocument(
         const QString& source,

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-data-analysis",
+  "name": "数据分析",
+  "version": "1.0.0",
+  "description": "检查 Markdown 中的数据表、统计口径和计算结论。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": ["document.read", "selection.read"],
+  "editor": {
+    "actions": [
+      {
+        "id": "review-data",
+        "label": "检查数据与分析",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

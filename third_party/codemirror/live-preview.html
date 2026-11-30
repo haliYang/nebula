@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline' qrc:; script-src 'unsafe-inline' qrc:; font-src qrc: data:;">
+        content="default-src 'none'; img-src file: qrc: data:; style-src 'unsafe-inline' qrc:; script-src 'unsafe-inline' qrc:; font-src qrc: data:;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="qrc:///webvendor/katex/katex.min.css">
   <style>
     :root {
       --lp-background: #111820;
+      --lp-background-image: none;
       --lp-surface: #181d24;
       --lp-gutter: #181d24;
       --lp-text: #e8edf5;
@@ -18,18 +19,45 @@
       --lp-border: #344052;
       --lp-code: #111827;
       --lp-code-text: #d19a66;
+      --lp-scrollbar: #344052;
+      --lp-scrollbar-hover: #84b4ff;
       --lp-sans: "Microsoft YaHei UI";
       --lp-mono: "Consolas";
       --lp-body-size: 15px;
     }
     * { box-sizing: border-box; }
     html, body, #editor { width: 100%; height: 100%; margin: 0; }
+    html { background: transparent; }
     body {
       overflow: hidden;
-      background: var(--lp-background);
+      background: transparent;
       color: var(--lp-text);
       font-family: var(--lp-sans);
       font-size: var(--lp-body-size);
+    }
+    html, * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--lp-scrollbar) transparent;
+    }
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      min-height: 28px;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      background: var(--lp-scrollbar);
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--lp-scrollbar-hover);
+      background-clip: padding-box;
     }
     #toolbar {
       height: 42px;
@@ -252,9 +280,37 @@
       background: var(--lp-selection);
       color: var(--lp-text);
     }
+    #editor .cm-editor {
+      background: transparent !important;
+    }
+    #editor .cm-gutters { background-color: transparent !important; }
+    #theme-background {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      z-index: 0;
+      display: none;
+    }
+    #theme-background-tint {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: var(--lp-background);
+      z-index: 1;
+      display: none;
+    }
+    #toolbar, #editor, #live-error {
+      position: relative;
+      z-index: 2;
+    }
   </style>
 </head>
 <body>
+  <img id="theme-background" alt="">
+  <div id="theme-background-tint"></div>
   <div id="toolbar">
     <span class="label" id="live-status">实时预览编辑 · 正在初始化</span>
     <button type="button" data-live-command="heading" data-heading="1"

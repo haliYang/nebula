@@ -83,6 +83,19 @@ theme variables derived from the active Nebula theme.
 The complete upstream MIT license is available at
 [`third_party/mermaid/LICENSE`](third_party/mermaid/LICENSE).
 
+## Apache ECharts 5.5.1
+
+- Project: <https://github.com/apache/echarts>
+- License: Apache-2.0
+- Vendored files: `third_party/echarts/`
+
+ECharts renders JSON chart options from fenced `echarts` blocks in the
+WebEngine Markdown preview. The browser build is bundled in the application
+resource system and loaded locally without a CDN dependency.
+
+The complete upstream Apache-2.0 license is available at
+[`third_party/echarts/LICENSE`](third_party/echarts/LICENSE).
+
 ## Qt and Qt WebEngine
 
 The application uses Qt 5/6 Core, Gui, Network, Widgets, Sql, Multimedia and

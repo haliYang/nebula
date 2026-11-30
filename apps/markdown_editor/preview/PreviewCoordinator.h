@@ -3,6 +3,7 @@
 #include <nebula/markdown/MarkdownRenderer.h>
 
 #include <QColor>
+#include <QImage>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -19,9 +20,15 @@ class QToolButton;
 class QUrl;
 class QWidget;
 class WebPreviewController;
+class PreviewBackgroundImageProvider;
 
 struct PreviewStyle {
     QColor surface;
+    QColor background;
+    QColor backgroundBase;
+    QImage backgroundImage;
+    QString backgroundImageSource;
+    qreal backgroundImageOpacity = 1.0;
     QColor text;
     QColor muted;
     QColor accent;
@@ -145,6 +152,7 @@ private:
     QLabel* m_noticeLabel = nullptr;
     WebPreviewController* m_web = nullptr;
     MarkdownRuntime* m_runtime = nullptr;
+    PreviewBackgroundImageProvider* m_backgroundProvider = nullptr;
     QObject* m_qmlContext = nullptr;
     MarkdownRenderer::Backend m_backend =
         MarkdownRenderer::Backend::WebEngine;

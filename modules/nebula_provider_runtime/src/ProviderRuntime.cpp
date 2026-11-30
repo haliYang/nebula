@@ -55,6 +55,8 @@ ProviderRuntime::ProviderRuntime(
         this, &ProviderRuntime::contentDelta);
     connect(m_builtinClient, &ChatClient::reasoningDelta,
         this, &ProviderRuntime::reasoningDelta);
+    connect(m_builtinClient, &ChatClient::toolCallsReady,
+        this, &ProviderRuntime::toolCallsReady);
     connect(m_builtinClient, &ChatClient::completed,
         this, &ProviderRuntime::completed);
     connect(m_builtinClient, &ChatClient::failed,
@@ -121,9 +123,11 @@ void ProviderRuntime::discoverPlugin(const QString& applicationDirectory)
 
 bool ProviderRuntime::send(const ChatRequest& request)
 {
-    if (!m_providerPlugin) {
+    if (!m_providerPlugin || !request.tools.isEmpty()) {
+        m_usingPlugin = false;
         return m_builtinClient->send(request);
     }
+    m_usingPlugin = true;
     const bool accepted = m_providerPlugin->send(
         toPluginRequest(request), this);
     if (!accepted) {
@@ -134,7 +138,7 @@ bool ProviderRuntime::send(const ChatRequest& request)
 
 void ProviderRuntime::cancel()
 {
-    if (m_providerPlugin) {
+    if (m_usingPlugin && m_providerPlugin) {
         m_providerPlugin->cancel();
     } else {
         m_builtinClient->cancel();
@@ -143,7 +147,7 @@ void ProviderRuntime::cancel()
 
 bool ProviderRuntime::isBusy() const
 {
-    return m_providerPlugin
+    return m_usingPlugin && m_providerPlugin
         ? m_providerPlugin->isBusy() : m_builtinClient->isBusy();
 }
 

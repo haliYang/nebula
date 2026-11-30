@@ -115,6 +115,10 @@ ThemePack 是数据型资源插件，目录说明见
 [ThemePack](THEME_PACKS.md)。进程隔离 Tool 插件协议见
 [Tool 插件](TOOL_PLUGINS.md)。
 
+Skill 和 MCP 保持为宿主内的稳定能力层：Skill 只提供数据与提示词，
+MCP 负责显式启动的本地 stdio 进程、工具发现和手动调用。两者都不依赖
+Widget UI，具体协议与安全边界见应用说明和 [MCP 扩展](MCP.md)。
+
 现有 19 套主题已经生成到 `plugins/themes/nebula-core-pack`。外部资源覆盖
 同名 qrc 内置定义，主题包缺失时仍回退到内置资源。ThemePack 清单解析已提取
 为 `Nebula::ThemePack`，其他项目可以直接复用，不依赖 Widget/QML 单例。

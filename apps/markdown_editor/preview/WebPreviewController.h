@@ -28,6 +28,7 @@ public:
     QUrl pdfSource() const;
 
     void setBackground(const QColor& color);
+    void setDocumentCss(const QString& css);
     void setScrollRatio(qreal ratio);
     void invalidateShell();
     void renderMarkdown(
@@ -99,4 +100,5 @@ private:
     QString m_htmlSource;
     QUrl m_htmlSourceBaseUrl;
     QUrl m_pdfSource;
+    QString m_documentCss;
 };

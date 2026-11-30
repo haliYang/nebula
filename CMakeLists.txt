@@ -111,6 +111,7 @@ if(BUILD_TESTING)
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/qml.qrc
         third_party/web_assets.qrc
+        apps/markdown_editor/app/SingleInstanceController.cpp
         apps/markdown_editor/ai/ConversationController.cpp
         apps/markdown_editor/ai/ConversationPanel.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
@@ -147,6 +148,7 @@ if(BUILD_TESTING)
             nebula_core
             Nebula::Icons
             Nebula::ThemeWidget
+            Nebula::SkillRuntime
             Qt${QT_VERSION_MAJOR}::Widgets
             Qt${QT_VERSION_MAJOR}::WebEngineWidgets
             Qt${QT_VERSION_MAJOR}::WebChannel
@@ -157,6 +159,89 @@ if(BUILD_TESTING)
     add_test(
         NAME nebula_markdown_editor_components_tests
         COMMAND nebula_markdown_editor_components_tests)
+
+    add_executable(nebula_relationship_graph_tests
+        tests/tst_relationship_graph.cpp
+    )
+    target_link_libraries(nebula_relationship_graph_tests
+        PRIVATE
+            Nebula::RelationshipGraph
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_relationship_graph_tests
+        COMMAND nebula_relationship_graph_tests)
+
+    add_executable(nebula_skill_runtime_tests
+        tests/tst_skill_runtime.cpp
+    )
+    target_link_libraries(nebula_skill_runtime_tests
+        PRIVATE
+            Nebula::SkillRuntime
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_skill_runtime_tests
+        COMMAND nebula_skill_runtime_tests)
+
+    add_executable(nebula_skill_market_tests
+        tests/tst_skill_market.cpp
+    )
+    target_link_libraries(nebula_skill_market_tests
+        PRIVATE
+            Nebula::SkillMarket
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_skill_market_tests
+        COMMAND nebula_skill_market_tests)
+
+    add_executable(nebula_document_skill_tests
+        tests/tst_document_skill.cpp
+        apps/markdown_editor/ai/DocumentSkillController.cpp
+        apps/markdown_editor/ai/DocumentSkillController.h
+    )
+    target_include_directories(nebula_document_skill_tests
+        PRIVATE apps/markdown_editor)
+    target_link_libraries(nebula_document_skill_tests
+        PRIVATE
+            Nebula::ProviderRuntime
+            Nebula::SkillRuntime
+            Nebula::AppSettings
+            Qt${QT_VERSION_MAJOR}::Network
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_document_skill_tests
+        COMMAND nebula_document_skill_tests)
+
+    add_executable(nebula_mock_mcp_server
+        tests/mock_mcp_server.cpp
+    )
+    target_link_libraries(nebula_mock_mcp_server
+        PRIVATE Qt${QT_VERSION_MAJOR}::Core
+    )
+
+    add_executable(nebula_mcp_runtime_tests
+        tests/tst_mcp_runtime.cpp
+        apps/markdown_editor/ai/McpToolBridge.cpp
+        apps/markdown_editor/ai/McpToolBridge.h
+    )
+    target_include_directories(nebula_mcp_runtime_tests
+        PRIVATE apps/markdown_editor/ai)
+    target_link_libraries(nebula_mcp_runtime_tests
+        PRIVATE
+            Nebula::McpRuntime
+            Nebula::ChatCore
+            Nebula::SkillRuntime
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_dependencies(
+        nebula_mcp_runtime_tests nebula_mock_mcp_server)
+    add_test(
+        NAME nebula_mcp_runtime_tests
+        COMMAND nebula_mcp_runtime_tests)
 
     add_executable(nebula_icons_tests
         tests/tst_iconcatalog.cpp

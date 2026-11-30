@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QHash>
 #include <QJsonObject>
 #include <QMainWindow>
@@ -35,6 +36,9 @@ class MarkdownHighlighter;
 class NotebookPanel;
 class NotebookWorkflow;
 class ConversationPanel;
+class AiExtensionsPage;
+class DocumentSkillPanel;
+class McpToolBridge;
 class DocumentTabsController;
 class WindowChromeController;
 class FormattingToolBar;
@@ -72,6 +76,15 @@ class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
 class WebEngineMarkdownEditor;
+namespace Nebula::RelationshipGraph {
+class GraphWidget;
+}
+namespace Nebula::Skills {
+class Runtime;
+}
+namespace Nebula::Mcp {
+class Runtime;
+}
 
 class MarkdownEditorWindow final : public QMainWindow
 {
@@ -113,9 +126,13 @@ private:
     void createToolBars();
     void createWorkspace();
     void createOutlineDock();
+    void createDocumentSkillDock();
     void setLeftNavigationVisible(bool visible);
     void createStatusBar();
     void setupDocumentTabs();
+    void updateDocumentTabAlignment();
+    void initializeInitialWorkspace(bool sessionRestored);
+    void showEmptyWorkspace();
     void openPathLocation(const QString& path);
     using DocumentTab = DocumentWorkspace::Tab;
     using DocumentTabType = DocumentWorkspace::Type;
@@ -154,6 +171,16 @@ private:
         bool activate,
         const QString& conversationId = QString());
     int ensureSettingsTab(bool activate);
+    int ensureRelationshipGraphTab(bool activate);
+    int ensureAiExtensionsTab(bool activate);
+    void refreshRelationshipGraph();
+    void refreshAiExtensions();
+    void applyAiExtensionContext();
+    void applySkillToCurrentDocument();
+    void applyDocumentSkillOutput(
+        const QString& scope, const QString& markdown);
+    QStringList notebookRootPaths() const;
+    QStringList workspaceSkillDirectories() const;
     void createAiConversation();
     void showAiConversationInTab(const QString& conversationId);
     void refreshAiTranscript(bool follow);
@@ -165,6 +192,9 @@ private:
     void updateWindowTitle();
     void updateDocumentStatus();
     void updateCursorStatus();
+    void setRendererStatus(
+        const QString& description,
+        const QString& tooltip = QString());
     void bindActionIcon(QAction* action,
                         const QString& iconName,
                         int size = 16);
@@ -184,6 +214,7 @@ private:
     void selectTheme(const QString& themeId);
     enum class LayoutMode { Edit, Preview, Split, Live };
     void applyLayoutMode(LayoutMode mode);
+    void updateViewModeStatusButton();
     void updateActiveDocumentLayout();
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
@@ -251,24 +282,37 @@ private:
 
     QLabel* m_cursorLabel = nullptr;
     QLabel* m_documentLabel = nullptr;
-    QLabel* m_rendererLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;
     QDockWidget* m_notebookDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
+    QFrame* m_dockSeparatorHighlight = nullptr;
     QToolBar* m_navigationActivityBar = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     NotebookWorkflow* m_notebookWorkflow = nullptr;
     ConversationPanel* m_conversationPanel = nullptr;
     QGridLayout* m_workspaceLayout = nullptr;
+    QWidget* m_emptyWorkspacePage = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
+    Nebula::RelationshipGraph::GraphWidget*
+        m_relationshipGraphWidget = nullptr;
+    QString m_relationshipGraphSourcePath;
+    Nebula::Skills::Runtime* m_skillRuntime = nullptr;
+    Nebula::Mcp::Runtime* m_mcpRuntime = nullptr;
+    McpToolBridge* m_mcpToolBridge = nullptr;
+    AiExtensionsPage* m_aiExtensionsPage = nullptr;
+    QDockWidget* m_documentSkillDock = nullptr;
+    DocumentSkillPanel* m_documentSkillPanel = nullptr;
+    quint64 m_documentSkillTabId = 0;
+    QByteArray m_documentSkillSnapshotHash;
+    QString m_documentSkillSelectionText;
+    int m_documentSkillSelectionStart = -1;
+    int m_documentSkillSelectionEnd = -1;
     QToolBar* m_mainToolBar = nullptr;
-    QToolButton* m_notebookButton = nullptr;
-    QToolButton* m_fileMenuButton = nullptr;
-    QToolButton* m_viewMenuButton = nullptr;
-    QMenu* m_fileMenu = nullptr;
-    QMenu* m_notebookMenu = nullptr;
+    QWidget* m_documentTabsLeftSpacer = nullptr;
+    QToolButton* m_viewModeMenuButton = nullptr;
     QMenu* m_viewMenu = nullptr;
+    QMenu* m_viewModeMenu = nullptr;
     WindowChromeController* m_windowChrome = nullptr;
     NotebookRepository m_notebookRepository;
     DocumentSessionStore m_sessionStore;

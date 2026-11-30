@@ -15,6 +15,10 @@
 #endif
 #include <dwmapi.h>
 #include <windows.h>
+
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
 #endif
 
 namespace {
@@ -206,6 +210,17 @@ void WindowChromeController::applyNativeAppearance()
     const HRESULT queryResult = DwmGetWindowAttribute(
         handle, DWMWA_WINDOW_CORNER_PREFERENCE,
         &applied, sizeof(applied));
+    const QColor borderColor =
+        DesignThemeManager::instance()->color(
+            QStringLiteral("appBorderStrong"),
+            m_darkTheme
+                ? QColor(QStringLiteral("#4A586C"))
+                : QColor(QStringLiteral("#C9CED7")));
+    const COLORREF nativeBorder = RGB(
+        borderColor.red(), borderColor.green(), borderColor.blue());
+    const HRESULT borderResult = DwmSetWindowAttribute(
+        handle, DWMWA_BORDER_COLOR,
+        &nativeBorder, sizeof(nativeBorder));
     const BOOL dark = m_darkTheme ? TRUE : FALSE;
     DwmSetWindowAttribute(
         handle, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -215,7 +230,15 @@ void WindowChromeController::applyNativeAppearance()
         handle, DWMWA_NCRENDERING_POLICY,
         &policy, sizeof(policy));
 
-    if (SUCCEEDED(queryResult) && applied == DWMWCP_ROUND) {
+    const bool nativeRounded =
+        SUCCEEDED(queryResult) && applied == DWMWCP_ROUND;
+    if (m_overlay) {
+        m_overlay->setVisible(
+            !nativeRounded && FAILED(borderResult)
+            && !m_window->isMaximized());
+    }
+
+    if (nativeRounded) {
         SetWindowRgn(handle, nullptr, TRUE);
     } else if (m_window->isMaximized()) {
         SetWindowRgn(handle, nullptr, TRUE);

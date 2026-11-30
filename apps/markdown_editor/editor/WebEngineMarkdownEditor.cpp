@@ -58,6 +58,8 @@ WebEngineMarkdownEditor::WebEngineMarkdownEditor(
     m_view->setObjectName(
         QStringLiteral("WebEngineMarkdownEditor"));
     m_view->setPage(new LiveEditorWebPage(m_view));
+    m_view->setAttribute(Qt::WA_TranslucentBackground);
+    m_view->page()->setBackgroundColor(Qt::transparent);
     m_view->settings()->setAttribute(
         QWebEngineSettings::JavascriptEnabled, true);
     m_view->settings()->setAttribute(
@@ -132,6 +134,48 @@ void WebEngineMarkdownEditor::setTheme(
         runEditorCall(
             QStringLiteral("setTheme"),
             QJsonArray{theme});
+        const QString imageSource = theme.value(
+            QStringLiteral("backgroundImage")).toString();
+        const QString backgroundBase = theme.value(
+            QStringLiteral("backgroundBase")).toString();
+        const QString scrollbar = theme.value(
+            QStringLiteral("scrollbar")).toString();
+        const QString scrollbarHover = theme.value(
+            QStringLiteral("scrollbarHover")).toString();
+        const qreal imageOpacity = qBound(
+            0.0,
+            theme.value(
+                QStringLiteral("backgroundImageOpacity"))
+                .toDouble(1.0),
+            1.0);
+        const QString scriptValue = QString::fromUtf8(
+            QJsonDocument(QJsonArray{
+                              imageSource, backgroundBase,
+                              scrollbar, scrollbarHover})
+                .toJson(
+                QJsonDocument::Compact));
+        m_view->page()->runJavaScript(
+            QStringLiteral(
+                "(()=>{const source=(%1)[0],base=(%1)[1],"
+                "scrollbar=(%1)[2],scrollbarHover=(%1)[3];"
+                "const opacity=%2;"
+                "const image=document.getElementById("
+                "'theme-background');"
+                "const tint=document.getElementById("
+                "'theme-background-tint');"
+                "if(base){document.body.style.backgroundColor=base;}"
+                "document.documentElement.style.setProperty("
+                "'--lp-scrollbar',scrollbar||'#344052');"
+                "document.documentElement.style.setProperty("
+                "'--lp-scrollbar-hover',"
+                "scrollbarHover||'#84b4ff');"
+                "if(image){image.src=source||'';"
+                "image.style.opacity=opacity;"
+                "image.style.display=source?'block':'none';}"
+                "if(tint){tint.style.display='block';}"
+                "})();")
+                .arg(scriptValue,
+                     QString::number(imageOpacity, 'f', 3)));
     }
 }
 

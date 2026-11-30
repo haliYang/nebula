@@ -8,8 +8,33 @@
 #include <QNetworkRequest>
 #include <QTimer>
 
+#include <algorithm>
+
 namespace {
 constexpr int kNetworkTimeoutMs = 180000;
+
+QJsonObject toolCallJson(const ChatToolCall& call)
+{
+    QJsonObject function;
+    function.insert(QStringLiteral("name"), call.name);
+    function.insert(QStringLiteral("arguments"), call.arguments);
+    QJsonObject object;
+    object.insert(QStringLiteral("id"), call.id);
+    object.insert(QStringLiteral("type"), QStringLiteral("function"));
+    object.insert(QStringLiteral("function"), function);
+    return object;
+}
+
+ChatToolCall parseToolCall(const QJsonObject& object)
+{
+    ChatToolCall call;
+    call.id = object.value(QStringLiteral("id")).toString();
+    const QJsonObject function =
+        object.value(QStringLiteral("function")).toObject();
+    call.name = function.value(QStringLiteral("name")).toString();
+    call.arguments = function.value(QStringLiteral("arguments")).toString();
+    return call;
+}
 }
 
 ChatClient::ChatClient(QObject* parent)
@@ -47,13 +72,28 @@ bool ChatClient::send(const ChatRequest& request)
         messages.append(systemMessage);
     }
     for (const ChatMessage& message : request.messages) {
-        if (message.role == ChatRole::System || message.error
-            || message.content.isEmpty()) {
+        if (message.role == ChatRole::System || message.error) {
+            continue;
+        }
+        if (message.content.isEmpty() && message.toolCalls.isEmpty()
+            && message.role != ChatRole::Tool) {
             continue;
         }
         QJsonObject object;
         object.insert(QStringLiteral("role"), ChatMessage::roleName(message.role));
         object.insert(QStringLiteral("content"), message.content);
+        if (!message.toolCalls.isEmpty()) {
+            QJsonArray calls;
+            for (const ChatToolCall& call : message.toolCalls) {
+                calls.append(toolCallJson(call));
+            }
+            object.insert(QStringLiteral("tool_calls"), calls);
+        }
+        if (message.role == ChatRole::Tool
+            && !message.toolCallId.isEmpty()) {
+            object.insert(
+                QStringLiteral("tool_call_id"), message.toolCallId);
+        }
         messages.append(object);
     }
     if (messages.isEmpty()) {
@@ -68,6 +108,25 @@ bool ChatClient::send(const ChatRequest& request)
     body.insert(QStringLiteral("temperature"), request.temperature);
     if (request.maxTokens > 0) {
         body.insert(QStringLiteral("max_tokens"), request.maxTokens);
+    }
+    if (!request.tools.isEmpty()) {
+        QJsonArray tools;
+        for (const ChatToolSpec& tool : request.tools) {
+            QJsonObject function;
+            function.insert(QStringLiteral("name"), tool.name);
+            function.insert(
+                QStringLiteral("description"), tool.description);
+            function.insert(
+                QStringLiteral("parameters"), tool.parameters);
+            QJsonObject object;
+            object.insert(
+                QStringLiteral("type"), QStringLiteral("function"));
+            object.insert(QStringLiteral("function"), function);
+            tools.append(object);
+        }
+        body.insert(QStringLiteral("tools"), tools);
+        body.insert(
+            QStringLiteral("tool_choice"), QStringLiteral("auto"));
     }
 
     QNetworkRequest networkRequest(endpoint);
@@ -247,6 +306,35 @@ bool ChatClient::processSseEvent(const QByteArray& event)
     if (!content.isEmpty()) {
         emit contentDelta(content);
     }
+    const QJsonArray toolCalls =
+        delta.value(QStringLiteral("tool_calls")).toArray();
+    for (int position = 0; position < toolCalls.size(); ++position) {
+        const QJsonObject value = toolCalls.at(position).toObject();
+        const int index = value.contains(QStringLiteral("index"))
+            ? value.value(QStringLiteral("index")).toInt(position)
+            : position;
+        ChatToolCall& call = m_streamingToolCalls[index];
+        const QString id = value.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty()) {
+            call.id = id;
+        }
+        const QJsonObject function =
+            value.value(QStringLiteral("function")).toObject();
+        const QString name =
+            function.value(QStringLiteral("name")).toString();
+        if (!name.isEmpty()) {
+            call.name += name;
+        }
+        const QJsonValue arguments =
+            function.value(QStringLiteral("arguments"));
+        if (arguments.isString()) {
+            call.arguments += arguments.toString();
+        } else if (arguments.isObject()) {
+            call.arguments += QString::fromUtf8(
+                QJsonDocument(arguments.toObject())
+                    .toJson(QJsonDocument::Compact));
+        }
+    }
     return true;
 }
 
@@ -283,6 +371,15 @@ bool ChatClient::processNonStreamingResponse(const QByteArray& body)
     const QString content = message.value(QStringLiteral("content")).toString();
     if (!content.isEmpty()) {
         emit contentDelta(content);
+    }
+    const QJsonArray toolCalls =
+        message.value(QStringLiteral("tool_calls")).toArray();
+    for (int index = 0; index < toolCalls.size(); ++index) {
+        const ChatToolCall call =
+            parseToolCall(toolCalls.at(index).toObject());
+        if (!call.id.isEmpty() && !call.name.isEmpty()) {
+            m_streamingToolCalls.insert(index, call);
+        }
     }
     finishSuccess(choice.value(QStringLiteral("finish_reason"))
                       .toString(QStringLiteral("stop")));
@@ -362,6 +459,20 @@ void ChatClient::finishSuccess(const QString& finishReason)
     m_completed = true;
     m_busy = false;
     releaseReply();
+    if (!m_streamingToolCalls.isEmpty()) {
+        QList<int> indexes = m_streamingToolCalls.keys();
+        std::sort(indexes.begin(), indexes.end());
+        ChatToolCalls calls;
+        for (int index : indexes) {
+            ChatToolCall call = m_streamingToolCalls.value(index);
+            if (!call.id.isEmpty() && !call.name.isEmpty()) {
+                calls.append(call);
+            }
+        }
+        if (!calls.isEmpty()) {
+            emit toolCallsReady(calls);
+        }
+    }
     emit completed(finishReason);
     resetState();
 }
@@ -405,6 +516,7 @@ void ChatClient::resetState()
     m_parser.reset();
     m_rawResponse.clear();
     m_finishReason.clear();
+    m_streamingToolCalls.clear();
     m_streaming = false;
     m_canceling = false;
     m_completed = false;

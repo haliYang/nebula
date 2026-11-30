@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QQmlContext>
 #include <QQuickItem>
+#include <QQuickImageProvider>
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QQuickWidget>
@@ -34,6 +35,59 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWebEngineView>
+
+class PreviewBackgroundImageProvider final : public QQuickImageProvider
+{
+public:
+    PreviewBackgroundImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image)
+    {
+    }
+
+    QImage requestImage(
+        const QString& id, QSize* size,
+        const QSize& requestedSize) override
+    {
+        Q_UNUSED(id)
+        QImage image = m_image;
+        if (size) {
+            *size = image.size();
+        }
+        if (!requestedSize.isEmpty() && !image.isNull()) {
+            image = image.scaled(
+                requestedSize, Qt::KeepAspectRatio,
+                Qt::SmoothTransformation);
+        }
+        return image;
+    }
+
+    void setImage(const QImage& image)
+    {
+        m_image = image;
+    }
+
+private:
+    QImage m_image;
+};
+
+namespace {
+QColor pageBackground(const PreviewStyle& style)
+{
+    return style.background.isValid() ? style.background : style.surface;
+}
+
+QString cssColor(QColor color)
+{
+    if (color.alpha() >= 255) {
+        return color.name();
+    }
+    return QStringLiteral("rgba(%1,%2,%3,%4)")
+        .arg(color.red())
+        .arg(color.green())
+        .arg(color.blue())
+        .arg(color.alpha());
+}
+}
 
 PreviewCoordinator::PreviewCoordinator(
     MarkdownRuntime* runtime,
@@ -54,6 +108,7 @@ PreviewCoordinator::PreviewCoordinator(
     , m_noticeLabel(new QLabel(m_noticePage))
     , m_web(new WebPreviewController(runtime, widgetParent, this))
     , m_runtime(runtime)
+    , m_backgroundProvider(new PreviewBackgroundImageProvider)
     , m_qmlContext(qmlContext)
 {
     auto* splitter = qobject_cast<QSplitter*>(m_root);
@@ -61,22 +116,37 @@ PreviewCoordinator::PreviewCoordinator(
         QStringLiteral("PreviewDevToolsSplitter"));
     splitter->setChildrenCollapsible(false);
     splitter->setHandleWidth(1);
+    splitter->setAttribute(Qt::WA_TranslucentBackground);
+    splitter->setAutoFillBackground(false);
     splitter->addWidget(m_stack);
     splitter->addWidget(m_web->devToolsView());
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 1);
 
     m_stack->setObjectName(QStringLiteral("MarkdownPreviewStack"));
+    m_stack->setAttribute(Qt::WA_TranslucentBackground);
+    m_stack->setAutoFillBackground(false);
+    m_textPreview->setAttribute(Qt::WA_TranslucentBackground);
+    m_textPreview->setAutoFillBackground(false);
+    m_textPreview->viewport()->setAttribute(
+        Qt::WA_TranslucentBackground);
+    m_textPreview->viewport()->setAutoFillBackground(false);
     m_qmlHost->setObjectName(QStringLiteral("QmlPreviewHost"));
+    m_qmlHost->setAttribute(Qt::WA_TranslucentBackground);
+    m_qmlHost->setAutoFillBackground(false);
     m_qmlHost->hide();
 
     m_webHost = new QWidget(m_stack);
     m_webHost->setObjectName(QStringLiteral("WebPreviewHost"));
+    m_webHost->setAttribute(Qt::WA_TranslucentBackground);
+    m_webHost->setAutoFillBackground(false);
     auto* webLayout = new QVBoxLayout(m_webHost);
     webLayout->setContentsMargins(0, 0, 0, 0);
     webLayout->setSpacing(0);
     m_browserBar = new QWidget(m_webHost);
     m_browserBar->setObjectName(QStringLiteral("HtmlBrowserBar"));
+    m_browserBar->setAttribute(Qt::WA_TranslucentBackground);
+    m_browserBar->setAutoFillBackground(false);
     auto* browserLayout = new QHBoxLayout(m_browserBar);
     browserLayout->setContentsMargins(6, 4, 6, 4);
     browserLayout->setSpacing(4);
@@ -179,6 +249,9 @@ PreviewCoordinator::PreviewCoordinator(
     m_qmlPreview->setResizeMode(
         QQuickWidget::SizeRootObjectToView);
     m_qmlPreview->setClearColor(Qt::transparent);
+    m_qmlPreview->engine()->addImageProvider(
+        QStringLiteral("nebulaPreviewBackground"),
+        m_backgroundProvider);
     m_qmlPreview->rootContext()->setContextProperty(
         QStringLiteral("markdownEditor"), qmlContext);
     m_qmlPreview->setSource(QUrl(
@@ -224,12 +297,16 @@ PreviewCoordinator::PreviewCoordinator(
                 if (m_contentType == PreviewContentType::Markdown
                     && m_backend
                     == MarkdownRenderer::Backend::WebEngine) {
-                    showNotice(tr(
-                        "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
-                        "正在准备 WebEngine 预览</h3>"
-                        "<p style=\"margin:0;\">"
-                        "正文加载完成后会立即显示。</p>")
-                        .arg(m_style.accent.name()));
+                    if (m_web->isFastMode()) {
+                        showNotice(tr(
+                            "<h3 style=\"color:%1;margin:0 0 10px 0;\">"
+                            "正在准备 WebEngine 预览</h3>"
+                            "<p style=\"margin:0;\">"
+                            "正文加载完成后会立即显示。</p>")
+                            .arg(m_style.accent.name()));
+                    } else {
+                        m_stack->setCurrentWidget(m_webHost);
+                    }
                 }
             });
     connect(m_web, &WebPreviewController::ready, this, [this] {
@@ -356,6 +433,7 @@ void PreviewCoordinator::render(
     }
     m_renderOptions = options;
     m_style = style;
+    m_backgroundProvider->setImage(style.backgroundImage);
     m_contentType = contentType;
     const bool browserDocument =
         contentType == PreviewContentType::Html
@@ -365,7 +443,7 @@ void PreviewCoordinator::render(
         contentType == PreviewContentType::Html);
     m_web->setBackground(
         browserDocument
-            ? QColor(Qt::white) : style.surface);
+            ? QColor(Qt::white) : QColor(Qt::transparent));
     QFont previewFont(style.sansFamily);
     QString previewSize = style.bodySize;
     previewSize.remove(QStringLiteral("pt"), Qt::CaseInsensitive);
@@ -401,12 +479,12 @@ void PreviewCoordinator::render(
         const QString document = QStringLiteral(
             "<!doctype html><html><head><meta charset=\"utf-8\">"
             "<style>html,body{margin:0;padding:0;background:%1;"
-            "color:%2;}body{padding:24px 28px;}pre{margin:0;"
+            "color:%2;}body{padding:0 28px 24px;}pre{margin:0;"
             "white-space:pre-wrap;overflow-wrap:anywhere;"
             "font-family:'%3';font-size:%4;line-height:1.62;}"
             "::selection{background:%5;}</style></head>"
             "<body><pre>%6</pre></body></html>")
-            .arg(style.surface.name(), style.text.name(),
+            .arg(cssColor(pageBackground(style)), style.text.name(),
                  style.monoFamily, style.bodySize,
                  style.selection.name(),
                  markdown.toHtmlEscaped());
@@ -420,7 +498,7 @@ void PreviewCoordinator::render(
     switch (m_backend) {
     case MarkdownRenderer::Backend::QtMarkdown: {
         m_stack->setCurrentWidget(m_textPreview);
-        m_textPreview->document()->setDocumentMargin(16);
+        m_textPreview->document()->setDocumentMargin(0);
         m_textPreview->document()->setDefaultStyleSheet(
             QStringLiteral(
                 "body{color:%1;font-family:'%2';font-size:%3;line-height:1.65}"
@@ -453,7 +531,15 @@ void PreviewCoordinator::render(
             root->setProperty(
                 "blocks", QmlMarkdownBlocks::parse(markdown, options));
             root->setProperty("darkTheme", style.darkTheme);
-            root->setProperty("backgroundColor", style.surface);
+            root->setProperty("backgroundColor", pageBackground(style));
+            root->setProperty(
+                "backgroundBaseColor", style.backgroundBase);
+            root->setProperty(
+                "backgroundImageSource",
+                style.backgroundImageSource);
+            root->setProperty(
+                "backgroundImageOpacity",
+                style.backgroundImageOpacity);
             root->setProperty("foregroundColor", style.text);
             root->setProperty("mutedColor", style.muted);
             root->setProperty("accentColor", style.accent);
@@ -570,7 +656,7 @@ void PreviewCoordinator::renderStructuredSource(
     m_contentType = PreviewContentType::StructuredSource;
     m_browserBar->hide();
     m_web->showDevTools(false);
-    m_web->setBackground(style.surface);
+    m_web->setBackground(Qt::transparent);
     detachQmlPreview();
     m_stack->setCurrentWidget(m_webHost);
     m_web->renderHtmlDocument(
@@ -744,6 +830,7 @@ void PreviewCoordinator::scrollToHeading(
 void PreviewCoordinator::applyStyle(const PreviewStyle& style)
 {
     m_style = style;
+    m_backgroundProvider->setImage(style.backgroundImage);
     m_noticeLabel->setStyleSheet(
         QStringLiteral(
             "QLabel#MarkdownPreviewNoticeLabel{"
@@ -754,7 +841,21 @@ void PreviewCoordinator::applyStyle(const PreviewStyle& style)
     m_web->setBackground(
         m_contentType == PreviewContentType::Html
                 || m_contentType == PreviewContentType::Pdf
-            ? QColor(Qt::white) : style.surface);
+            ? QColor(Qt::white) : QColor(Qt::transparent));
+    if (m_qmlPreview) {
+        if (QQuickItem* root = m_qmlPreview->rootObject()) {
+            root->setProperty(
+                "backgroundColor", pageBackground(style));
+            root->setProperty(
+                "backgroundBaseColor", style.backgroundBase);
+            root->setProperty(
+                "backgroundImageSource",
+                style.backgroundImageSource);
+            root->setProperty(
+                "backgroundImageOpacity",
+                style.backgroundImageOpacity);
+        }
+    }
     applyImageViewerStyle(style);
     applyVideoViewerStyle(style);
 }

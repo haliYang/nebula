@@ -33,26 +33,22 @@ EditorViewActions::EditorViewActions(QObject* parent)
         return action;
     };
     m_editModeAction = addLayoutAction(
-        tr("编辑模式"), QStringLiteral("EditModeAction"),
+        tr("编辑"), QStringLiteral("EditModeAction"),
         tr("只显示源码栏 (Ctrl+Alt+S)"),
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), 0);
-    m_editModeAction->setIconText(tr("编辑"));
     m_previewModeAction = addLayoutAction(
-        tr("预览模式"), QStringLiteral("PreviewModeAction"),
+        tr("预览"), QStringLiteral("PreviewModeAction"),
         tr("只显示预览栏 (Ctrl+Alt+P)"),
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P), 1);
-    m_previewModeAction->setIconText(tr("预览"));
     m_splitModeAction = addLayoutAction(
-        tr("分屏模式"), QStringLiteral("SplitModeAction"),
+        tr("分屏"), QStringLiteral("SplitModeAction"),
         tr("同时显示源码栏和预览栏 (Ctrl+Alt+L)"),
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), 2);
-    m_splitModeAction->setIconText(tr("分屏"));
     m_splitModeAction->setChecked(true);
     m_liveModeAction = addLayoutAction(
-        tr("实时预览编辑"), QStringLiteral("LiveModeAction"),
+        tr("所见即所得"), QStringLiteral("LiveModeAction"),
         tr("在 CodeMirror 中直接编辑并预览 Markdown (Ctrl+Alt+W)"),
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_W), 3);
-    m_liveModeAction->setIconText(tr("实时"));
     bindIcon(m_editModeAction,
              QStringLiteral("ic_fluent_edit_20_regular"), 16);
     bindIcon(m_previewModeAction,
@@ -60,7 +56,7 @@ EditorViewActions::EditorViewActions(QObject* parent)
     bindIcon(m_splitModeAction,
              QStringLiteral("ic_fluent_layout_column_two_20_regular"), 16);
     bindIcon(m_liveModeAction,
-             QStringLiteral("ic_fluent_edit_20_regular"), 16);
+             QStringLiteral("ic_fluent_window_edit_20_regular"), 16);
 
     m_renderGroup = new QActionGroup(this);
     m_renderGroup->setObjectName(QStringLiteral("RenderModeGroup"));
@@ -139,9 +135,18 @@ EditorViewActions::EditorViewActions(QObject* parent)
         tr("笔记本"), QStringLiteral("NotebooksNavAction"),
         tr("显示笔记本结构"), 0);
     m_notebooksNavAction->setChecked(true);
-    m_outlineNavAction = addNavigationAction(
-        tr("大纲"), QStringLiteral("OutlineNavAction"),
-        tr("显示当前文档大纲"), 1);
+    m_outlineNavAction = addIconAction(
+        tr("大纲"),
+        QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
+    m_outlineNavAction->setObjectName(
+        QStringLiteral("OutlineNavAction"));
+    m_outlineNavAction->setCheckable(true);
+    m_outlineNavAction->setChecked(false);
+    m_outlineNavAction->setToolTip(
+        tr("在右侧显示或隐藏当前文档大纲"));
+    connect(
+        m_outlineNavAction, &QAction::toggled,
+        this, &EditorViewActions::outlineNavigationToggled);
     m_aiNavAction = addNavigationAction(
         tr("AI 对话"), QStringLiteral("AiNavAction"),
         tr("显示 AI 对话与会话历史"), 2);
@@ -152,6 +157,26 @@ EditorViewActions::EditorViewActions(QObject* parent)
     m_settingsAction->setToolTip(tr("打开程序设置"));
     connect(m_settingsAction, &QAction::triggered,
             this, &EditorViewActions::settingsRequested);
+
+    m_relationshipGraphAction = addIconAction(
+        tr("关系图谱"),
+        QStringLiteral("ic_fluent_flowchart_20_regular"), 18);
+    m_relationshipGraphAction->setObjectName(
+        QStringLiteral("RelationshipGraphAction"));
+    m_relationshipGraphAction->setToolTip(
+        tr("打开当前笔记的关系图谱"));
+    connect(m_relationshipGraphAction, &QAction::triggered,
+            this, &EditorViewActions::relationshipGraphRequested);
+
+    m_aiExtensionsAction = addIconAction(
+        tr("AI 扩展"),
+        QStringLiteral("ic_fluent_puzzle_piece_20_regular"), 18);
+    m_aiExtensionsAction->setObjectName(
+        QStringLiteral("AiExtensionsAction"));
+    m_aiExtensionsAction->setToolTip(
+        tr("管理 Skills 与 MCP 扩展"));
+    connect(m_aiExtensionsAction, &QAction::triggered,
+            this, &EditorViewActions::aiExtensionsRequested);
 
     m_toolBarAction = new QAction(tr("上方快捷行为栏"), this);
     m_toolBarAction->setObjectName(
@@ -188,6 +213,8 @@ QAction* EditorViewActions::openDocumentsAction() const { return m_openDocuments
 QAction* EditorViewActions::toolBarAction() const { return m_toolBarAction; }
 QAction* EditorViewActions::wrapAction() const { return m_wrapAction; }
 QAction* EditorViewActions::settingsAction() const { return m_settingsAction; }
+QAction* EditorViewActions::relationshipGraphAction() const { return m_relationshipGraphAction; }
+QAction* EditorViewActions::aiExtensionsAction() const { return m_aiExtensionsAction; }
 QActionGroup* EditorViewActions::navigationGroup() const { return m_navigationGroup; }
 QAction* EditorViewActions::notebooksNavAction() const { return m_notebooksNavAction; }
 QAction* EditorViewActions::outlineNavAction() const { return m_outlineNavAction; }

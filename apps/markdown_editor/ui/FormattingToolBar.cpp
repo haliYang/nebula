@@ -161,6 +161,16 @@ FormattingToolBar::FormattingToolBar(
     connect(m_ruleAction, &QAction::triggered,
             m_commands,
             &MarkdownEditorCommands::insertHorizontalRule);
+
+    addSeparator();
+    m_aiDocumentAction = addIconAction(
+        tr("AI 处理"), tr("对当前文档或选区应用 Skill"),
+        QStringLiteral("ic_fluent_sparkle_20_regular"));
+    m_aiDocumentAction->setObjectName(
+        QStringLiteral("DocumentSkillAction"));
+    connect(
+        m_aiDocumentAction, &QAction::triggered,
+        this, &FormattingToolBar::aiDocumentRequested);
 }
 
 void FormattingToolBar::setSaveAction(QAction* action)
@@ -200,6 +210,10 @@ QAction* FormattingToolBar::taskAction() const { return m_taskAction; }
 QAction* FormattingToolBar::codeBlockAction() const { return m_codeBlockAction; }
 QAction* FormattingToolBar::tableAction() const { return m_tableAction; }
 QAction* FormattingToolBar::ruleAction() const { return m_ruleAction; }
+QAction* FormattingToolBar::aiDocumentAction() const
+{
+    return m_aiDocumentAction;
+}
 
 QAction* FormattingToolBar::headingAction(int level) const
 {

@@ -14,7 +14,28 @@
 enum class ChatRole {
     System,
     User,
-    Assistant
+    Assistant,
+    Tool
+};
+
+struct ChatToolCall {
+    QString id;
+    QString name;
+    QString arguments;
+};
+
+using ChatToolCalls = QVector<ChatToolCall>;
+
+struct ChatToolSpec {
+    QString name;
+    QString description;
+    QJsonObject parameters;
+};
+
+struct ChatToolResult {
+    QString toolCallId;
+    QString content;
+    bool error = false;
 };
 
 /**
@@ -28,6 +49,8 @@ struct ChatMessage {
     QString content;
     QString reasoning;
     QString finishReason;
+    ChatToolCalls toolCalls;
+    QString toolCallId;
     bool error = false;
     QDateTime createdAt = QDateTime::currentDateTimeUtc();
 
@@ -42,5 +65,8 @@ struct ChatMessage {
 };
 
 using ChatMessages = QVector<ChatMessage>;
+
+Q_DECLARE_METATYPE(ChatToolCalls)
+Q_DECLARE_METATYPE(ChatToolResult)
 
 

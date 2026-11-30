@@ -1,5 +1,9 @@
 #include "MarkdownEditorWindow.h"
 
+#include "app/SingleInstanceController.h"
+#include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
+
 #include "nebula/icons/IconCatalog.h"
 #include "nebula/theme/widget/DesignThemeManager.h"
 
@@ -11,8 +15,10 @@
 #include <QFileInfo>
 #include <QImageWriter>
 #include <QMenu>
+#include <QMessageBox>
 #include <QTimer>
 #include <QTabBar>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -23,6 +29,73 @@ QString argumentValue(const QStringList& arguments, const QString& name)
     const int index = arguments.indexOf(name);
     return index >= 0 && index + 1 < arguments.size()
         ? arguments.at(index + 1) : QString();
+}
+
+QStringList documentPathsFromArguments(const QStringList& arguments)
+{
+    static const QStringList valueOptions = {
+        QStringLiteral("--theme"),
+        QStringLiteral("--switch-theme"),
+        QStringLiteral("--write-app-icon"),
+        QStringLiteral("--auto-close"),
+        QStringLiteral("--new-tabs"),
+        QStringLiteral("--export-html"),
+        QStringLiteral("--export-pdf"),
+        QStringLiteral("--render-mode"),
+        QStringLiteral("--jump-heading"),
+        QStringLiteral("--tab-index"),
+        QStringLiteral("--navigation-page"),
+        QStringLiteral("--screenshot"),
+        QStringLiteral("--screenshot-delay"),
+        QStringLiteral("--show-initial-readme")
+    };
+
+    QStringList paths;
+    for (int index = 1; index < arguments.size(); ++index) {
+        const QString argument = arguments.at(index);
+        if (valueOptions.contains(argument)) {
+            ++index;
+            continue;
+        }
+        if (argument.startsWith(QStringLiteral("--"))) {
+            continue;
+        }
+        const QFileInfo fileInfo(argument);
+        if (!fileInfo.isFile()
+            || !DocumentTypes::isSupportedPath(
+                fileInfo.absoluteFilePath())) {
+            continue;
+        }
+        const QString path = fileInfo.canonicalFilePath().isEmpty()
+            ? fileInfo.absoluteFilePath()
+            : fileInfo.canonicalFilePath();
+        if (!paths.contains(path)) {
+            paths.append(path);
+        }
+    }
+    return paths;
+}
+
+bool requiresIsolatedProcess(const QStringList& arguments)
+{
+    static const QStringList isolatedOptions = {
+        QStringLiteral("--new-instance"),
+        QStringLiteral("--show-initial-readme"),
+        QStringLiteral("--screenshot"),
+        QStringLiteral("--write-app-icon"),
+        QStringLiteral("--auto-close"),
+        QStringLiteral("--new-tabs"),
+        QStringLiteral("--close-tab"),
+        QStringLiteral("--switch-theme"),
+        QStringLiteral("--export-html"),
+        QStringLiteral("--export-pdf")
+    };
+    for (const QString& option : isolatedOptions) {
+        if (arguments.contains(option)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QTreeWidgetItem* headingItemAt(QTreeWidgetItem* root, int* index)
@@ -79,6 +152,37 @@ int main(int argc, char* argv[])
              || app.arguments().contains(QStringLiteral("--keep-session")))
             && !app.arguments().contains(QStringLiteral("--no-session")));
 
+    const QStringList startupFiles =
+        documentPathsFromArguments(app.arguments());
+    app.setProperty(
+        "nebula.markdownEditor.hasStartupDocuments",
+        !startupFiles.isEmpty());
+    app.setProperty(
+        "nebula.markdownEditor.forceInitialReadme",
+        app.arguments().contains(
+            QStringLiteral("--show-initial-readme")));
+    const bool enforceSingleInstance =
+        !requiresIsolatedProcess(app.arguments());
+    SingleInstanceController singleInstance;
+    if (enforceSingleInstance) {
+        const SingleInstanceController::StartResult instanceResult =
+            singleInstance.start(startupFiles);
+        if (instanceResult
+            == SingleInstanceController::StartResult::Forwarded) {
+            return 0;
+        }
+        if (instanceResult
+            == SingleInstanceController::StartResult::Failed) {
+            QMessageBox::critical(
+                nullptr,
+                QObject::tr("Nebula Markdown Editor"),
+                QObject::tr(
+                    "无法连接已运行的编辑器实例，"
+                    "请关闭残留进程后重试。"));
+            return 2;
+        }
+    }
+
     Nebula::Icons::initialize();
     DesignThemeManager::instance()->initialize();
     const QString requestedTheme = argumentValue(
@@ -91,8 +195,25 @@ int main(int argc, char* argv[])
 
     MarkdownEditorWindow window;
     window.resize(1280, 820);
-    if (argc > 1) {
-        window.openMarkdownFile(QString::fromLocal8Bit(argv[1]));
+    for (const QString& filePath : startupFiles) {
+        window.openMarkdownFile(filePath);
+    }
+    if (enforceSingleInstance) {
+        QObject::connect(
+            &singleInstance,
+            &SingleInstanceController::filesReceived,
+            &window,
+            [&window](const QStringList& filePaths) {
+                if (window.isMinimized()) {
+                    window.showNormal();
+                }
+                for (const QString& filePath : filePaths) {
+                    window.openMarkdownFile(filePath);
+                }
+                window.show();
+                window.raise();
+                window.activateWindow();
+            });
     }
     window.show();
 
@@ -200,6 +321,49 @@ int main(int argc, char* argv[])
             }
         });
     }
+    if (app.arguments().contains(QStringLiteral("--open-graph"))) {
+        QTimer::singleShot(320, &window, [&window] {
+            if (QAction* action = window.findChild<QAction*>(
+                    QStringLiteral("RelationshipGraphAction"))) {
+                action->trigger();
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--open-ai-extensions"))) {
+        QTimer::singleShot(320, &window, [&window] {
+            if (QAction* action = window.findChild<QAction*>(
+                    QStringLiteral("AiExtensionsAction"))) {
+                action->trigger();
+            }
+        });
+    }
+    if (app.arguments().contains(QStringLiteral("--open-mcp"))) {
+        QTimer::singleShot(520, &window, [&window] {
+            if (auto* tabs = window.findChild<QTabWidget*>(
+                    QStringLiteral("AiExtensionsTabs"))) {
+                tabs->setCurrentIndex(1);
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--open-skill-market"))) {
+        QTimer::singleShot(900, &window, [&window] {
+            if (auto* tabs = window.findChild<QTabWidget*>(
+                    QStringLiteral("AiExtensionsTabs"))) {
+                tabs->setCurrentIndex(2);
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--open-document-skill"))) {
+        QTimer::singleShot(700, &window, [&window] {
+            if (QAction* action = window.findChild<QAction*>(
+                    QStringLiteral("DocumentSkillAction"))) {
+                action->trigger();
+            }
+        });
+    }
 
     const QString exportHtmlPath = argumentValue(
         app.arguments(), QStringLiteral("--export-html"));
@@ -251,11 +415,12 @@ int main(int argc, char* argv[])
         app.arguments(), QStringLiteral("--tab-index"));
     if (!tabIndex.isEmpty()) {
         QTimer::singleShot(320, &window, [&window, tabIndex] {
-            if (QTabBar* tabs = window.findChild<QTabBar*>(
-                    QStringLiteral("DocumentTabs"))) {
+            if (DocumentTabsController* tabs =
+                    window.findChild<DocumentTabsController*>(
+                        QStringLiteral("DocumentTabsController"))) {
                 const int index = tabIndex.toInt();
-                if (index >= 0 && index < tabs->count()) {
-                    tabs->setCurrentIndex(index);
+                if (index >= 0) {
+                    tabs->selectTab(index);
                 }
             }
         });

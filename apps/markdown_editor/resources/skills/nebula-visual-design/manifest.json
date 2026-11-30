@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-visual-design",
+  "name": "HTML 与 SVG 视觉设计",
+  "version": "1.0.0",
+  "description": "创建可离线预览的 HTML、SVG 和信息版式，并检查主题与可读性。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": ["selection.read", "selection.write"],
+  "editor": {
+    "actions": [
+      {
+        "id": "create-visual",
+        "label": "生成视觉块",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      },
+      {
+        "id": "review-visual",
+        "label": "检查视觉设计",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

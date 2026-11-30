@@ -96,6 +96,10 @@ QString id(DocumentWorkspace::Type type)
         return QStringLiteral("video");
     case DocumentWorkspace::Type::AiConversation:
         return QStringLiteral("ai");
+    case DocumentWorkspace::Type::AiExtensions:
+        return QStringLiteral("ai-extensions");
+    case DocumentWorkspace::Type::RelationshipGraph:
+        return QStringLiteral("relationship-graph");
     case DocumentWorkspace::Type::Settings:
         return QStringLiteral("settings");
     case DocumentWorkspace::Type::Markdown:
@@ -121,6 +125,10 @@ QString extension(DocumentWorkspace::Type type)
         return QStringLiteral(".png");
     case DocumentWorkspace::Type::Video:
         return QStringLiteral(".mp4");
+    case DocumentWorkspace::Type::RelationshipGraph:
+    case DocumentWorkspace::Type::AiExtensions:
+    case DocumentWorkspace::Type::Settings:
+        return QString();
     case DocumentWorkspace::Type::Markdown:
     default:
         return QStringLiteral(".md");
@@ -144,6 +152,14 @@ QString label(DocumentWorkspace::Type type)
         return QStringLiteral("图片");
     case DocumentWorkspace::Type::Video:
         return QStringLiteral("视频");
+    case DocumentWorkspace::Type::AiConversation:
+        return QStringLiteral("AI 对话");
+    case DocumentWorkspace::Type::AiExtensions:
+        return QStringLiteral("AI 扩展");
+    case DocumentWorkspace::Type::RelationshipGraph:
+        return QStringLiteral("关系图谱");
+    case DocumentWorkspace::Type::Settings:
+        return QStringLiteral("程序设置");
     case DocumentWorkspace::Type::Markdown:
     default:
         return QStringLiteral("Markdown 笔记");
@@ -157,7 +173,10 @@ QString defaultContent(DocumentWorkspace::Type type,
         title.isEmpty() ? QStringLiteral("新笔记") : title;
     if (type == DocumentWorkspace::Type::Pdf
         || type == DocumentWorkspace::Type::Image
-        || type == DocumentWorkspace::Type::Video) {
+        || type == DocumentWorkspace::Type::Video
+        || type == DocumentWorkspace::Type::AiExtensions
+        || type == DocumentWorkspace::Type::RelationshipGraph
+        || type == DocumentWorkspace::Type::Settings) {
         return QString();
     }
     if (type == DocumentWorkspace::Type::Html) {
@@ -265,6 +284,17 @@ DocumentWorkspace::Type fromId(
     }
     if (value == QStringLiteral("video")) {
         return DocumentWorkspace::Type::Video;
+    }
+    if (value == QStringLiteral("relationship-graph")
+        || value == QStringLiteral("graph")) {
+        return DocumentWorkspace::Type::RelationshipGraph;
+    }
+    if (value == QStringLiteral("ai-extensions")
+        || value == QStringLiteral("skills")) {
+        return DocumentWorkspace::Type::AiExtensions;
+    }
+    if (value == QStringLiteral("settings")) {
+        return DocumentWorkspace::Type::Settings;
     }
     if (value == QStringLiteral("markdown")
         || value == QStringLiteral("md")) {

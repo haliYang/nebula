@@ -46,6 +46,7 @@ signals:
     void started();
     void contentDelta(const QString& text);
     void reasoningDelta(const QString& text);
+    void toolCallsReady(const ChatToolCalls& calls);
     void completed(const QString& finishReason);
     void failed(const QString& message);
     void canceled();
@@ -57,5 +58,6 @@ private:
     Nebula::Plugin::PluginManager* m_pluginManager;
     Nebula::Plugin::IChatProviderPlugin* m_providerPlugin = nullptr;
     QString m_activeProviderId;
+    bool m_usingPlugin = false;
 };
 

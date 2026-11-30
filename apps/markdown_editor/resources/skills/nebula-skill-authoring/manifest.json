@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-skill-authoring",
+  "name": "Nebula Skill 创作",
+  "version": "1.0.0",
+  "description": "把重复工作流整理成 Nebula 可安装、可测试的 Skill。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": [],
+  "references": [
+    {
+      "path": "references/package-schema.md",
+      "title": "Nebula Skill 包规范",
+      "description": "创建清单、编辑器动作或市场包时读取。"
+    }
+  ],
+  "editor": {
+    "actions": []
+  },
+  "files": ["SKILL.md"]
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "technical-document-review",
+  "name": "技术文档审阅",
+  "version": "1.0.0",
+  "description": "检查技术文档的结构、术语、步骤清晰度和可执行性。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": [
+    "document.read",
+    "selection.read"
+  ],
+  "editor": {
+    "actions": [
+      {
+        "id": "review",
+        "label": "审阅文档",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": [
+    "SKILL.md"
+  ]
+}

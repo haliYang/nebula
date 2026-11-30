@@ -289,8 +289,16 @@ Nebula::ProviderRuntime   ChatCore + PluginHost，插件优先的统一请求入
   缺失时自动回退到内置 md4c。
 - `plugins/themes/`：ThemePack 数据型资源插件，支持普通主题和背景图主题。
 - `Nebula::ToolHost`：进程隔离 JSON-RPC 工具插件，包含请求 ID 校验和超时终止。
+- `Nebula::McpRuntime`：本地 stdio MCP Server 配置、连接、工具发现和手动调用。
+- `Nebula::SkillMarket`：静态 Skill 索引、下载和 SHA-256 校验。
 
 Tool 协议见 [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)。
+MCP 配置与安全边界见 [MCP 扩展](docs/MCP.md)。
+Skill 市场与包格式见 [Skill 市场](docs/SKILL_MARKET.md)。
+Skill 参考文件与按需读取见
+[Skill References 与资源](docs/SKILL_REFERENCES.md)。
+文档 Skill 的交互、范围与写回保护见
+[在 Markdown 文档中使用 Skill](docs/DOCUMENT_SKILLS.md)。
 
 ## 工程结构
 
@@ -301,6 +309,8 @@ Tool 协议见 [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)。
 | `apps/markdown_editor/` | Nebula Markdown Editor 独立应用 |
 | `apps/shared/` | 各桌面应用共享的图标和资源 |
 | `modules/nebula_chat_core/` | OpenAI-compatible 请求、消息 DTO、SSE 和错误映射 |
+| `modules/nebula_mcp_runtime/` | 本地 stdio MCP、工具发现与宿主调用 |
+| `apps/markdown_editor/ai/McpToolBridge.*` | 将已连接 MCP 工具映射为 AI 工具并逐次审批 |
 | `modules/nebula_icons/` | Fluent 图标字体、名称索引、光学尺寸和 Qt 图标渲染 |
 | `modules/nebula_conversation/` | 会话与消息模型、原子持久化 |
 | `modules/nebula_app_settings/` | 连接、模型、生成参数和密钥策略 |
@@ -310,6 +320,9 @@ Tool 协议见 [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)。
 | `modules/nebula_theme_pack/` | ThemePack 清单解析、资源路径与主题数据 |
 | `modules/nebula_theme_widget/` | Widget 主题管理器、主题动画、QSS 模板与回退资源 |
 | `modules/nebula_provider_runtime/` | 插件优先、内置客户端回退的统一请求层 |
+| `modules/nebula_skill_runtime/` | 本地和内置 Skill 发现、安装、启停与提示词上下文 |
+| `modules/nebula_skill_market/` | 静态 Skill 市场索引、下载和完整性校验 |
+| `modules/nebula_relationship_graph/` | Markdown Wiki 链接与关系图谱解析 |
 | `plugins/provider_openai_compatible/` | OpenAI-compatible 动态 Provider 插件 |
 | `plugins/markdown_md4c/` | md4c Markdown HTML 动态渲染插件 |
 | `plugins/markdown_webengine/` | WebEngine Markdown 显示插件 |
@@ -359,8 +372,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 `
 - [QML 对话界面](docs/QML_UI.md)
 - [QGraphicsView 对话区](docs/GRAPHICS_VIEW.md)
 - [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)
+- [MCP 扩展](docs/MCP.md)
+- [Skill 市场](docs/SKILL_MARKET.md)
+- [Skill References 与资源](docs/SKILL_REFERENCES.md)
+- [在 Markdown 文档中使用 Skill](docs/DOCUMENT_SKILLS.md)
 - [第三方组件与许可证](THIRD_PARTY_NOTICES.md)
 
-当前版本不包含 MCP、代码工作区索引、多标签并行 AI 请求或 token 计费统计。
+当前版本包含本地 stdio MCP，但仍不包含 HTTP/SSE MCP、代码工作区索引、
+多标签并行 AI 请求或 token 计费统计。
 第三方组件及许可证边界以 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 为准。

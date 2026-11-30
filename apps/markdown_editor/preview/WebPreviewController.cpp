@@ -110,6 +110,9 @@ WebPreviewController::WebPreviewController(
 {
     m_view->setObjectName(QStringLiteral("WebMarkdownPreview"));
     m_view->setPage(new SafeMarkdownWebPage(m_view));
+    m_view->setAttribute(Qt::WA_TranslucentBackground);
+    m_view->setAutoFillBackground(false);
+    m_view->page()->setBackgroundColor(Qt::transparent);
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
 
     auto* channel = new QWebChannel(m_view->page());
@@ -132,7 +135,6 @@ WebPreviewController::WebPreviewController(
     m_devTools->setObjectName(QStringLiteral("WebEngineDevTools"));
     m_devTools->setWindowTitle(tr("WebEngine 开发者工具"));
     m_devTools->hide();
-    m_view->page()->setDevToolsPage(m_devTools->page());
 
     connect(m_bridge, &MarkdownPreviewBridge::currentHeadingChanged,
             this, &WebPreviewController::currentHeadingChanged);
@@ -190,6 +192,15 @@ QUrl WebPreviewController::pdfSource() const
 void WebPreviewController::setBackground(const QColor& color)
 {
     m_view->page()->setBackgroundColor(color);
+    invalidateShell();
+}
+
+void WebPreviewController::setDocumentCss(const QString& css)
+{
+    if (m_documentCss == css) {
+        return;
+    }
+    m_documentCss = css;
     invalidateShell();
 }
 
@@ -457,7 +468,23 @@ void WebPreviewController::scrollToHeading(int headingIndex)
 
 void WebPreviewController::showDevTools(bool visible)
 {
-    m_devTools->setVisible(visible);
+    if (!m_devTools || !m_view || !m_view->page()) {
+        return;
+    }
+    if (visible) {
+        if (m_view->page()->devToolsPage()
+            != m_devTools->page()) {
+            m_view->page()->setDevToolsPage(
+                m_devTools->page());
+        }
+        m_devTools->show();
+        return;
+    }
+    m_devTools->hide();
+    // Detaching the inspector disables Chromium overlay HUDs such as
+    // the viewport-size badge that otherwise survives after the
+    // developer tools panel is hidden.
+    m_view->page()->setDevToolsPage(nullptr);
 }
 
 bool WebPreviewController::isFastMode() const
@@ -492,11 +519,18 @@ bool WebPreviewController::renderHtml(
             m_pendingHtml.clear();
         }
         emit shellLoading();
-        m_view->setHtml(
-            fastMode
-                ? PreviewDocumentBuilder::fastWebDocument(QString())
-                : PreviewDocumentBuilder::webDocument(anchored),
-            baseUrl);
+        QString document = fastMode
+            ? PreviewDocumentBuilder::fastWebDocument(
+                  QString(), false)
+            : PreviewDocumentBuilder::webDocument(
+                  anchored, false);
+        if (!m_documentCss.trimmed().isEmpty()) {
+            document.replace(
+                QStringLiteral("</head>"),
+                QStringLiteral("<style>%1</style></head>")
+                    .arg(m_documentCss));
+        }
+        m_view->setHtml(document, baseUrl);
         return true;
     }
 

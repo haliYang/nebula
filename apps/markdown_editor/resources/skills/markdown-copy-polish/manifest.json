@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "markdown-copy-polish",
+  "name": "Markdown 写作润色",
+  "version": "1.0.0",
+  "description": "在不改变事实和技术含义的前提下润色 Markdown 选区。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": [
+    "document.read",
+    "selection.read",
+    "selection.write"
+  ],
+  "editor": {
+    "actions": [
+      {
+        "id": "polish",
+        "label": "润色选中内容",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      },
+      {
+        "id": "review",
+        "label": "提出修改建议",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": [
+    "SKILL.md"
+  ]
+}

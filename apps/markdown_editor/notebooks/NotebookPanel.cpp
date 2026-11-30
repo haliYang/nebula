@@ -12,6 +12,8 @@
 #include <QMenu>
 #include <QSet>
 #include <QSignalBlocker>
+#include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
@@ -36,8 +38,19 @@ QIcon themedIcon(const QString& name, int size)
 
 NotebookPanel::NotebookPanel(QWidget* parent)
     : QWidget(parent)
+    , m_actionBar(new QToolBar(this))
     , m_tree(new HeadingTreeWidget(this))
 {
+    m_actionBar->setObjectName(
+        QStringLiteral("NotebookActionBar"));
+    m_actionBar->setMovable(false);
+    m_actionBar->setFloatable(false);
+    m_actionBar->setIconSize(QSize(16, 16));
+    m_actionBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_actionBar->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_actionBar->setFixedHeight(30);
+
     m_tree->setObjectName(QStringLiteral("NotebookTree"));
     m_tree->setHeaderHidden(true);
     m_tree->setIndentation(16);
@@ -51,7 +64,8 @@ NotebookPanel::NotebookPanel(QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(m_tree);
+    layout->addWidget(m_actionBar);
+    layout->addWidget(m_tree, 1);
 
     connect(m_tree, &QTreeWidget::itemClicked, this,
             [this](QTreeWidgetItem* item, int) {
@@ -71,6 +85,26 @@ NotebookPanel::NotebookPanel(QWidget* parent)
             });
     connect(m_tree, &QTreeWidget::customContextMenuRequested,
             this, &NotebookPanel::showContextMenu);
+}
+
+void NotebookPanel::setActions(
+    const QVector<QAction*>& actions)
+{
+    m_actionBar->clear();
+    for (QAction* action : actions) {
+        if (!action) {
+            continue;
+        }
+        m_actionBar->addAction(action);
+        if (auto* button = qobject_cast<QToolButton*>(
+                m_actionBar->widgetForAction(action))) {
+            button->setToolButtonStyle(
+                Qt::ToolButtonIconOnly);
+            button->setAutoRaise(true);
+            button->setAccessibleName(action->text());
+            button->setToolTip(action->text());
+        }
+    }
 }
 
 void NotebookPanel::refresh(

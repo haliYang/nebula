@@ -96,7 +96,7 @@ private:
     QPushButton* m_successColor;
     QPushButton* m_errorColor;
     QFontComboBox* m_sansFont;
-    QLineEdit* m_monoFont;
+    QFontComboBox* m_monoFont;
     QSpinBox* m_bodySize;
     QSpinBox* m_codeSize;
     QSpinBox* m_titleSize;

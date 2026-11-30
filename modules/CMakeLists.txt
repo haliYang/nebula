@@ -1,4 +1,4 @@
-# Reusable, UI-independent modules are added before the desktop aggregator.
+# Reusable modules are added before the desktop aggregator.
 # Other projects can add just the module directory they need.
 add_subdirectory(nebula_icons)
 add_subdirectory(nebula_design_system)
@@ -16,3 +16,7 @@ add_subdirectory(nebula_markdown_widget_api)
 add_subdirectory(nebula_markdown_widget_runtime)
 add_subdirectory(nebula_qml_markdown)
 add_subdirectory(nebula_conversation)
+add_subdirectory(nebula_relationship_graph)
+add_subdirectory(nebula_skill_runtime)
+add_subdirectory(nebula_mcp_runtime)
+add_subdirectory(nebula_skill_market)

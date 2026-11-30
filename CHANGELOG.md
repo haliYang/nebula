@@ -1,5 +1,56 @@
 # Changelog
 
+## v1.3.0 - 2026-11-30
+
+### Markdown Editor
+
+- Added a modular relationship graph tab that scans notebook Markdown links
+  and wiki links, highlights nearby notes, and opens graph nodes in the editor.
+- Added offline PlantUML, Mindmap, Graphviz, Flowchart, and Apache ECharts
+  rendering for Markdown fenced blocks, including theme-aware styling.
+- Added Markdown `==highlight==` support and safe HTML rendering.
+- Added a browser-style document tab strip with dynamic alignment to the
+  editor pane, tight tabs, a fixed new-tab action, and a four-tab overflow menu.
+- Added a first-run README workspace and a zero-tab placeholder with actions to
+  create or open documents instead of automatically creating an untitled tab.
+- Added tab context actions for Save As, HTML export, and PDF export.
+- Moved notebook actions into an icon toolbar above the notebook tree, moved
+  open-document controls into the title bar, and moved renderer developer tools
+  into the status bar.
+- Refined title-bar, activity-bar, selected-button, splitter, window-corner, and
+  WebEngine preview styling, including removal of the WebEngine viewport HUD.
+- Made the desktop editor single-instance. Files opened later from Explorer,
+  file associations, or additional command-line launches are forwarded to the
+  existing window and opened as tabs instead of spawning duplicate processes.
+- Added a unified AI Extensions tab backed by an independent Skill runtime.
+  Built-in and local Skills can be discovered, enabled, disabled, imported,
+  removed, and injected into AI prompts.
+- Added a low-intrusion local stdio MCP runtime with explicit user-confirmed
+  process startup, `initialize` and `tools/list` discovery, persistent Server
+  configuration, and manually parameterized `tools/call` execution.
+- Added OpenAI-compatible tool-call streaming, persistent tool messages, and a
+  host-approved MCP bridge so connected tools can be requested from AI chat
+  without granting the model direct process execution.
+- Added persistent per-tool MCP authorization policies with ask, allow, and
+  deny modes, including an explicit permission editor for discovered tools.
+- Added a static Skill market with configurable HTTPS/local catalog sources,
+  SHA-256-verified JSON bundles, and installation through the existing Skill
+  runtime.
+- Added explicit user-installed Skill updates with semantic version comparison,
+  backed-up replacement, rollback on copy failure, and preserved enablement.
+- Added document-scoped Skill actions with selection/full-document scopes,
+  streaming results, line diffs, stale-edit guards, and undo-preserving writes.
+- Added document Skill processing in a right-side "Polish" dock with edit-mode
+  visibility, selection/full-document scopes, diffs, and guarded writes.
+- Added selectable rendered, source, original, and diff views to the Polish
+  dock, with WebEngine rendering as the default result view.
+- Increased top and side spacing in all WebEngine Markdown previews and
+  narrowed the centered content column.
+- Moved the outline toggle to the custom title bar beside the window controls
+  and placed the outline dock in the right dock group.
+- Added indexed Skill references/assets and an on-demand read-only
+  `nebula_skill_read` tool with path, symlink, size, and text-type validation.
+
 ## v1.2.0 - 2026-11-29
 
 ### Markdown Editor

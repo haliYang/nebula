@@ -4,6 +4,8 @@
 
 #include <QWidget>
 
+class QAction;
+class QToolBar;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -21,6 +23,7 @@ public:
 
     explicit NotebookPanel(QWidget* parent = nullptr);
 
+    void setActions(const QVector<QAction*>& actions);
     void refresh(const QVector<NotebookInfo>& notebooks);
     QString selectedDirectory(const QString& fallback = QString()) const;
     void selectPath(const QString& path);
@@ -38,5 +41,6 @@ private:
     QTreeWidgetItem* findPath(const QString& path) const;
     void showContextMenu(const QPoint& position);
 
+    QToolBar* m_actionBar = nullptr;
     QTreeWidget* m_tree = nullptr;
 };

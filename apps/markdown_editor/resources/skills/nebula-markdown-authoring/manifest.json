@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-markdown-authoring",
+  "name": "Markdown 规范写作",
+  "version": "1.0.0",
+  "description": "按 Nebula 支持的 Markdown 语法创建、修复和规范文档。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": [
+    "document.read",
+    "selection.read",
+    "document.write",
+    "selection.write"
+  ],
+  "references": [
+    {
+      "path": "references/syntax.md",
+      "title": "Nebula Markdown 语法参考",
+      "description": "需要完整基础语法、公式、脚注和图表围栏说明时读取。"
+    }
+  ],
+  "editor": {
+    "actions": [
+      {
+        "id": "review-markdown",
+        "label": "检查 Markdown 结构",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      },
+      {
+        "id": "normalize-selection",
+        "label": "规范选中 Markdown",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      },
+      {
+        "id": "normalize-document",
+        "label": "规范整篇 Markdown",
+        "scopes": ["document"],
+        "output": "replaceDocument",
+        "write": true
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

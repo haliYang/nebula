@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-data-visualization",
+  "name": "数据可视化",
+  "version": "1.0.0",
+  "description": "使用 Nebula 离线 ECharts、Mermaid 和关系图能力表达数据。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": ["document.read", "selection.read", "selection.write"],
+  "references": [
+    {
+      "path": "references/chart-guide.md",
+      "title": "数据图表选型参考",
+      "description": "选择图表、检查坐标轴和数据完整性时读取。"
+    }
+  ],
+  "editor": {
+    "actions": [
+      {
+        "id": "create-visual",
+        "label": "生成数据图表",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      },
+      {
+        "id": "review-visual",
+        "label": "检查图表表达",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

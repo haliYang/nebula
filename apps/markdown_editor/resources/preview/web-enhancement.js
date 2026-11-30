@@ -24,6 +24,7 @@ if (typeof Object.hasOwn !== "function") {
 }
 </script>
 <script src="qrc:///webvendor/mermaid/mermaid.min.js"></script>
+<script src="qrc:///webvendor/echarts/echarts.min.js"></script>
 <script src="qrc:///webvendor/katex/katex.min.js"></script>
 <script src="qrc:///webvendor/katex/auto-render.min.js"></script>
 <script>
@@ -772,16 +773,583 @@ if (typeof Object.hasOwn !== "function") {
     }
 
 
+    function mermaidLabel(value) {
+        return String(value || "")
+            .replace(/"/g, "'")
+            .replace(/[\r\n]+/g, " ")
+            .trim();
+    }
+
+    function mermaidIdentifier(value) {
+        var identifier = String(value || "").trim()
+            .replace(/^["']|["']$/g, "")
+            .replace(/[^A-Za-z0-9_]/g, "_");
+        if (!identifier || /^[0-9]/.test(identifier)) {
+            identifier = "N_" + identifier;
+        }
+        return identifier;
+    }
+
+    function convertDotToMermaid(source) {
+        var direction = /rankdir\s*=\s*"?LR"?/i.test(source)
+            ? "LR" : "TD";
+        var labels = {};
+        var nodes = {};
+        var nodePattern = /(?:^|[;\n{])\s*([A-Za-z_][\w.-]*|"[^"]+")\s*\[([^\]]*)\]/g;
+        var match;
+        while ((match = nodePattern.exec(source)) !== null) {
+            var id = mermaidIdentifier(match[1]);
+            var labelMatch = match[2].match(/label\s*=\s*"([^"]*)"/i);
+            labels[id] = mermaidLabel(
+                labelMatch ? labelMatch[1] : match[1]);
+            nodes[id] = true;
+        }
+        var lines = [];
+        var edgePattern = /([A-Za-z_][\w.-]*|"[^"]+")\s*(->|--)\s*([A-Za-z_][\w.-]*|"[^"]+")(?:\s*\[([^\]]*)\])?/g;
+        while ((match = edgePattern.exec(source)) !== null) {
+            var from = mermaidIdentifier(match[1]);
+            var to = mermaidIdentifier(match[3]);
+            var edgeLabelMatch =
+                (match[4] || "").match(/label\s*=\s*"([^"]*)"/i);
+            nodes[from] = true;
+            nodes[to] = true;
+            var edge = match[2] === "--" ? " --- " : " --> ";
+            if (edgeLabelMatch) {
+                edge = match[2] === "--"
+                    ? " ---|" + mermaidLabel(edgeLabelMatch[1]) + "| "
+                    : " -->|" + mermaidLabel(edgeLabelMatch[1]) + "| ";
+            }
+            lines.push("    " + from + edge + to);
+        }
+        Object.keys(nodes).forEach(function (id) {
+            if (labels[id]) {
+                lines.unshift(
+                    "    " + id + "[\"" + labels[id] + "\"]");
+            }
+        });
+        return "flowchart " + direction + "\n" + lines.join("\n");
+    }
+
+    function convertMarkdownMindmap(source) {
+        if (/^\s*mindmap\b/i.test(source)) {
+            return source;
+        }
+        var lines = source.split(/\r?\n/);
+        var nodes = [];
+        var currentHeadingLevel = 0;
+        lines.forEach(function (rawLine) {
+            var line = rawLine
+                .replace(/^(?:&#x20;|&nbsp;|\u00a0)+/i, "")
+                .replace(/^\\+/, "")
+                .trim();
+            var heading = line.match(/^(#{1,6})\s+(.+)$/);
+            if (heading) {
+                currentHeadingLevel = heading[1].length;
+                nodes.push({
+                    level: currentHeadingLevel,
+                    text: mermaidLabel(heading[2]),
+                    kind: "heading"
+                });
+                return;
+            }
+            var item = line.match(/^[-*+]\s+(.+)$/);
+            if (item && currentHeadingLevel > 0) {
+                nodes.push({
+                    level: currentHeadingLevel + 1,
+                    text: mermaidLabel(item[1]),
+                    kind: "item"
+                });
+            }
+        });
+        if (!nodes.length) {
+            return "";
+        }
+        var rootLevel = nodes[0].level;
+        var output = ["mindmap"];
+        nodes.forEach(function (node, index) {
+            if (index === 0) {
+                output.push("  root((" + node.text + "))");
+            } else {
+                var depth = Math.max(1, node.level - rootLevel + 1);
+                if (node.kind === "item") {
+                    ++depth;
+                }
+                output.push(
+                    new Array(depth + 1).join("  ") + node.text);
+            }
+        });
+        return output.join("\n");
+    }
+
+    function convertActivityFlowchart(source) {
+        var directionMatch = source.match(
+            /^\s*flowchart\s+(LR|RL|TD|TB|BT)\b/i);
+        var direction = directionMatch
+            ? directionMatch[1].toUpperCase() : "TD";
+        var definitions = {};
+        var edges = [];
+        source.split(/\r?\n/).forEach(function (rawLine) {
+            var line = rawLine
+                .replace(/^(?:&#x20;|&nbsp;|\u00a0)+/i, "")
+                .trim();
+            if (!line || /^flowchart\s+/i.test(line)) {
+                return;
+            }
+            var definition = line.match(
+                /^([A-Za-z_][\w]*)\s*=>\s*([A-Za-z_][\w]*)\s*:\s*(.+)$/);
+            if (definition) {
+                definitions[definition[1]] = {
+                    id: plantUmlId(definition[1], "Step_"),
+                    label: mermaidLabel(definition[3]),
+                    shape: definition[2].toLowerCase()
+                };
+                return;
+            }
+            if (line.indexOf("->") >= 0) {
+                var tokens = line.split(/\s*->\s*/);
+                for (var index = 0; index + 1 < tokens.length; index++) {
+                    var from = tokens[index].match(
+                        /^([A-Za-z_][\w]*)(?:\(([^)]*)\))?$/);
+                    var to = tokens[index + 1].match(
+                        /^([A-Za-z_][\w]*)(?:\(([^)]*)\))?$/);
+                    if (!from || !to) {
+                        continue;
+                    }
+                    edges.push({
+                        from: from[1],
+                        to: to[1],
+                        label: from[2] || ""
+                    });
+                }
+            }
+        });
+        var output = ["flowchart " + direction];
+        function activityNodeId(id) {
+            return definitions[id]
+                ? definitions[id].id : plantUmlId(id, "Step_");
+        }
+        function nodeDeclaration(id, fallbackLabel) {
+            var node = definitions[id];
+            var label = mermaidLabel(
+                node ? node.label : fallbackLabel || id);
+            var shape = node ? node.shape : "operation";
+            if (shape === "condition") {
+                return node.id + "{\"" + label + "\"}";
+            }
+            if (shape === "start" || shape === "end") {
+                return node.id + "([\"" + label + "\"])";
+            }
+            return (node ? node.id : plantUmlId(id, "Step_"))
+                + "[\"" + label + "\"]";
+        }
+        Object.keys(definitions).forEach(function (id) {
+            output.push("    " + nodeDeclaration(id, id));
+        });
+        var unknown = {};
+        edges.forEach(function (edge) {
+            if (!definitions[edge.from]) {
+                unknown[edge.from] = true;
+            }
+            if (!definitions[edge.to]) {
+                unknown[edge.to] = true;
+            }
+        });
+        Object.keys(unknown).forEach(function (id) {
+            output.push("    " + nodeDeclaration(id, id));
+        });
+        edges.forEach(function (edge) {
+            output.push(
+                "    " + activityNodeId(edge.from)
+                + (edge.label
+                    ? " -->|" + mermaidLabel(edge.label) + "| "
+                    : " --> ")
+                + activityNodeId(edge.to));
+        });
+        return output.join("\n");
+    }
+
+    function plantUmlLines(source) {
+        return source.split(/\r?\n/)
+            .map(function (line) {
+                return line
+                    .replace(/^(?:&#x20;|&nbsp;|\u00a0)+/i, "")
+                    .trim();
+            })
+            .filter(function (line) {
+                return line
+                    && !/^@(start|end)uml\b/i.test(line)
+                    && !/^(skinparam|title|hide|show|caption|legend)\b/i.test(line)
+                    && !/^left to right direction$/i.test(line);
+            });
+    }
+
+    function plantUmlId(value, prefix) {
+        var id = mermaidIdentifier(value);
+        return id.replace(/^N_/, prefix || "N_");
+    }
+
+    function plantUmlArrow(arrow, label) {
+        var dotted = arrow.indexOf("..") >= 0;
+        var line = dotted ? " -.->" : " -->";
+        if (label) {
+            line += "|" + mermaidLabel(label)
+                .replace(/\|/g, "/")
+                .replace(/<</g, "«")
+                .replace(/>>/g, "»") + "|";
+        }
+        return line;
+    }
+
+    function convertPlantUmlUseCase(lines) {
+        var actors = {};
+        var useCases = {};
+        var topNodes = [];
+        var blocks = [];
+        var relations = [];
+        var currentBlock = null;
+
+        function declaration(line) {
+            var match = line.match(
+                /^(actor|usecase)\s+(?:"([^"]+)"|([^\s]+))(?:\s+as\s+([A-Za-z_][\w]*))?$/i);
+            if (!match) {
+                return null;
+            }
+            var kind = match[1].toLowerCase();
+            var label = mermaidLabel(match[2] || match[3]);
+            var alias = match[4] || label;
+            var id = plantUmlId(alias, kind === "actor" ? "Actor_" : "UseCase_");
+            var node = {id: id, label: label, kind: kind};
+            if (kind === "actor") {
+                actors[alias] = id;
+                actors[label] = id;
+            } else {
+                useCases[alias] = id;
+                useCases[label] = id;
+            }
+            if (currentBlock) {
+                currentBlock.nodes.push(node);
+            } else {
+                topNodes.push(node);
+            }
+            return node;
+        }
+
+        function resolve(name) {
+            var key = String(name || "").replace(/^["']|["']$/g, "");
+            return actors[key] || useCases[key]
+                || plantUmlId(key, "Node_");
+        }
+
+        lines.forEach(function (line) {
+            var block = line.match(
+                /^rectangle\s+(?:"([^"]+)"|([^\s{]+))(?:\s+as\s+([A-Za-z_][\w]*))?\s*\{$/i);
+            if (block) {
+                currentBlock = {
+                    id: plantUmlId(
+                        block[3] || block[1] || block[2], "Boundary_"),
+                    label: mermaidLabel(block[1] || block[2]),
+                    nodes: []
+                };
+                blocks.push(currentBlock);
+                return;
+            }
+            if (line === "}") {
+                currentBlock = null;
+                return;
+            }
+            if (declaration(line)) {
+                return;
+            }
+            var relation = line.match(
+                /^([A-Za-z_][\w]*)\s+([-.|>]+)\s+([A-Za-z_][\w]*)(?:\s*:\s*(.*))?$/);
+            if (relation) {
+                relations.push({
+                    from: resolve(relation[1]),
+                    to: resolve(relation[3]),
+                    arrow: relation[2],
+                    label: relation[4] || ""
+                });
+            }
+        });
+
+        var output = ["flowchart LR"];
+        function appendNode(node, indent) {
+            output.push(
+                indent + node.id + "([\"" + node.label + "\"]):::"
+                + node.kind);
+        }
+        topNodes.forEach(function (node) { appendNode(node, "    "); });
+        blocks.forEach(function (block) {
+            output.push(
+                "    subgraph " + block.id
+                + "[\"" + block.label + "\"]");
+            block.nodes.forEach(function (node) {
+                appendNode(node, "        ");
+            });
+            output.push("    end");
+        });
+        relations.forEach(function (relation) {
+            output.push(
+                "    " + relation.from
+                + plantUmlArrow(relation.arrow, relation.label)
+                + " " + relation.to);
+        });
+        output.push(
+            "    classDef actor fill:#e8f1ff,stroke:#4f8cff,"
+            + "stroke-width:1.5px,color:#17345f;");
+        output.push(
+            "    classDef usecase fill:#f4f7fb,stroke:#718096,"
+            + "color:#1f2937;");
+        return output.join("\n");
+    }
+
+    function convertPlantUmlClass(lines) {
+        var output = ["classDiagram"];
+        var inClass = false;
+        var stereotype = "";
+        var relationPattern =
+            /^[A-Za-z_][\w]*(?:\s+"[^"]*")?\s*(?:<\|--|--\|>|\*--|--\*|o--|--o|<--|-->|\.\.>|<\.\.|--)\s*[A-Za-z_][\w]*(?:\s+"[^"]*")?(?:\s*:\s*.+)?$/;
+        lines.forEach(function (line) {
+            if (/^(class|interface|abstract\s+class|enum)\s+/i.test(line)) {
+                var declaration = line.match(
+                    /^(class|interface|abstract\s+class|enum)\s+([A-Za-z_][\w]*)(?:\s+as\s+([A-Za-z_][\w]*))?\s*(\{)?$/i);
+                if (!declaration) {
+                    return;
+                }
+                var kind = declaration[1].toLowerCase();
+                var name = declaration[3] || declaration[2];
+                var label = declaration[3] && declaration[3] !== declaration[2]
+                    ? "[\"" + mermaidLabel(declaration[2]) + "\"]" : "";
+                output.push("    class " + name + label + " {");
+                inClass = true;
+                stereotype = kind === "interface" ? "interface"
+                    : (kind.indexOf("abstract") === 0 ? "abstract"
+                       : (kind === "enum" ? "enumeration" : ""));
+                if (stereotype) {
+                    output.push("        <<" + stereotype + ">>");
+                }
+                return;
+            }
+            if (inClass && line === "}") {
+                output.push("    }");
+                inClass = false;
+                stereotype = "";
+                return;
+            }
+            if (inClass) {
+                var member = line
+                    .replace(/\{[^}]*\}/g, "")
+                    .replace(/^[~#]/, "+")
+                    .trim();
+                if (!member) {
+                    return;
+                }
+                if (!/^[+\-#~]/.test(member)) {
+                    member = "+" + member;
+                }
+                member = member.replace(
+                    /\)\s*:\s*([A-Za-z_][\w<>\[\], ]*)$/,
+                    ") $1");
+                output.push("        " + member);
+                return;
+            }
+            var namespace = line.match(
+                /^package\s+(?:"([^"]+)"|([^\s{]+))(?:\s+as\s+([A-Za-z_][\w]*))?\s*\{$/i);
+            if (namespace) {
+                output.push(
+                    "    namespace " + (namespace[3] || "Package")
+                    + " {");
+                return;
+            }
+            if (line === "}" && output.length > 1) {
+                output.push("    }");
+                return;
+            }
+            if (relationPattern.test(line)) {
+                output.push("    " + line);
+            }
+        });
+        return output.length > 1 ? output.join("\n") : "";
+    }
+
+    function convertPlantUmlSequence(lines) {
+        var output = ["sequenceDiagram"];
+        lines.forEach(function (line) {
+            var declaration = line.match(
+                /^(participant|actor|boundary|control|entity|database|collections|queue)\s+(.+)$/i);
+            if (declaration) {
+                var keyword = declaration[1].toLowerCase();
+                output.push(
+                    "    " + (keyword === "actor" ? "actor" : "participant")
+                    + " " + declaration[2]);
+                return;
+            }
+            var relation = line.match(
+                /^([^:\s]+)\s+([-.<>]+)\s+([^:\s]+)\s*:\s*(.*)$/);
+            if (relation) {
+                var dotted = relation[2].indexOf("..") >= 0
+                    || relation[2].indexOf("--") >= 0;
+                output.push(
+                    "    " + relation[1]
+                    + (dotted ? " -->> " : " ->> ")
+                    + relation[3] + ": " + relation[4]);
+            }
+        });
+        return output.length > 1 ? output.join("\n") : "";
+    }
+
+    function convertPlantUmlMindmap(lines) {
+        var output = ["mindmap"];
+        var rootAdded = false;
+        lines.forEach(function (line) {
+            var marker = line.match(/^(\*+)\s+(.+)$/);
+            if (!marker) {
+                return;
+            }
+            var depth = marker[1].length;
+            var text = mermaidLabel(marker[2]);
+            output.push(
+                new Array(depth + 1).join("  ")
+                + (!rootAdded ? "root((" + text + "))" : text));
+            rootAdded = true;
+        });
+        return output.length > 1 ? output.join("\n") : "";
+    }
+
+    function convertPlantUmlToMermaid(source) {
+        var lines = plantUmlLines(source);
+        if (!lines.length) {
+            return "";
+        }
+        if (lines.some(function (line) {
+            return /^(actor|usecase)\s+/i.test(line)
+                || /^rectangle\s+/i.test(line);
+        })) {
+            return convertPlantUmlUseCase(lines);
+        }
+        if (lines.some(function (line) {
+            return /^(class|interface|abstract\s+class|enum)\s+/i.test(line)
+                || /<\|--|--\|>|\*--|--\*|o--|--o/.test(line);
+        })) {
+            var classDiagram = convertPlantUmlClass(lines);
+            if (classDiagram) {
+                return classDiagram;
+            }
+        }
+        if (lines.some(function (line) {
+            return /^(participant|actor|boundary|control|entity|database|collections|queue)\s+/i.test(line)
+                || /(?:->|-->|->>|-->>|\.\.>)\s*[^:]+:/.test(line);
+        })) {
+            var sequence = convertPlantUmlSequence(lines);
+            if (sequence) {
+                return sequence;
+            }
+        }
+        if (lines.some(function (line) {
+            return /^\*+\s+/.test(line);
+        })) {
+            return convertPlantUmlMindmap(lines);
+        }
+
+        var steps = lines.filter(function (line) {
+            return /^:.*;$/.test(line) || /^[^@{}]+$/.test(line);
+        }).map(function (line) {
+            return line.replace(/^:\s*/, "").replace(/;$/, "").trim();
+        }).filter(Boolean);
+        if (!steps.length) {
+            return "";
+        }
+        var flow = ["flowchart TD"];
+        steps.forEach(function (step, index) {
+            flow.push(
+                "    S" + index + "[\"" + mermaidLabel(step) + "\"]");
+            if (index > 0) {
+                flow.push(
+                    "    S" + (index - 1) + " --> S" + index);
+            }
+        });
+        return flow.join("\n");
+    }
+
+    function mermaidSourceForLanguage(language, source) {
+        if (language === "mermaid") {
+            return normalizeMermaidSource(source);
+        }
+        if (language === "mindmap") {
+            return convertMarkdownMindmap(source);
+        }
+        if (language === "flowchart" || language === "flow") {
+            if (/=>\s*(start|end|condition|operation)\s*:/i.test(source)) {
+                return convertActivityFlowchart(source);
+            }
+            return /^\s*(flowchart|graph)\b/i.test(source)
+                ? normalizeMermaidSource(source)
+                : "flowchart TD\n" + normalizeMermaidSource(source);
+        }
+        if (language === "graphviz"
+            || language === "dot"
+            || language === "graph") {
+            if (/^\s*(flowchart|graph)\b/i.test(source)) {
+                return normalizeMermaidSource(source);
+            }
+            return convertDotToMermaid(source);
+        }
+        if (language === "plantuml" || language === "puml") {
+            return convertPlantUmlToMermaid(source);
+        }
+        return "";
+    }
+
+    function diagramLanguage(code) {
+        var match = (code.className || "")
+            .match(/language-([A-Za-z0-9_-]+)/);
+        return match ? match[1].toLowerCase() : "";
+    }
+
+    function normalizeMermaidSource(source) {
+        return source.split(/\r?\n/).map(function (line) {
+            var normalized = line
+                .replace(/&#x20;|&nbsp;|&#160;|\u00a0/gi, " ")
+                .trim();
+            if (/^end$/i.test(normalized)) {
+                return normalized;
+            }
+            var reserved = {
+                graph: "graph_node",
+                end: "end_node",
+                subgraph: "subgraph_node",
+                style: "style_node",
+                classDef: "classDef_node",
+                class: "class_node",
+                click: "click_node"
+            };
+            return normalized.replace(
+                /(^|[\s|])(graph|end|subgraph|style|classDef|class|click)(?=\s*(?:\[|\(|\{|-->|---|-\.->|==>|$))/gi,
+                function (all, prefix, id) {
+                    var mapped = reserved[id]
+                        || reserved[id.toLowerCase()];
+                    return prefix + (mapped || id);
+                });
+        }).join("\n");
+    }
+
     function convertMermaidBlocks() {
         var diagrams = [];
         if (!window.mermaid) {
             return diagrams;
         }
-        document.querySelectorAll("pre code.language-mermaid")
+        document.querySelectorAll("pre code")
             .forEach(function (code) {
+                var language = diagramLanguage(code);
+                var source = mermaidSourceForLanguage(
+                    language, code.textContent);
+                if (!source) {
+                    return;
+                }
                 var diagram = document.createElement("div");
                 diagram.className = "mermaid-diagram";
-                diagram.textContent = code.textContent;
+                diagram.dataset.diagramType = language;
+                diagram.textContent = source;
                 code.parentElement.replaceWith(diagram);
                 diagrams.push(diagram);
             });
@@ -955,6 +1523,110 @@ if (typeof Object.hasOwn !== "function") {
         }
     }
 
+    var echartInstances = [];
+
+    function disposeECharts() {
+        echartInstances.forEach(function (chart) {
+            try {
+                chart.dispose();
+            } catch (error) {
+                console.warn("ECharts dispose:", error);
+            }
+        });
+        echartInstances = [];
+    }
+
+    function convertEChartsBlocks() {
+        var charts = [];
+        document.querySelectorAll(
+            "pre code.language-echarts, pre code.language-echart")
+            .forEach(function (code) {
+                var chart = document.createElement("div");
+                chart.className = "echarts-diagram";
+                chart.dataset.source = code.textContent;
+                code.parentElement.replaceWith(chart);
+                charts.push(chart);
+            });
+        return charts;
+    }
+
+    function showEChartsError(chart, source, error) {
+        chart.classList.add("echarts-error");
+        var message = document.createElement("p");
+        message.className = "echarts-error-message";
+        message.textContent = "ECharts 配置解析失败";
+        var pre = document.createElement("pre");
+        var code = document.createElement("code");
+        code.className = "language-json";
+        code.textContent = source;
+        pre.appendChild(code);
+        chart.appendChild(message);
+        chart.appendChild(pre);
+        console.warn("ECharts:", error);
+    }
+
+    function renderEChartsCharts(charts) {
+        disposeECharts();
+        if (!charts.length) {
+            return;
+        }
+        if (!window.echarts) {
+            charts.forEach(function (chart) {
+                showEChartsError(
+                    chart, chart.dataset.source || "",
+                    "ECharts runtime unavailable");
+            });
+            return;
+        }
+        var styles = window.getComputedStyle(document.documentElement);
+        function cssValue(name, fallback) {
+            return styles.getPropertyValue(name).trim() || fallback;
+        }
+        charts.forEach(function (chart) {
+            var source = chart.dataset.source || "";
+            var option;
+            try {
+                option = JSON.parse(
+                    source.trim().replace(/;\s*$/, ""));
+            } catch (error) {
+                showEChartsError(chart, source, error);
+                return;
+            }
+            try {
+                chart.style.height =
+                    Number(option.height) > 0
+                        ? Number(option.height) + "px" : "360px";
+                delete option.height;
+                option.backgroundColor = "transparent";
+                option.textStyle = Object.assign({
+                    color: cssValue("--md-text", "#273142"),
+                    fontFamily: "'Microsoft YaHei UI', sans-serif"
+                }, option.textStyle || {});
+                if (!option.color) {
+                    option.color = [
+                        cssValue("--md-accent", "#4493f8"),
+                        "#3fb950",
+                        "#d29922",
+                        "#a371f7",
+                        "#f85149"
+                    ];
+                }
+                var instance = window.echarts.init(
+                    chart, null, {renderer: "canvas"});
+                instance.setOption(option, true);
+                echartInstances.push(instance);
+            } catch (error) {
+                showEChartsError(chart, source, error);
+            }
+        });
+    }
+
+    window.addEventListener("resize", function () {
+        echartInstances.forEach(function (chart) {
+            chart.resize();
+        });
+    });
+
 
     function enhanceMath() {
         if (window.katex) {
@@ -1057,13 +1729,16 @@ if (typeof Object.hasOwn !== "function") {
     async function enhanceMarkdownContent() {
         prepareAlerts();
         wrapTables();
+        disposeECharts();
         var mermaidDiagrams = convertMermaidBlocks();
+        var echarts = convertEChartsBlocks();
         enhanceTasks();
         enhanceCodeBlocks();
         enhanceMath();
         enhanceImages();
         enhanceInternalLinks();
         await renderMermaidDiagrams(mermaidDiagrams);
+        renderEChartsCharts(echarts);
     }
 
     async function enhanceMarkdownPreview() {

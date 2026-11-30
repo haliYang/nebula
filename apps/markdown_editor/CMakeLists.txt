@@ -133,7 +133,67 @@ if(NOT TARGET Nebula::SettingsWidget)
     )
 endif()
 
+if(NOT TARGET Nebula::RelationshipGraph)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaRelationshipGraph CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        if(NOT TARGET Nebula::RelationshipGraph)
+            add_subdirectory(
+                "${NEBULA_MODULES_DIR}/nebula_relationship_graph"
+                "${CMAKE_CURRENT_BINARY_DIR}/nebula_relationship_graph"
+            )
+        endif()
+    endif()
+endif()
+
+if(NOT TARGET Nebula::SkillRuntime)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaSkillRuntime CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_skill_runtime"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_skill_runtime"
+        )
+    endif()
+endif()
+
+if(NOT TARGET Nebula::McpRuntime)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaMcpRuntime CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_mcp_runtime"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_mcp_runtime"
+        )
+    endif()
+endif()
+
+if(NOT TARGET Nebula::SkillMarket)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaSkillMarket CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_skill_market"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_skill_market"
+        )
+    endif()
+endif()
+
 add_executable(nebula_markdown_editor
+    app/SingleInstanceController.cpp
+    app/SingleInstanceController.h
     main.cpp
     MarkdownEditorWindow.cpp
     MarkdownEditorWindow.h
@@ -151,6 +211,20 @@ add_executable(nebula_markdown_editor
     ThemeBackgroundWidget.h
     ai/ConversationController.cpp
     ai/ConversationController.h
+    ai/DocumentSkillController.cpp
+    ai/DocumentSkillController.h
+    ai/DocumentSkillPanel.cpp
+    ai/DocumentSkillPanel.h
+    ai/AiExtensionsPage.cpp
+    ai/AiExtensionsPage.h
+    ai/McpServerDialog.cpp
+    ai/McpServerDialog.h
+    ai/McpToolBridge.cpp
+    ai/McpToolBridge.h
+    ai/McpToolPermissionDialog.cpp
+    ai/McpToolPermissionDialog.h
+    ai/SkillMarketPage.cpp
+    ai/SkillMarketPage.h
     ai/ConversationPanel.cpp
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp
@@ -233,6 +307,10 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::Icons
     Nebula::ThemeWidget
     Nebula::QmlMarkdown
+    Nebula::RelationshipGraph
+    Nebula::SkillRuntime
+    Nebula::McpRuntime
+    Nebula::SkillMarket
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
@@ -289,6 +367,8 @@ if(TARGET nebula_markdown_md4c_plugin)
 endif()
 
 source_group("Markdown Editor" FILES
+    app/SingleInstanceController.cpp
+    app/SingleInstanceController.h
     main.cpp
     MarkdownEditorWindow.cpp
     MarkdownEditorWindow.h
@@ -306,6 +386,20 @@ source_group("Markdown Editor" FILES
     ThemeBackgroundWidget.h
     ai/ConversationController.cpp
     ai/ConversationController.h
+    ai/DocumentSkillController.cpp
+    ai/DocumentSkillController.h
+    ai/DocumentSkillPanel.cpp
+    ai/DocumentSkillPanel.h
+    ai/AiExtensionsPage.cpp
+    ai/AiExtensionsPage.h
+    ai/McpServerDialog.cpp
+    ai/McpServerDialog.h
+    ai/McpToolBridge.cpp
+    ai/McpToolBridge.h
+    ai/McpToolPermissionDialog.cpp
+    ai/McpToolPermissionDialog.h
+    ai/SkillMarketPage.cpp
+    ai/SkillMarketPage.h
     ai/ConversationPanel.cpp
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp

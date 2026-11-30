@@ -13,5 +13,27 @@
         <file>resources/preview/web-enhancement.js</file>
         <file>resources/preview/web-fast.js</file>
         <file>resources/welcome.md</file>
+        <file>README.md</file>
+        <file>resources/skills/technical-document-review/manifest.json</file>
+        <file>resources/skills/technical-document-review/SKILL.md</file>
+        <file>resources/skills/markdown-copy-polish/manifest.json</file>
+        <file>resources/skills/markdown-copy-polish/SKILL.md</file>
+        <file>resources/skills/nebula-markdown-authoring/manifest.json</file>
+        <file>resources/skills/nebula-markdown-authoring/SKILL.md</file>
+        <file>resources/skills/nebula-markdown-authoring/references/syntax.md</file>
+        <file>resources/skills/nebula-document-editing/manifest.json</file>
+        <file>resources/skills/nebula-document-editing/SKILL.md</file>
+        <file>resources/skills/nebula-data-analysis/manifest.json</file>
+        <file>resources/skills/nebula-data-analysis/SKILL.md</file>
+        <file>resources/skills/nebula-data-visualization/manifest.json</file>
+        <file>resources/skills/nebula-data-visualization/SKILL.md</file>
+        <file>resources/skills/nebula-data-visualization/references/chart-guide.md</file>
+        <file>resources/skills/nebula-diagram-authoring/manifest.json</file>
+        <file>resources/skills/nebula-diagram-authoring/SKILL.md</file>
+        <file>resources/skills/nebula-visual-design/manifest.json</file>
+        <file>resources/skills/nebula-visual-design/SKILL.md</file>
+        <file>resources/skills/nebula-skill-authoring/manifest.json</file>
+        <file>resources/skills/nebula-skill-authoring/SKILL.md</file>
+        <file>resources/skills/nebula-skill-authoring/references/package-schema.md</file>
     </qresource>
 </RCC>

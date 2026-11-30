@@ -1,6 +1,7 @@
 #include "ai/ConversationController.h"
 #include "ai/ConversationPanel.h"
 #include "ai/SharedAiConfig.h"
+#include "app/SingleInstanceController.h"
 #include "HtmlHighlighter.h"
 #include "MarkdownHighlighter.h"
 #include "StructuredDataHighlighter.h"
@@ -20,6 +21,9 @@
 #include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
 
+#include <nebula/markdown/MarkdownRenderer.h>
+#include <nebula/skills/SkillRuntime.h>
+
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
@@ -30,26 +34,39 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QImage>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QLineEdit>
+#include <QLocalServer>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWidget>
 #include <QSignalSpy>
+#include <QSemaphore>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QStandardPaths>
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <QTextBlock>
 #include <QTextDocument>
+
+#include <memory>
 #include <QTextLayout>
+#include <QThread>
+#include <QToolButton>
+#include <QToolBar>
+#include <QTreeWidget>
+#include <QUuid>
 #include <QVariantMap>
+#include <QVBoxLayout>
 
 namespace {
 QTextCharFormat formatAt(
@@ -126,10 +143,14 @@ class MarkdownEditorComponentsTest : public QObject
 
 private slots:
     void initTestCase();
+    void forwardsSubsequentInstancePaths();
     void parsesMarkdownHeadings();
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
+    void rendersExtendedMarkdownExtensions();
     void loadsPreviewResources();
+    void stylesDockSeparators();
+    void stylesSelectionStates();
     void highlightsRichMarkdownSyntax();
     void keepsCodeFencesSemantic();
     void recognizesDocumentTypes();
@@ -147,6 +168,7 @@ private slots:
     void persistsNotebookRepositoryState();
     void roundTripsDocumentSession();
     void managesConversationSelection();
+    void runsToolCallRoundTrip();
     void buildsConversationPanel();
     void resolvesSharedConversationPathOverride();
     void selectsNotebookDirectory();
@@ -154,6 +176,8 @@ private slots:
     void controlsDocumentTabs();
     void buildsEditorViewActions();
     void buildsFormattingToolbar();
+    void loadsBuiltInSkillResources();
+    void loadsEditorReadme();
 };
 
 void MarkdownEditorComponentsTest::initTestCase()
@@ -164,6 +188,48 @@ void MarkdownEditorComponentsTest::initTestCase()
             "QT_MULTIMEDIA_PREFERRED_PLUGINS",
             QByteArrayLiteral("windowsmediafoundation"));
     }
+}
+
+void MarkdownEditorComponentsTest::forwardsSubsequentInstancePaths()
+{
+    const QString serverName =
+        QStringLiteral("NebulaMarkdownEditorTest-%1")
+            .arg(QUuid::createUuid().toString(
+                QUuid::WithoutBraces));
+    QThread serverThread;
+    QLocalServer* server = new QLocalServer();
+    server->moveToThread(&serverThread);
+    QSemaphore serverReady;
+    bool listening = false;
+    QObject::connect(
+        &serverThread, &QThread::started,
+        server, [&] {
+            listening = server->listen(serverName);
+            serverReady.release();
+        });
+    QObject::connect(
+        &serverThread, &QThread::finished,
+        server, &QObject::deleteLater);
+    serverThread.start();
+    serverReady.acquire();
+    QVERIFY(listening);
+
+    const QStringList documentPaths = {
+        QStringLiteral("C:/notes/first.md"),
+        QStringLiteral("C:/notes/second.html")
+    };
+    QSignalSpy received(
+        server, &QLocalServer::newConnection);
+    QVERIFY(SingleInstanceController::forwardToRunningInstance(
+        serverName, documentPaths));
+    QTRY_COMPARE_WITH_TIMEOUT(received.count(), 1, 3000);
+
+    QVERIFY(SingleInstanceController::forwardToRunningInstance(
+        serverName, QStringList()));
+    QTRY_COMPARE_WITH_TIMEOUT(received.count(), 2, 3000);
+
+    serverThread.quit();
+    QVERIFY(serverThread.wait(3000));
 }
 
 void MarkdownEditorComponentsTest::parsesMarkdownHeadings()
@@ -220,6 +286,165 @@ void MarkdownEditorComponentsTest::injectsSequentialHeadingAnchors()
     QCOMPARE(nextHeading, 5);
 }
 
+void MarkdownEditorComponentsTest::rendersExtendedMarkdownExtensions()
+{
+    const QString markdown = QStringLiteral(
+        "# Extensions\n\n"
+        "一段 ==高亮文字==。\n\n"
+        "<div class=\"html-card\">"
+        "<strong>HTML</strong> content</div>\n\n"
+        "<script>window.__unsafeHtml = true;</script>\n\n"
+        "```mindmap\n"
+        "mindmap\n"
+        "  root((Nebula))\n"
+        "    Editor\n"
+        "    Graph\n"
+        "```\n\n"
+        "```flowchart\n"
+        "A[Start] --> B[End]\n"
+        "```\n\n"
+        "```graphviz\n"
+        "digraph G { A [label=\"Alpha\"]; "
+        "A -> B [label=\"links\"]; }\n"
+        "```\n\n"
+        "```mindmap\n"
+        "# City Walk\n"
+        "## Places to Explore\n"
+        "### Riverside Trail\n"
+        "- Morning light and reflections\n"
+        "- Watch waterbirds\n"
+        "### Old Town\n"
+        "- Independent bookstore\n"
+        "## Travel Light\n"
+        "### Essentials\n"
+        "- Water bottle and umbrella\n"
+        "```\n\n"
+        "```graphviz\n"
+        "flowchart LR\n"
+        "&#x20;   cafe[\"Lane Cafe\"]\n"
+        "&#x20;   bookstore[\"Corner Bookstore\"]\n"
+        "&#x20;   gallery[\"Community Gallery\"]\n"
+        "&#x20;   garden[\"Pocket Garden\"]\n"
+        "&#x20;   river[\"Riverside Trail\"]\n"
+        "&#x20;   station[\"Metro Station\"]\n"
+        "&#x20;   edge[\"edge\"]\n"
+        "&#x20;   node[\"node\"]\n"
+        "&#x20;   graph[\"graph\"]\n"
+        "&#x20;   station -->|Sunny| river\n"
+        "&#x20;   river --> garden\n"
+        "&#x20;   station -->|Rainy| gallery\n"
+        "&#x20;   gallery --> bookstore\n"
+        "```\n\n"
+        "```flowchart\n"
+        "flowchart TD\n"
+        "start=>start: Start the weekend\n"
+        "weather=>condition: Good weather for a walk?\n"
+        "walk=>operation: Walk and take photos\n"
+        "museum=>operation: Visit the city museum\n"
+        "finish=>end: Save the travel journal\n"
+        "start->weather\n"
+        "weather(yes)->walk\n"
+        "weather(no)->museum\n"
+        "museum->finish\n"
+        "```\n\n"
+        "```plantuml\n"
+        "@startuml\n"
+        "Alice -> Bob: Hello\n"
+        "Bob --> Alice: Reply\n"
+        "@enduml\n"
+        "```\n\n"
+        "```plantuml\n"
+        "@startuml\n"
+        "left to right direction\n"
+        "actor Student\n"
+        "actor Instructor\n"
+        "rectangle \"Online Course Platform\" {\n"
+        "  usecase \"Browse courses\" as Browse\n"
+        "  usecase \"Enroll in a course\" as Enroll\n"
+        "  usecase \"Take a lesson\" as Learn\n"
+        "}\n"
+        "Student --> Browse\n"
+        "Student --> Enroll\n"
+        "Student --> Learn\n"
+        "Instructor --> Browse\n"
+        "Enroll ..> Browse : <<include>>\n"
+        "@enduml\n"
+        "```\n\n"
+        "```plantuml\n"
+        "@startuml\n"
+        "class Student {\n"
+        "  id: UUID\n"
+        "  name: String\n"
+        "  login(email, password): boolean\n"
+        "}\n"
+        "class Course {\n"
+        "  title: String\n"
+        "}\n"
+        "Student \"1\" -- \"*\" Course : enrolls\n"
+        "@enduml\n"
+        "```\n\n"
+        "```echarts\n"
+        "{\"height\":220,"
+        "\"xAxis\":{\"type\":\"category\",\"data\":[\"A\",\"B\"]},"
+        "\"yAxis\":{\"type\":\"value\"},"
+        "\"series\":[{\"type\":\"bar\",\"data\":[3,7]}]}\n"
+        "```");
+    const QString document = PreviewDocumentBuilder::webDocument(
+        MarkdownRenderer::toHtml(markdown));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+    QWebEngineView view(&parent);
+    auto* page = new SafeMarkdownWebPage(&view);
+    page->setNavigationMode(
+        PreviewNavigationMode::HtmlDocument);
+    view.setPage(page);
+    view.settings()->setAttribute(
+        QWebEngineSettings::JavascriptEnabled, true);
+    view.resize(900, 700);
+    view.show();
+
+    QSignalSpy loaded(page, &QWebEnginePage::loadFinished);
+    view.setHtml(
+        document, QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 5000);
+    QVERIFY(loaded.takeLast().at(0).toBool());
+    QTest::qWait(3200);
+
+    bool inspected = false;
+    QVariantMap result;
+    page->runJavaScript(
+        QStringLiteral(
+            "(function(){return {"
+            "mermaid:document.querySelectorAll("
+            "'.mermaid-diagram svg').length,"
+            "mermaidErrors:document.querySelectorAll("
+            "'.mermaid-error').length,"
+            "echarts:document.querySelectorAll("
+            "'.echarts-diagram canvas').length,"
+            "echartsErrors:document.querySelectorAll("
+            "'.echarts-error').length,"
+            "marks:document.querySelectorAll('mark').length,"
+            "htmlCards:document.querySelectorAll("
+            "'.html-card').length,"
+            "scripts:document.querySelectorAll("
+            "'.markdown-content script').length"
+            "};})();"),
+        [&inspected, &result](const QVariant& value) {
+            result = value.toMap();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QCOMPARE(result.value(QStringLiteral("mermaid")).toInt(), 9);
+    QCOMPARE(result.value(QStringLiteral("mermaidErrors")).toInt(), 0);
+    QCOMPARE(result.value(QStringLiteral("echarts")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("echartsErrors")).toInt(), 0);
+    QCOMPARE(result.value(QStringLiteral("marks")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("htmlCards")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("scripts")).toInt(), 0);
+}
+
 void MarkdownEditorComponentsTest::loadsPreviewResources()
 {
     const QString document =
@@ -229,11 +454,93 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
     QVERIFY(document.contains(QStringLiteral("copyWithFallback")));
     QVERIFY(document.contains(
         QStringLiteral("nebulaReplaceMarkdownContent")));
+    QVERIFY(document.contains(QStringLiteral(
+        "max-width:900px!important")));
+    QVERIFY(document.contains(QStringLiteral(
+        "padding:24px 40px 32px 40px!important")));
 
     const QString fast =
         PreviewDocumentBuilder::fastWebDocument(QString());
     QVERIFY(fast.contains(
         QStringLiteral("nebulaAppendMarkdownContent")));
+    QVERIFY(fast.contains(QStringLiteral(
+        "max-width:900px!important")));
+    QVERIFY(fast.contains(QStringLiteral(
+        "padding:24px 40px 32px 40px!important")));
+}
+
+void MarkdownEditorComponentsTest::stylesDockSeparators()
+{
+    QFile stylesheet(
+        QStringLiteral(
+            ":/markdown-editor/resources/editor.qss"));
+    QVERIFY(stylesheet.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString css = QString::fromUtf8(stylesheet.readAll());
+    QVERIFY(css.contains(
+        QStringLiteral(
+            "QMainWindow::separator { background: @BORDER@; "
+            "width: 1px; height: 1px; }")));
+    QVERIFY(css.contains(
+        QStringLiteral(
+            "QMainWindow::separator:hover { background: @ACCENT@; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QMainWindow#MarkdownEditorWindow"
+        "[dockSeparatorHovered=\"true\"]::separator "
+        "{ background: @ACCENT@; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QFrame#DockSeparatorHighlight "
+        "{ background: @ACCENT@; border: 0; }")));
+    QVERIFY(css.contains(
+        QStringLiteral(
+            "QSplitter::handle:hover { background: @ACCENT@; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QSplitterHandle[nebulaSplitterHover=\"true\"] "
+        "{ background: @ACCENT@; }")));
+}
+
+void MarkdownEditorComponentsTest::stylesSelectionStates()
+{
+    QFile stylesheet(
+        QStringLiteral(
+            ":/markdown-editor/resources/editor.qss"));
+    QVERIFY(stylesheet.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString css = QString::fromUtf8(stylesheet.readAll());
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolBar#NavigationActivityBar QToolButton:checked, "
+        "QToolBar#NavigationActivityBar QToolButton:checked:hover "
+        "{ background: transparent; border-left-color: @ACCENT@; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#OpenDocumentsTitleBarButton:checked, "
+        "QToolButton#OutlineTitleBarButton:checked, "
+        "QToolButton#OpenDocumentsTitleBarButton:checked:hover, "
+        "QToolButton#OutlineTitleBarButton:checked:hover "
+        "{ background: transparent; border-color: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QTabBar#DocumentTabs::tab { background: @TOOLBAR_BG@; "
+        "color: @MUTED@; border: 1px solid @BORDER@; border-bottom: 0; "
+        "border-top-left-radius: 7px; border-top-right-radius: 7px; "
+        "padding: 4px 10px; margin: 4px 0 0; "
+        "min-width: 100px; max-width: 220px; }")));
+    QVERIFY(!css.contains(
+        QStringLiteral("TitleBarSeparatorLine")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolBar#NavigationActivityBar::separator "
+        "{ height: 0; margin: 0; background: transparent; border: 0; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#DocumentTabsNewButton { background: transparent; "
+        "border: 1px solid transparent; border-radius: 5px; padding: 0; "
+        "min-width: 34px; max-width: 34px; min-height: 34px; "
+        "max-height: 34px; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; "
+        "border-bottom: 0; spacing: 0; padding: 0 2px; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolBar#NavigationActivityBar { background: @CHROME_BG@; "
+        "border: 0; border-top: 0; border-right: 0; "
+        "padding: 6px 2px; spacing: 4px; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QDockWidget#NotebookDock, QDockWidget#AIConversationDock "
+        "{ border-left: 0; }")));
 }
 
 void MarkdownEditorComponentsTest::highlightsRichMarkdownSyntax()
@@ -1215,6 +1522,119 @@ void MarkdownEditorComponentsTest::managesConversationSelection()
     QCOMPARE(controller.current()->id, second.id);
 }
 
+void MarkdownEditorComponentsTest::runsToolCallRoundTrip()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    QVector<QByteArray> requestBodies;
+    const QByteArray toolResponseBody = QByteArrayLiteral(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+        "\"id\":\"call_1\",\"type\":\"function\",\"function\":{"
+        "\"name\":\"mcp_mock_echo\",\"arguments\":\"{}\"}}]},"
+        "\"finish_reason\":null}]}\n\n"
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":"
+        "\"tool_calls\"}]}\n\n"
+        "data: [DONE]\n\n");
+    const QByteArray finalResponseBody = QByteArrayLiteral(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"final answer\"},"
+        "\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n");
+    connect(
+        &server, &QTcpServer::newConnection, &server,
+        [&] {
+            QTcpSocket* socket = server.nextPendingConnection();
+            auto request = std::make_shared<QByteArray>();
+            connect(
+                socket, &QTcpSocket::readyRead, socket,
+                [socket, request, &requestBodies,
+                 toolResponseBody, finalResponseBody] {
+                    request->append(socket->readAll());
+                    const int headerEnd =
+                        request->indexOf("\r\n\r\n");
+                    if (socket->property("responded").toBool()
+                        || headerEnd < 0) {
+                        return;
+                    }
+                    socket->setProperty("responded", true);
+                    requestBodies.append(request->mid(headerEnd + 4));
+                    const QByteArray body =
+                        requestBodies.size() == 1
+                            ? toolResponseBody : finalResponseBody;
+                    QByteArray response =
+                        QByteArrayLiteral(
+                            "HTTP/1.1 200 OK\r\n"
+                            "Content-Type: text/event-stream\r\n"
+                            "Content-Length: ")
+                        + QByteArray::number(body.size())
+                        + QByteArrayLiteral(
+                            "\r\nConnection: close\r\n\r\n")
+                        + body;
+                    socket->write(response);
+                    socket->flush();
+                });
+        });
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ConversationController controller(
+        directory.path(),
+        directory.filePath(QStringLiteral("conversations.json")));
+    AppConfig config;
+    config.provider = QStringLiteral("test-provider");
+    config.endpoint = QUrl(
+        QStringLiteral(
+            "http://127.0.0.1:%1/v1/chat/completions")
+            .arg(server.serverPort()));
+    config.model = QStringLiteral("test-model");
+    config.stream = true;
+    controller.setConfig(config);
+    QString error;
+    QVERIFY2(controller.load(&error), qPrintable(error));
+    ChatToolSpec spec;
+    spec.name = QStringLiteral("mcp_mock_echo");
+    spec.description = QStringLiteral("Echo");
+    QJsonObject schema;
+    schema.insert(QStringLiteral("type"), QStringLiteral("object"));
+    spec.parameters = schema;
+    controller.setMcpTools({spec});
+
+    int requestedCalls = 0;
+    connect(
+        &controller,
+        &ConversationController::toolCallsRequested,
+        &controller,
+        [&](const ChatToolCalls& calls) {
+            ++requestedCalls;
+            QVERIFY(calls.size() == 1);
+            ChatToolResult result;
+            result.toolCallId = calls.first().id;
+            result.content = QStringLiteral("{\"ok\":true}");
+            QTimer::singleShot(0, &controller, [&controller, result] {
+                controller.submitToolResults(
+                    QVector<ChatToolResult>{result});
+            });
+        });
+    QSignalSpy finished(
+        &controller, &ConversationController::requestFinished);
+    QVERIFY(controller.send(QStringLiteral("question")));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(requestedCalls, 1);
+    QCOMPARE(requestBodies.size(), 2);
+
+    const Conversation* conversation = controller.current();
+    QVERIFY(conversation);
+    QCOMPARE(conversation->messages.size(), 4);
+    QCOMPARE(conversation->messages.at(1).role, ChatRole::Assistant);
+    QCOMPARE(conversation->messages.at(1).toolCalls.size(), 1);
+    QCOMPARE(conversation->messages.at(2).role, ChatRole::Tool);
+    QCOMPARE(
+        conversation->messages.at(2).toolCallId,
+        QStringLiteral("call_1"));
+    QCOMPARE(
+        conversation->messages.at(3).content,
+        QStringLiteral("final answer"));
+}
+
 void MarkdownEditorComponentsTest::buildsConversationPanel()
 {
     QTemporaryDir directory;
@@ -1268,11 +1688,40 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     notebook.rootPath = root;
 
     NotebookPanel panel;
+    QVector<QAction*> notebookActions;
+    for (int index = 0; index < 5; ++index) {
+        auto* action = new QAction(
+            QStringLiteral("Action %1").arg(index), &panel);
+        action->setObjectName(
+            QStringLiteral("NotebookAction%1").arg(index));
+        notebookActions.append(action);
+    }
+    panel.setActions(notebookActions);
     panel.refresh({notebook});
     panel.selectPath(root);
     QCOMPARE(
         QDir(panel.selectedDirectory()).absolutePath(),
         QDir(root).absolutePath());
+    auto* actionBar = panel.findChild<QToolBar*>(
+        QStringLiteral("NotebookActionBar"));
+    QVERIFY(actionBar);
+    QCOMPARE(actionBar->actions().size(), 5);
+    for (QAction* action : notebookActions) {
+        auto* button = qobject_cast<QToolButton*>(
+            actionBar->widgetForAction(action));
+        QVERIFY(button);
+        QCOMPARE(
+            button->toolButtonStyle(),
+            Qt::ToolButtonIconOnly);
+    }
+    auto* panelLayout =
+        qobject_cast<QVBoxLayout*>(panel.layout());
+    QVERIFY(panelLayout);
+    QCOMPARE(panelLayout->indexOf(actionBar), 0);
+    QTreeWidget* tree = panel.findChild<QTreeWidget*>(
+        QStringLiteral("NotebookTree"));
+    QVERIFY(tree);
+    QVERIFY(panelLayout->indexOf(tree) > 0);
 }
 
 void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
@@ -1342,6 +1791,11 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
 
     DocumentTabsController tabs(
         &workspace, &conversations, &window, &window);
+    QVERIFY(tabs.newTabButton());
+    QSignalSpy newTabSpy(
+        &tabs, &DocumentTabsController::newTabRequested);
+    tabs.newTabButton()->click();
+    QCOMPARE(newTabSpy.count(), 1);
     QFont font(QStringLiteral("Consolas"));
     workspace.add(
         QStringLiteral("# One"), QString(), QStringLiteral("One"),
@@ -1359,6 +1813,29 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.selectTab(0, false);
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
     QVERIFY(tabs.openDocumentsDock());
+
+    for (int index = 2; index < 6; ++index) {
+        workspace.add(
+            QStringLiteral("# Tab %1").arg(index),
+            QString(), QStringLiteral("Tab %1").arg(index),
+            DocumentWorkspace::Type::Markdown,
+            QString(), false, font);
+        tabs.addTab(index);
+    }
+    QCOMPARE(workspace.count(), 6);
+    QCOMPARE(tabs.tabBar()->count(), 4);
+    QVERIFY(!tabs.overflowButton()->isHidden());
+    QMenu* overflowMenu = tabs.overflowButton()->menu();
+    QVERIFY(overflowMenu);
+    QVERIFY(QMetaObject::invokeMethod(
+        overflowMenu, "aboutToShow", Qt::DirectConnection));
+    QVERIFY(overflowMenu->actions().size() >= 6);
+    overflowMenu->actions().first()->trigger();
+    QCOMPARE(tabs.tabBar()->currentIndex(), 0);
+
+    tabs.selectTab(5);
+    QCOMPARE(tabs.tabBar()->count(), 4);
+    QCOMPARE(tabs.tabBar()->currentIndex(), 3);
 }
 
 void MarkdownEditorComponentsTest::buildsEditorViewActions()
@@ -1368,7 +1845,7 @@ void MarkdownEditorComponentsTest::buildsEditorViewActions()
     QVERIFY(actions.liveModeAction());
     QCOMPARE(actions.liveModeAction()->data().toInt(), 3);
     QCOMPARE(actions.renderGroup()->actions().size(), 4);
-    QCOMPARE(actions.navigationGroup()->actions().size(), 3);
+    QCOMPARE(actions.navigationGroup()->actions().size(), 2);
 
     QSignalSpy layoutSpy(
         &actions, &EditorViewActions::layoutModeRequested);
@@ -1379,11 +1856,11 @@ void MarkdownEditorComponentsTest::buildsEditorViewActions()
     actions.setLayoutMode(1);
     QVERIFY(actions.previewModeAction()->isChecked());
 
-    QSignalSpy navigationSpy(
-        &actions, &EditorViewActions::navigationPageRequested);
+    QSignalSpy outlineNavigationSpy(
+        &actions, &EditorViewActions::outlineNavigationToggled);
     actions.outlineNavAction()->trigger();
-    QCOMPARE(navigationSpy.count(), 1);
-    QCOMPARE(navigationSpy.takeFirst().at(0).toInt(), 1);
+    QCOMPARE(outlineNavigationSpy.count(), 1);
+    QVERIFY(outlineNavigationSpy.takeFirst().at(0).toBool());
 }
 
 void MarkdownEditorComponentsTest::buildsFormattingToolbar()
@@ -1400,9 +1877,69 @@ void MarkdownEditorComponentsTest::buildsFormattingToolbar()
     QVERIFY(toolbar.linkAction());
     QVERIFY(toolbar.headingAction(1));
     QVERIFY(toolbar.headingAction(3));
+    QVERIFY(toolbar.aiDocumentAction());
+    QCOMPARE(
+        toolbar.aiDocumentAction()->objectName(),
+        QStringLiteral("DocumentSkillAction"));
     QCOMPARE(
         toolbar.boldAction()->shortcut(),
         QKeySequence(Qt::CTRL | Qt::Key_B));
+}
+
+void MarkdownEditorComponentsTest::loadsBuiltInSkillResources()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    Nebula::Skills::Runtime runtime(
+        QStringLiteral(":/markdown-editor/resources/skills"),
+        directory.filePath(QStringLiteral("skills")),
+        directory.filePath(QStringLiteral("enabled.json")));
+    QString error;
+    QVERIFY2(runtime.refresh({}, &error), qPrintable(error));
+    QCOMPARE(runtime.skills().size(), 9);
+    const QStringList expectedIds = {
+        QStringLiteral("technical-document-review"),
+        QStringLiteral("markdown-copy-polish"),
+        QStringLiteral("nebula-markdown-authoring"),
+        QStringLiteral("nebula-document-editing"),
+        QStringLiteral("nebula-data-analysis"),
+        QStringLiteral("nebula-data-visualization"),
+        QStringLiteral("nebula-diagram-authoring"),
+        QStringLiteral("nebula-visual-design"),
+        QStringLiteral("nebula-skill-authoring")
+    };
+    for (const QString& id : expectedIds) {
+        const Nebula::Skills::Skill* skill = runtime.find(id);
+        QVERIFY2(skill, qPrintable(id));
+        QVERIFY(!skill->instructions.trimmed().isEmpty());
+    }
+    const Nebula::Skills::Skill* markdown =
+        runtime.find(QStringLiteral("nebula-markdown-authoring"));
+    QVERIFY(markdown);
+    QCOMPARE(markdown->editorActions.size(), 3);
+    QCOMPARE(markdown->resources.size(), 1);
+    QCOMPARE(
+        markdown->resources.first().title,
+        QStringLiteral("Nebula Markdown 语法参考"));
+    QVERIFY(runtime.readResource(
+        markdown->id,
+        QStringLiteral("references/syntax.md"))
+                .contains(QStringLiteral("基础格式")));
+    QCOMPARE(
+        markdown->editorActions.at(1).id,
+        QStringLiteral("normalize-selection"));
+}
+
+void MarkdownEditorComponentsTest::loadsEditorReadme()
+{
+    QFile readme(
+        QStringLiteral(":/markdown-editor/README.md"));
+    QVERIFY(readme.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString content =
+        QString::fromUtf8(readme.readAll());
+    QVERIFY(content.startsWith(
+        QStringLiteral("# Nebula Markdown Editor")));
+    QVERIFY(content.size() > 1000);
 }
 
 QTEST_MAIN(MarkdownEditorComponentsTest)

@@ -45,6 +45,43 @@ QString decodeHtmlAttribute(QString value)
     return value;
 }
 
+QString sanitizeRawHtml(QString html)
+{
+    static const QRegularExpression executableBlocks(
+        QStringLiteral(
+            "<(script|iframe|object|embed|form|base|meta)\\b"
+            "[^>]*>[\\s\\S]*?</\\1\\s*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression emptyExecutableBlocks(
+        QStringLiteral(
+            "<(script|iframe|object|embed|form|base|meta)\\b"
+            "[^>]*?/?>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression eventAttributes(
+        QStringLiteral(
+            "\\s(on[a-z0-9_-]+)\\s*=\\s*"
+            "(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression javascriptUrls(
+        QStringLiteral(
+            "\\s(href|src|action|formaction)\\s*=\\s*"
+            "(?:\"\\s*javascript:[^\"]*\"|'\\s*javascript:[^']*'|"
+            "javascript:[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression srcdocAttributes(
+        QStringLiteral(
+            "\\s(srcdoc)\\s*=\\s*"
+            "(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    html.replace(executableBlocks, QString());
+    html.replace(emptyExecutableBlocks, QString());
+    html.replace(eventAttributes, QString());
+    html.replace(javascriptUrls, QString());
+    html.replace(srcdocAttributes, QString());
+    return html;
+}
+
 QUrl resolveLocalImage(const QString& source, const QUrl& baseUrl)
 {
     QString value = decodeHtmlAttribute(source.trimmed());
@@ -290,9 +327,10 @@ QString MarkdownRenderer::toHtmlBuiltin(
     QByteArray htmlBytes;
     htmlBytes.reserve(input.size() + input.size() / 2);
 
-    // NOHTML 让模型输出的 HTML 按普通文本处理；扩展 flags 与 GFM 保持一致。
+    // 允许文档中的安全 HTML，并启用 ==highlight==；危险标签在渲染后清理。
     const unsigned int parserFlags =
-        MD_DIALECT_GITHUB | MD_FLAG_NOHTML | MD_FLAG_LATEXMATHSPANS;
+        MD_DIALECT_GITHUB | MD_FLAG_LATEXMATHSPANS
+        | MD_FLAG_HIGHLIGHT;
     const int result = md_html(
         input.constData(),
         static_cast<MD_SIZE>(input.size()),
@@ -305,6 +343,7 @@ QString MarkdownRenderer::toHtmlBuiltin(
     }
 
     QString html = QString::fromUtf8(htmlBytes);
+    html = sanitizeRawHtml(html);
     html = sanitizeImages(html, options);
 
     // 保留可识别的任务语义，显示层可以在不依赖原生 input 的情况下增强交互。

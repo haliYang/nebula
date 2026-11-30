@@ -48,6 +48,8 @@ private slots:
     void parsesNonStreamingResponse();
     void reportsHttpErrors();
     void skipsFailedMessagesInRequestHistory();
+    void streamsToolCallsAndSerializesToolProtocol();
+    void persistsToolMessages();
 };
 
 void ChatClientTest::streamsContentAndReasoning()
@@ -216,6 +218,122 @@ void ChatClientTest::skipsFailedMessagesInRequestHistory()
         QVERIFY(value.toObject().value(QStringLiteral("content")).toString()
                 != QStringLiteral("transport detail"));
     }
+}
+
+void ChatClientTest::streamsToolCallsAndSerializesToolProtocol()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    QByteArray capturedRequest;
+    const QByteArray payload = QByteArrayLiteral(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+        "\"id\":\"call_1\",\"type\":\"function\",\"function\":{"
+        "\"name\":\"mcp_mock_echo\",\"arguments\":\"{\\\"message\\\":\"}}]},"
+        "\"finish_reason\":null}]}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,"
+        "\"function\":{\"arguments\":\"\\\"hello\\\"}\"}}]},"
+        "\"finish_reason\":\"tool_calls\"}]}\n\n"
+        "data: [DONE]\n\n");
+    const QByteArray response = httpResponse(payload);
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, &capturedRequest, response]() {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                [socket, &capturedRequest, response]() {
+                    capturedRequest += socket->readAll();
+                    if (!socket->property("responded").toBool()
+                        && capturedRequest.contains("\r\n\r\n")) {
+                        socket->setProperty("responded", true);
+                        socket->write(response);
+                        socket->flush();
+                    }
+                });
+        });
+
+    ChatClient client;
+    ChatToolCalls receivedCalls;
+    connect(
+        &client, &ChatClient::toolCallsReady,
+        this, [this, &receivedCalls](const ChatToolCalls& calls) {
+            receivedCalls = calls;
+        });
+    QSignalSpy completedSpy(&client, &ChatClient::completed);
+
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    ChatToolSpec tool;
+    tool.name = QStringLiteral("mcp_mock_echo");
+    tool.description = QStringLiteral("Echo");
+    QJsonObject schema;
+    schema.insert(QStringLiteral("type"), QStringLiteral("object"));
+    tool.parameters = schema;
+    request.tools.append(tool);
+
+    ChatMessage assistant;
+    assistant.role = ChatRole::Assistant;
+    assistant.toolCalls.append(ChatToolCall{
+        QStringLiteral("call_0"),
+        QStringLiteral("mcp_mock_echo"),
+        QStringLiteral("{}")});
+    request.messages.append(assistant);
+    ChatMessage toolResult;
+    toolResult.role = ChatRole::Tool;
+    toolResult.toolCallId = QStringLiteral("call_0");
+    toolResult.content = QStringLiteral("{\"ok\":true}");
+    request.messages.append(toolResult);
+
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 3000);
+    QCOMPARE(receivedCalls.size(), 1);
+    QCOMPARE(receivedCalls.first().id, QStringLiteral("call_1"));
+    QCOMPARE(
+        receivedCalls.first().name, QStringLiteral("mcp_mock_echo"));
+    QCOMPARE(
+        receivedCalls.first().arguments,
+        QStringLiteral("{\"message\":\"hello\"}"));
+
+    const int bodyStart = capturedRequest.indexOf("\r\n\r\n");
+    QVERIFY(bodyStart >= 0);
+    const QJsonObject body = QJsonDocument::fromJson(
+        capturedRequest.mid(bodyStart + 4)).object();
+    QCOMPARE(body.value(QStringLiteral("tools")).toArray().size(), 1);
+    const QJsonArray messages =
+        body.value(QStringLiteral("messages")).toArray();
+    QCOMPARE(messages.size(), 3);
+    QVERIFY(messages.at(1).toObject().contains(
+        QStringLiteral("tool_calls")));
+    QCOMPARE(
+        messages.at(2).toObject()
+            .value(QStringLiteral("tool_call_id")).toString(),
+        QStringLiteral("call_0"));
+}
+
+void ChatClientTest::persistsToolMessages()
+{
+    ChatMessage assistant;
+    assistant.role = ChatRole::Assistant;
+    assistant.toolCalls.append(ChatToolCall{
+        QStringLiteral("call_1"),
+        QStringLiteral("mcp_mock_echo"),
+        QStringLiteral("{\"message\":\"hello\"}")});
+    const ChatMessage restoredAssistant =
+        ChatMessage::fromJson(assistant.toJson());
+    QCOMPARE(restoredAssistant.role, ChatRole::Assistant);
+    QCOMPARE(restoredAssistant.toolCalls.size(), 1);
+    QCOMPARE(
+        restoredAssistant.toolCalls.first().id,
+        QStringLiteral("call_1"));
+
+    ChatMessage result;
+    result.role = ChatRole::Tool;
+    result.toolCallId = QStringLiteral("call_1");
+    result.content = QStringLiteral("{\"ok\":true}");
+    const ChatMessage restoredResult =
+        ChatMessage::fromJson(result.toJson());
+    QCOMPARE(restoredResult.role, ChatRole::Tool);
+    QCOMPARE(restoredResult.toolCallId, QStringLiteral("call_1"));
+    QCOMPARE(restoredResult.content, QStringLiteral("{\"ok\":true}"));
 }
 
 QTEST_MAIN(ChatClientTest)

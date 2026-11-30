@@ -27,6 +27,8 @@ public:
         Image,
         Video,
         AiConversation,
+        AiExtensions,
+        RelationshipGraph,
         Settings
     };
 

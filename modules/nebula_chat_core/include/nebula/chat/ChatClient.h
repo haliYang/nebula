@@ -3,6 +3,7 @@
 #include "nebula/chat/ChatTypes.h"
 #include "nebula/chat/SseParser.h"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QUrl>
@@ -22,6 +23,7 @@ struct ChatRequest {
     QString model;
     QString systemPrompt;
     ChatMessages messages;
+    QVector<ChatToolSpec> tools;
     bool stream = true;
     double temperature = 0.7;
     int maxTokens = 4096;
@@ -56,6 +58,8 @@ signals:
     void contentDelta(const QString& text);
     /// DeepSeek reasoning_content 等思考过程增量。
     void reasoningDelta(const QString& text);
+    /// 模型请求调用工具；在 completed 之前发出。
+    void toolCallsReady(const ChatToolCalls& calls);
     /// 正常结束；参数为 stop、length 等服务端 finish_reason。
     void completed(const QString& finishReason);
     /// 本地校验、网络、HTTP 或 API 错误。
@@ -89,6 +93,7 @@ private:
     SseParser m_parser;
     QByteArray m_rawResponse;
     QString m_finishReason;
+    QHash<int, ChatToolCall> m_streamingToolCalls;
     bool m_busy = false;
     bool m_streaming = false;
     bool m_canceling = false;

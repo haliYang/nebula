@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "nebula-diagram-authoring",
+  "name": "图表与关系图编写",
+  "version": "1.0.0",
+  "description": "将流程、关系、用例和思维结构转换为 Nebula 支持的图表代码。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.0.0",
+  "permissions": ["document.read", "selection.read", "selection.write"],
+  "editor": {
+    "actions": [
+      {
+        "id": "create-diagram",
+        "label": "生成图表",
+        "scopes": ["selection"],
+        "output": "replaceSelection",
+        "write": true
+      },
+      {
+        "id": "review-diagram",
+        "label": "检查图表结构",
+        "scopes": ["selection", "document"],
+        "output": "review",
+        "write": false
+      }
+    ]
+  },
+  "files": ["SKILL.md"]
+}

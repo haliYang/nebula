@@ -13,7 +13,8 @@ private slots:
     void rendersGfmStructures();
     void rendersFootnotes();
     void marksLatexMathForTheDisplayLayer();
-    void disablesRawHtmlAndImages();
+    void rendersSafeRawHtmlAndSanitizesScripts();
+    void rendersEqualsHighlight();
     void allowsOnlyExistingLocalImagesWhenRequested();
     void roundTripsBackendIds();
     void qtMarkdownBackendBuildsDocument();
@@ -67,21 +68,39 @@ void MarkdownRendererTest::marksLatexMathForTheDisplayLayer()
         QStringLiteral("<x-equation type=\"display\">")));
 }
 
-void MarkdownRendererTest::disablesRawHtmlAndImages()
+void MarkdownRendererTest::rendersSafeRawHtmlAndSanitizesScripts()
 {
     const QString markdown = QStringLiteral(
+        "<div class=\"notice\">安全 HTML</div>\n\n"
         "<script>alert('x')</script>\n\n"
+        "<a href=\"javascript:alert(1)\" onclick=\"alert(2)\">危险链接</a>\n\n"
         "![local](file:///C:/secret.png)\n\n"
         "[safe](https://example.com)");
     const QString html = MarkdownRenderer::toHtml(markdown);
 
+    QVERIFY(html.contains(QStringLiteral("<div class=\"notice\">"),
+                          Qt::CaseInsensitive));
     QVERIFY(!html.contains(QStringLiteral("<script>"),
+                           Qt::CaseInsensitive));
+    QVERIFY(!html.contains(QStringLiteral("onclick"),
+                           Qt::CaseInsensitive));
+    QVERIFY(!html.contains(QStringLiteral("javascript:"),
                            Qt::CaseInsensitive));
     QVERIFY(!html.contains(QStringLiteral("<img"),
                            Qt::CaseInsensitive));
     QVERIFY(!html.contains(QStringLiteral("file:///C:/secret.png"),
                            Qt::CaseInsensitive));
     QVERIFY(html.contains(QStringLiteral("https://example.com")));
+}
+
+void MarkdownRendererTest::rendersEqualsHighlight()
+{
+    const QString html = MarkdownRenderer::toHtml(
+        QStringLiteral("这是 ==需要高亮== 的文字。"));
+
+    QVERIFY(html.contains(QStringLiteral("<mark>"),
+                          Qt::CaseInsensitive));
+    QVERIFY(html.contains(QStringLiteral("需要高亮")));
 }
 
 void MarkdownRendererTest::allowsOnlyExistingLocalImagesWhenRequested()

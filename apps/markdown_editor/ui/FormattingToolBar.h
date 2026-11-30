@@ -36,6 +36,10 @@ public:
     QAction* codeBlockAction() const;
     QAction* tableAction() const;
     QAction* ruleAction() const;
+    QAction* aiDocumentAction() const;
+
+signals:
+    void aiDocumentRequested();
 
 private:
     QAction* addIconAction(
@@ -61,5 +65,6 @@ private:
     QAction* m_codeBlockAction = nullptr;
     QAction* m_tableAction = nullptr;
     QAction* m_ruleAction = nullptr;
+    QAction* m_aiDocumentAction = nullptr;
     QHash<QAction*, QString> m_icons;
 };

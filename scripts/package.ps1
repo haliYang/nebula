@@ -91,6 +91,10 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\katex\LICENSE") `
     -Destination (Join-Path $licenseDir "KaTeX-LICENSE.txt") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\codemirror\NOTICE") `
     -Destination (Join-Path $licenseDir "CodeMirror-NOTICE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\mermaid\LICENSE") `
+    -Destination (Join-Path $licenseDir "Mermaid-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\echarts\LICENSE") `
+    -Destination (Join-Path $licenseDir "ECharts-LICENSE.txt") -Force
 
 # Qt WebEngine and the other Qt modules are distributed under Qt's own
 # licensing terms. Copy the license texts supplied by the selected Qt kit.

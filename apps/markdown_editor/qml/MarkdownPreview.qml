@@ -7,6 +7,9 @@ Item {
     property var blocks: []
     property bool darkTheme: true
     property color backgroundColor: darkTheme ? "#0f161f" : "#ffffff"
+    property color backgroundBaseColor: darkTheme ? "#081018" : "#f5f7fa"
+    property string backgroundImageSource: ""
+    property real backgroundImageOpacity: 1.0
     property color foregroundColor: darkTheme ? "#dce5f0" : "#273142"
     property color mutedColor: darkTheme ? "#8fa1b7" : "#64748b"
     property color accentColor: darkTheme ? "#7dd3fc" : "#0369a1"
@@ -45,6 +48,22 @@ Item {
             0, viewport.contentHeight - viewport.height)
         viewport.contentY =
             maximum * Math.max(0, Math.min(1, scrollRatio))
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: root.backgroundBaseColor
+    }
+
+    Image {
+        anchors.fill: parent
+        source: root.backgroundImageSource
+        fillMode: Image.PreserveAspectCrop
+        opacity: root.backgroundImageOpacity
+        asynchronous: true
+        cache: false
+        smooth: true
+        visible: source.toString().length > 0
     }
 
     Rectangle {
@@ -90,7 +109,7 @@ Item {
                 id: markdownContent
                 objectName: "markdownContent"
                 x: Math.max(18, (parent.width - width) / 2)
-                y: 18
+                y: 0
                 width: Math.min(parent.width - 36, 1100)
                 blocks: root.blocks
                 themeColors: root.themeMap

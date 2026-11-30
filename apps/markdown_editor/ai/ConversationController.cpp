@@ -23,8 +23,43 @@ ConversationController::ConversationController(
             [this](const QString& text) {
                 appendDelta(&ConversationController::appendReasoning, text);
             });
+    connect(m_client, &ProviderRuntime::toolCallsReady, this,
+            [this](const ChatToolCalls& calls) {
+                m_pendingToolCalls = calls;
+                if (Conversation* conversation = current()) {
+                    if (m_assistantMessageIndex >= 0
+                        && m_assistantMessageIndex
+                            < conversation->messages.size()) {
+                        conversation->messages[
+                            m_assistantMessageIndex].toolCalls = calls;
+                    }
+                }
+                emit contentChanged();
+            });
     connect(m_client, &ProviderRuntime::completed, this,
             [this](const QString& finishReason) {
+                if (!m_pendingToolCalls.isEmpty()) {
+                    if (m_toolRound >= 6) {
+                        if (Conversation* conversation = current()) {
+                            if (m_assistantMessageIndex >= 0
+                                && m_assistantMessageIndex
+                                    < conversation->messages.size()) {
+                                ChatMessage& message =
+                                    conversation->messages[
+                                        m_assistantMessageIndex];
+                                message.error = true;
+                                message.content = tr(
+                                    "工具调用轮次达到上限，已停止继续执行。");
+                            }
+                        }
+                        m_pendingToolCalls.clear();
+                        finish(tr("请求失败"));
+                        return;
+                    }
+                    m_awaitingToolResults = true;
+                    emit toolCallsRequested(m_pendingToolCalls);
+                    return;
+                }
                 if (Conversation* conversation = current()) {
                     if (m_assistantMessageIndex >= 0
                         && m_assistantMessageIndex
@@ -89,6 +124,17 @@ void ConversationController::setConfig(const AppConfig& config)
 const AppConfig& ConversationController::config() const
 {
     return m_config;
+}
+
+void ConversationController::setSkillContext(const QString& context)
+{
+    m_skillContext = context.trimmed();
+}
+
+void ConversationController::setMcpTools(
+    const QVector<ChatToolSpec>& tools)
+{
+    m_mcpTools = tools;
 }
 
 bool ConversationController::load(QString* error)
@@ -306,11 +352,13 @@ bool ConversationController::send(
         ? m_config.model : conversation->model;
     conversation->touch();
 
-    ChatMessages requestMessages = conversation->messages;
     m_assistantMessageIndex = conversation->messages.size();
     ChatMessage assistantMessage;
     assistantMessage.role = ChatRole::Assistant;
     conversation->messages.append(assistantMessage);
+    m_pendingToolCalls.clear();
+    m_toolRound = 0;
+    m_awaitingToolResults = false;
 
     if (m_currentIndex > 0) {
         const Conversation active = *conversation;
@@ -320,17 +368,6 @@ bool ConversationController::send(
         conversation = current();
     }
 
-    ChatRequest request;
-    request.endpoint = endpoint;
-    request.apiKey = m_config.provider == QStringLiteral("ollama")
-        ? QString() : effectiveApiKey(m_config);
-    request.model = conversation->model;
-    request.systemPrompt = m_config.systemPrompt;
-    request.messages = requestMessages;
-    request.stream = m_config.stream;
-    request.temperature = m_config.temperature;
-    request.maxTokens = m_config.maxTokens;
-
     emit conversationsChanged();
     emit currentConversationChanged(m_currentIndex);
     emit contentChanged();
@@ -339,16 +376,7 @@ bool ConversationController::send(
         emit errorOccurred(tr("AI 会话保存失败"), saveError);
     }
     setBusy(true);
-    if (!m_client->send(request)) {
-        if (conversation && m_assistantMessageIndex >= 0
-            && m_assistantMessageIndex
-                < conversation->messages.size()) {
-            ChatMessage& response =
-                conversation->messages[m_assistantMessageIndex];
-            response.error = true;
-            response.content = tr("无法启动 AI 请求。");
-        }
-        finish(tr("请求失败"));
+    if (!startCurrentRequest()) {
         if (error) {
             *error = ConversationSendError::StartFailed;
         }
@@ -357,9 +385,128 @@ bool ConversationController::send(
     return true;
 }
 
+void ConversationController::submitToolResults(
+    const QVector<ChatToolResult>& results)
+{
+    if (!m_busy || !m_awaitingToolResults
+        || m_pendingToolCalls.isEmpty()) {
+        return;
+    }
+    Conversation* conversation = current();
+    if (!conversation || m_assistantMessageIndex < 0) {
+        return;
+    }
+
+    QHash<QString, ChatToolResult> byCall;
+    for (const ChatToolResult& result : results) {
+        if (!result.toolCallId.isEmpty()) {
+            byCall.insert(result.toolCallId, result);
+        }
+    }
+    for (const ChatToolCall& call : m_pendingToolCalls) {
+        const ChatToolResult supplied = byCall.value(call.id);
+        ChatMessage toolMessage;
+        toolMessage.role = ChatRole::Tool;
+        toolMessage.toolCallId = call.id;
+        toolMessage.content =
+            supplied.content.trimmed().isEmpty()
+            ? tr("工具没有返回可用内容。")
+            : supplied.content.left(50000);
+        if (supplied.error) {
+            toolMessage.content =
+                tr("工具调用失败：%1").arg(toolMessage.content);
+        }
+        conversation->messages.append(toolMessage);
+    }
+    m_pendingToolCalls.clear();
+    m_awaitingToolResults = false;
+    ++m_toolRound;
+
+    m_assistantMessageIndex = conversation->messages.size();
+    ChatMessage assistantMessage;
+    assistantMessage.role = ChatRole::Assistant;
+    conversation->messages.append(assistantMessage);
+    conversation->touch();
+    emit contentChanged();
+    emit conversationsChanged();
+    QString saveError;
+    if (!save(&saveError)) {
+        emit errorOccurred(tr("AI 会话保存失败"), saveError);
+    }
+    startCurrentRequest();
+}
+
+bool ConversationController::startCurrentRequest()
+{
+    Conversation* conversation = current();
+    if (!conversation || m_assistantMessageIndex < 0
+        || m_assistantMessageIndex
+            >= conversation->messages.size()) {
+        return false;
+    }
+    ChatRequest request;
+    request.endpoint = normalizedChatEndpoint(m_config.endpoint);
+    request.apiKey = m_config.provider == QStringLiteral("ollama")
+        ? QString() : effectiveApiKey(m_config);
+    request.model = conversation->model;
+    request.systemPrompt = m_config.systemPrompt;
+    if (!m_skillContext.isEmpty()) {
+        if (!request.systemPrompt.trimmed().isEmpty()) {
+            request.systemPrompt += QStringLiteral("\n\n");
+        }
+        request.systemPrompt += m_skillContext;
+    }
+    if (!m_mcpTools.isEmpty()) {
+        if (!request.systemPrompt.trimmed().isEmpty()) {
+            request.systemPrompt += QStringLiteral("\n\n");
+        }
+        request.systemPrompt += tr(
+            "可以使用提供的 MCP 工具。只在确有需要时调用；"
+            "工具调用会先经过宿主权限检查。不要声称调用了未实际"
+            "执行的工具。");
+    }
+    request.messages =
+        conversation->messages.mid(0, m_assistantMessageIndex);
+    request.tools = m_mcpTools;
+    request.stream = m_config.stream;
+    request.temperature = m_config.temperature;
+    request.maxTokens = m_config.maxTokens;
+
+    if (m_client->send(request)) {
+        return true;
+    }
+    ChatMessage& response =
+        conversation->messages[m_assistantMessageIndex];
+    response.error = true;
+    response.content = tr("无法启动 AI 请求。");
+    finish(tr("请求失败"));
+    return false;
+}
+
 void ConversationController::cancel()
 {
-    if (m_busy) {
+    if (m_awaitingToolResults) {
+        if (Conversation* conversation = current()) {
+            for (const ChatToolCall& call : m_pendingToolCalls) {
+                ChatMessage result;
+                result.role = ChatRole::Tool;
+                result.toolCallId = call.id;
+                result.content = tr("用户取消了此工具调用。");
+                conversation->messages.append(result);
+            }
+            if (m_assistantMessageIndex >= 0
+                && m_assistantMessageIndex
+                    < conversation->messages.size()
+                && conversation->messages[m_assistantMessageIndex]
+                       .content.trimmed().isEmpty()) {
+                conversation->messages[m_assistantMessageIndex].content =
+                    tr("已停止继续调用工具。");
+            }
+        }
+        m_pendingToolCalls.clear();
+        m_awaitingToolResults = false;
+        finish(tr("已停止"));
+    } else if (m_busy) {
         m_client->cancel();
     }
 }
@@ -385,6 +532,9 @@ void ConversationController::finish(const QString& status)
         conversation->updateTitleFromFirstMessage();
     }
     m_assistantMessageIndex = -1;
+    m_pendingToolCalls.clear();
+    m_awaitingToolResults = false;
+    m_toolRound = 0;
     setBusy(false);
     QString error;
     if (!save(&error)) {

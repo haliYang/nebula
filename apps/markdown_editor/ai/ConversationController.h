@@ -30,6 +30,8 @@ public:
 
     void setConfig(const AppConfig& config);
     const AppConfig& config() const;
+    void setSkillContext(const QString& context);
+    void setMcpTools(const QVector<ChatToolSpec>& tools);
 
     bool load(QString* error = nullptr);
     bool save(QString* error = nullptr);
@@ -49,6 +51,8 @@ public:
     bool send(
         const QString& text,
         ConversationSendError* error = nullptr);
+    void submitToolResults(
+        const QVector<ChatToolResult>& results);
     void cancel();
     bool isBusy() const;
 
@@ -57,12 +61,14 @@ signals:
     void currentConversationChanged(int index);
     void contentChanged();
     void busyChanged(bool busy);
+    void toolCallsRequested(const ChatToolCalls& calls);
     void requestFinished(const QString& status);
     void errorOccurred(
         const QString& context, const QString& message);
 
 private:
     void setBusy(bool busy);
+    bool startCurrentRequest();
     void finish(const QString& status);
     void appendDelta(
         void (ConversationController::*append)(const QString&),
@@ -73,8 +79,13 @@ private:
     ProviderRuntime* m_client = nullptr;
     ConversationStore m_store;
     AppConfig m_config;
+    QString m_skillContext;
+    QVector<ChatToolSpec> m_mcpTools;
+    ChatToolCalls m_pendingToolCalls;
     QVector<Conversation> m_conversations;
     int m_currentIndex = -1;
     int m_assistantMessageIndex = -1;
+    int m_toolRound = 0;
     bool m_busy = false;
+    bool m_awaitingToolResults = false;
 };

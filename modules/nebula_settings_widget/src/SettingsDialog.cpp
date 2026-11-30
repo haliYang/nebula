@@ -525,9 +525,11 @@ QWidget* SettingsDialog::createAppearancePage()
     typeRow->setSpacing(22);
     auto* typeForm = settingsForm();
     m_sansFont = new QFontComboBox(typeGroup);
+    m_sansFont->setObjectName(QStringLiteral("SansFontSelector"));
     typeForm->addRow(QStringLiteral("界面字体"), m_sansFont);
-    m_monoFont = new QLineEdit(typeGroup);
-    m_monoFont->setPlaceholderText(QStringLiteral("Cascadia Code, Consolas"));
+    m_monoFont = new QFontComboBox(typeGroup);
+    m_monoFont->setObjectName(QStringLiteral("MonoFontSelector"));
+    m_monoFont->setFontFilters(QFontComboBox::MonospacedFonts);
     typeForm->addRow(QStringLiteral("等宽字体"), m_monoFont);
     m_bodySize = new QSpinBox(typeGroup);
     m_bodySize->setRange(8, 28);
@@ -749,9 +751,9 @@ void SettingsDialog::populateAppearance()
     m_sansFont->setCurrentFont(QFont(theme->stringValue(
         QStringLiteral("typography.familySans"),
         QStringLiteral("Microsoft YaHei UI"))));
-    m_monoFont->setText(theme->stringValue(
+    m_monoFont->setCurrentFont(QFont(theme->stringValue(
         QStringLiteral("typography.familyMono"),
-        QStringLiteral("Consolas")));
+        QStringLiteral("Consolas"))));
     m_bodySize->setValue(pointSizeFromTheme(theme->stringValue(
         QStringLiteral("typography.sizeBody"), QStringLiteral("10pt")), 10));
     m_codeSize->setValue(pointSizeFromTheme(theme->stringValue(
@@ -890,7 +892,7 @@ ThemeStyleOptions SettingsDialog::appearanceOptions() const
     options.success = colorButtonValue(m_successColor);
     options.error = colorButtonValue(m_errorColor);
     options.familySans = m_sansFont->currentFont().family();
-    options.familyMono = m_monoFont->text().trimmed();
+    options.familyMono = m_monoFont->currentFont().family();
     options.bodySize = m_bodySize->value();
     options.codeSize = m_codeSize->value();
     options.titleSize = m_titleSize->value();

@@ -33,6 +33,8 @@ public:
     QAction* toolBarAction() const;
     QAction* wrapAction() const;
     QAction* settingsAction() const;
+    QAction* relationshipGraphAction() const;
+    QAction* aiExtensionsAction() const;
 
     QActionGroup* navigationGroup() const;
     QAction* notebooksNavAction() const;
@@ -48,10 +50,13 @@ signals:
     void renderBackendRequested(int backend);
     void navigationBarToggled();
     void outlineToggled(bool visible);
+    void outlineNavigationToggled(bool visible);
     void openDocumentsToggled(bool visible);
     void toolBarToggled(bool visible);
     void wrapToggled(bool enabled);
     void settingsRequested();
+    void relationshipGraphRequested();
+    void aiExtensionsRequested();
     void navigationPageRequested(int page);
 
 private:
@@ -78,6 +83,8 @@ private:
     QAction* m_toolBarAction = nullptr;
     QAction* m_wrapAction = nullptr;
     QAction* m_settingsAction = nullptr;
+    QAction* m_relationshipGraphAction = nullptr;
+    QAction* m_aiExtensionsAction = nullptr;
     QActionGroup* m_navigationGroup = nullptr;
     QAction* m_notebooksNavAction = nullptr;
     QAction* m_outlineNavAction = nullptr;
