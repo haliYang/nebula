@@ -20,11 +20,16 @@ enum class PreviewNavigationMode {
 
 class SafeMarkdownWebPage final : public QWebEnginePage
 {
+    Q_OBJECT
+
 public:
     using QWebEnginePage::QWebEnginePage;
 
     void setNavigationMode(PreviewNavigationMode mode);
     void setAllowedRoot(const QUrl& root);
+
+signals:
+    void linkActivated(const QUrl& url);
 
 protected:
     bool acceptNavigationRequest(

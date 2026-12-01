@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolButton>
 
 namespace {
@@ -63,10 +64,14 @@ void MarkdownWindowTitleBar::toggleWindowMaximized()
 {
     QWidget* topLevel = window();
     if (topLevel->isMaximized()) {
+        emit windowRestoreStarted();
         topLevel->showNormal();
     } else {
         topLevel->showMaximized();
     }
+    QTimer::singleShot(0, this, [this] {
+        emit windowGeometrySettled();
+    });
 }
 
 void MarkdownWindowTitleBar::beginWindowDrag(
@@ -74,12 +79,45 @@ void MarkdownWindowTitleBar::beginWindowDrag(
 {
     QWidget* topLevel = window();
     if (topLevel->isMaximized()) {
+        const QRect maximizedGeometry = topLevel->geometry();
+        const QPoint grabPosition =
+            m_pendingWindowDragPosition;
+        const qreal relativeX = maximizedGeometry.width() > 0
+            ? static_cast<qreal>(
+                  grabPosition.x() - maximizedGeometry.left())
+                  / maximizedGeometry.width()
+            : 0.5;
+        const qreal relativeY = maximizedGeometry.height() > 0
+            ? static_cast<qreal>(
+                  grabPosition.y() - maximizedGeometry.top())
+                  / maximizedGeometry.height()
+            : 0.0;
+        emit windowRestoreStarted();
+        m_pendingWindowDragPosition = currentPosition;
+        m_lastWindowDragPosition = currentPosition;
+        m_windowDragging = true;
+        m_restoringWindow = true;
         topLevel->showNormal();
-        topLevel->move(
-            qMax(0, currentPosition.x() - topLevel->width() / 2),
-            qMax(0, currentPosition.y() - 16));
+        QTimer::singleShot(0, this, [this, relativeX, relativeY] {
+            if (!m_windowDragging || !m_restoringWindow) {
+                return;
+            }
+            QWidget* restoredWindow = window();
+            const QSize normalSize = restoredWindow->size();
+            int targetX = m_lastWindowDragPosition.x()
+                - qRound(relativeX * normalSize.width());
+            int targetY = m_lastWindowDragPosition.y()
+                - qRound(relativeY * normalSize.height());
+            m_windowDragOriginTopLeft = QPoint(targetX, targetY);
+            m_restoringWindow = false;
+            restoredWindow->move(targetX, targetY);
+        });
+        return;
     }
     m_windowDragOriginTopLeft = topLevel->pos();
+    m_pendingWindowDragPosition = currentPosition;
+    m_lastWindowDragPosition = currentPosition;
+    m_restoringWindow = false;
     m_windowDragging = true;
 }
 
@@ -89,6 +127,10 @@ void MarkdownWindowTitleBar::updateWindowDrag(
     if (!m_windowDragging) {
         return;
     }
+    m_lastWindowDragPosition = currentPosition;
+    if (m_restoringWindow) {
+        return;
+    }
     window()->move(
         m_windowDragOriginTopLeft
         + currentPosition - m_pendingWindowDragPosition);
@@ -96,9 +138,15 @@ void MarkdownWindowTitleBar::updateWindowDrag(
 
 void MarkdownWindowTitleBar::finishWindowDrag()
 {
+    const bool wasDragging =
+        m_windowDragging || m_windowDragPending;
     m_windowDragging = false;
     m_windowDragPending = false;
+    m_restoringWindow = false;
     setApplicationDragTracking(false);
+    if (wasDragging) {
+        emit windowGeometrySettled();
+    }
 }
 
 void MarkdownWindowTitleBar::setApplicationDragTracking(

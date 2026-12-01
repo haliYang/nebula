@@ -110,6 +110,10 @@ WebPreviewController::WebPreviewController(
 {
     m_view->setObjectName(QStringLiteral("WebMarkdownPreview"));
     m_view->setPage(new SafeMarkdownWebPage(m_view));
+    connect(
+        static_cast<SafeMarkdownWebPage*>(m_view->page()),
+        &SafeMarkdownWebPage::linkActivated,
+        this, &WebPreviewController::linkActivated);
     m_view->setAttribute(Qt::WA_TranslucentBackground);
     m_view->setAutoFillBackground(false);
     m_view->page()->setBackgroundColor(Qt::transparent);
@@ -142,6 +146,10 @@ WebPreviewController::WebPreviewController(
             this, &WebPreviewController::taskToggleRequested);
     connect(m_bridge, &MarkdownPreviewBridge::mermaidExportRequested,
             this, &WebPreviewController::mermaidExportRequested);
+    connect(m_bridge, &MarkdownPreviewBridge::wikiLinkActivated,
+            this, &WebPreviewController::wikiLinkActivated);
+    connect(m_bridge, &MarkdownPreviewBridge::documentLinkActivated,
+            this, &WebPreviewController::documentLinkActivated);
     connect(m_bridge,
             &MarkdownPreviewBridge::morePreviewContentRequested,
             this, [this] {

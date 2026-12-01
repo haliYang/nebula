@@ -265,6 +265,8 @@ add_executable(nebula_markdown_editor
     preview/PreviewCoordinator.h
     preview/PreviewDocumentBuilder.cpp
     preview/PreviewDocumentBuilder.h
+    preview/RelationshipGraphWebView.cpp
+    preview/RelationshipGraphWebView.h
     preview/WebPreviewController.cpp
     preview/WebPreviewController.h
     ui/ClosableListWidget.cpp

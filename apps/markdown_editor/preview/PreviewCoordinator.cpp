@@ -229,6 +229,8 @@ PreviewCoordinator::PreviewCoordinator(
                            && url.toString().startsWith(
                                QLatin1Char('#'))) {
                     m_textPreview->scrollToAnchor(url.fragment());
+                } else {
+                    emit linkActivated(url);
                 }
             });
 
@@ -288,6 +290,12 @@ PreviewCoordinator::PreviewCoordinator(
 
     connect(m_web, &WebPreviewController::currentHeadingChanged,
             this, &PreviewCoordinator::currentHeadingChanged);
+    connect(m_web, &WebPreviewController::linkActivated,
+            this, &PreviewCoordinator::linkActivated);
+    connect(m_web, &WebPreviewController::wikiLinkActivated,
+            this, &PreviewCoordinator::wikiLinkActivated);
+    connect(m_web, &WebPreviewController::documentLinkActivated,
+            this, &PreviewCoordinator::documentLinkActivated);
     connect(m_web, &WebPreviewController::taskToggleRequested,
             this, &PreviewCoordinator::taskToggleRequested);
     connect(m_web, &WebPreviewController::mermaidExportRequested,

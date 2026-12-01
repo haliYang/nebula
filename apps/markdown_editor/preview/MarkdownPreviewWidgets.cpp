@@ -82,6 +82,8 @@ bool SafeMarkdownWebPage::acceptNavigationRequest(
         if (scheme == QStringLiteral("http")
             || scheme == QStringLiteral("https")) {
             QDesktopServices::openUrl(url);
+        } else {
+            emit linkActivated(url);
         }
         return false;
     }

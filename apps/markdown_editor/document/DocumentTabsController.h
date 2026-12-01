@@ -31,6 +31,7 @@ public:
     QToolButton* newTabButton() const;
     QToolButton* overflowButton() const;
     QDockWidget* openDocumentsDock() const;
+    void setAvailableWidth(int width);
 
     void addTab(int index);
     void removeTab(int index);
@@ -78,6 +79,7 @@ private:
     QDockWidget* m_dock = nullptr;
     ClosableListWidget* m_list = nullptr;
     QVector<int> m_visibleWorkspaceIndices;
+    int m_availableWidth = 0;
     bool m_refreshing = false;
     bool m_rebuildingTabs = false;
 };

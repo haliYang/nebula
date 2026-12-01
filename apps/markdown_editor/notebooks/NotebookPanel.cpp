@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QSet>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QToolBar>
 #include <QToolButton>
@@ -25,6 +26,10 @@
 namespace {
 constexpr int kNodeTypeRole = Qt::UserRole + 10;
 constexpr int kPathRole = Qt::UserRole + 11;
+constexpr auto kExpandedPathsKey =
+    "notebookPanel/expandedPaths";
+constexpr auto kExpansionStateSavedKey =
+    "notebookPanel/expansionStateSaved";
 
 QIcon themedIcon(const QString& name, int size)
 {
@@ -56,10 +61,25 @@ NotebookPanel::NotebookPanel(QWidget* parent)
     m_tree->setIndentation(16);
     m_tree->setUniformRowHeights(true);
     m_tree->setAnimated(true);
+    m_tree->setExpandsOnDoubleClick(false);
     m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_tree->setTextElideMode(Qt::ElideRight);
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+
+    QSettings settings;
+    m_hasSavedExpansionState =
+        settings.value(
+            QString::fromLatin1(kExpansionStateSavedKey),
+            false).toBool();
+    const QStringList savedExpandedPaths =
+        settings.value(
+            QString::fromLatin1(kExpandedPathsKey)).toStringList();
+    for (const QString& path : savedExpandedPaths) {
+        if (!path.isEmpty()) {
+            m_expandedPaths.insert(QDir::cleanPath(path));
+        }
+    }
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -77,14 +97,31 @@ NotebookPanel::NotebookPanel(QWidget* parent)
                     item->data(0, kPathRole).toString();
                 if (type == static_cast<int>(NodeType::Note)) {
                     emit openNoteRequested(path);
-                } else if (type == static_cast<int>(NodeType::Folder)
-                           || type ==
-                               static_cast<int>(NodeType::Notebook)) {
+                }
+            });
+    connect(m_tree, &QTreeWidget::itemDoubleClicked, this,
+            [](QTreeWidgetItem* item, int) {
+                if (!item) {
+                    return;
+                }
+                const int type =
+                    item->data(0, kNodeTypeRole).toInt();
+                if (type == static_cast<int>(NodeType::Folder)
+                    || type ==
+                        static_cast<int>(NodeType::Notebook)) {
                     item->setExpanded(!item->isExpanded());
                 }
             });
     connect(m_tree, &QTreeWidget::customContextMenuRequested,
             this, &NotebookPanel::showContextMenu);
+    connect(m_tree, &QTreeWidget::itemExpanded, this,
+            [this](QTreeWidgetItem* item) {
+                setItemExpanded(item, true);
+            });
+    connect(m_tree, &QTreeWidget::itemCollapsed, this,
+            [this](QTreeWidgetItem* item) {
+                setItemExpanded(item, false);
+            });
 }
 
 void NotebookPanel::setActions(
@@ -105,29 +142,47 @@ void NotebookPanel::setActions(
             button->setToolTip(action->text());
         }
     }
+
+    auto addTreeButton = [this](
+                             const QString& objectName,
+                             const QString& text,
+                             const QString& iconName,
+                             bool expanded) {
+        auto* button = new QToolButton(m_actionBar);
+        button->setObjectName(objectName);
+        button->setText(text);
+        button->setIcon(themedIcon(iconName, 16));
+        button->setIconSize(QSize(16, 16));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setAutoRaise(true);
+        button->setAccessibleName(text);
+        button->setToolTip(text);
+        connect(button, &QToolButton::clicked, this,
+                [this, expanded] { setAllExpanded(expanded); });
+        m_actionBar->addWidget(button);
+    };
+    addTreeButton(
+        QStringLiteral("NotebookCollapseAllButton"),
+        tr("折叠全部节点"),
+        QStringLiteral("ic_fluent_arrow_collapse_all_20_regular"),
+        false);
+    addTreeButton(
+        QStringLiteral("NotebookExpandAllButton"),
+        tr("展开全部节点"),
+        QStringLiteral("ic_fluent_arrow_expand_all_20_regular"),
+        true);
 }
 
 void NotebookPanel::refresh(
     const QVector<NotebookInfo>& notebooks)
 {
-    QSet<QString> expandedPaths;
+    if (m_tree->topLevelItemCount() > 0) {
+        captureExpansionState();
+        m_hasSavedExpansionState = true;
+    }
     const QString selectedPath = m_tree->currentItem()
         ? m_tree->currentItem()->data(0, kPathRole).toString()
         : QString();
-
-    std::function<void(QTreeWidgetItem*)> collectExpanded =
-        [&](QTreeWidgetItem* item) {
-            if (item->isExpanded()) {
-                expandedPaths.insert(
-                    item->data(0, kPathRole).toString());
-            }
-            for (int index = 0; index < item->childCount(); ++index) {
-                collectExpanded(item->child(index));
-            }
-        };
-    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
-        collectExpanded(m_tree->topLevelItem(index));
-    }
 
     const QSignalBlocker blocker(m_tree);
     m_tree->clear();
@@ -226,10 +281,11 @@ void NotebookPanel::refresh(
             const QString path =
                 item->data(0, kPathRole).toString();
             item->setExpanded(
-                expandedPaths.isEmpty()
+                !m_hasSavedExpansionState
                     ? (item->parent() == nullptr
                        || item->parent()->parent() == nullptr)
-                    : expandedPaths.contains(path));
+                    : m_expandedPaths.contains(
+                          QDir::cleanPath(path)));
             for (int index = 0; index < item->childCount(); ++index) {
                 restoreState(item->child(index));
             }
@@ -240,6 +296,9 @@ void NotebookPanel::refresh(
     if (!selectedPath.isEmpty()) {
         selectPath(selectedPath);
     }
+    captureExpansionState();
+    m_hasSavedExpansionState = true;
+    saveExpansionState();
 }
 
 QString NotebookPanel::selectedDirectory(
@@ -288,6 +347,81 @@ QTreeWidgetItem* NotebookPanel::findPath(
     return nullptr;
 }
 
+void NotebookPanel::captureExpansionState()
+{
+    m_expandedPaths.clear();
+    std::function<void(QTreeWidgetItem*)> collectExpanded =
+        [&](QTreeWidgetItem* item) {
+            if (item->childCount() > 0 && item->isExpanded()) {
+                const QString path =
+                    item->data(0, kPathRole).toString();
+                if (!path.isEmpty()) {
+                    m_expandedPaths.insert(
+                        QDir::cleanPath(path));
+                }
+            }
+            for (int index = 0; index < item->childCount(); ++index) {
+                collectExpanded(item->child(index));
+            }
+        };
+    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
+        collectExpanded(m_tree->topLevelItem(index));
+    }
+}
+
+void NotebookPanel::saveExpansionState()
+{
+    QStringList paths;
+    paths.reserve(m_expandedPaths.size());
+    for (const QString& path : m_expandedPaths) {
+        paths.append(path);
+    }
+    paths.sort(Qt::CaseInsensitive);
+
+    QSettings settings;
+    settings.setValue(
+        QString::fromLatin1(kExpandedPathsKey), paths);
+    settings.setValue(
+        QString::fromLatin1(kExpansionStateSavedKey), true);
+    settings.sync();
+}
+
+void NotebookPanel::setItemExpanded(
+    QTreeWidgetItem* item, bool expanded)
+{
+    if (!item || item->childCount() == 0) {
+        return;
+    }
+    const QString path =
+        item->data(0, kPathRole).toString();
+    if (path.isEmpty()) {
+        return;
+    }
+    const QString cleanPath = QDir::cleanPath(path);
+    if (expanded) {
+        m_expandedPaths.insert(cleanPath);
+    } else {
+        m_expandedPaths.remove(cleanPath);
+    }
+    m_hasSavedExpansionState = true;
+    saveExpansionState();
+}
+
+void NotebookPanel::setAllExpanded(bool expanded)
+{
+    {
+        const QSignalBlocker blocker(m_tree);
+        if (expanded) {
+            m_tree->expandAll();
+        } else {
+            m_tree->collapseAll();
+        }
+    }
+    captureExpansionState();
+    m_hasSavedExpansionState = true;
+    saveExpansionState();
+}
+
 void NotebookPanel::showContextMenu(const QPoint& position)
 {
     QTreeWidgetItem* item = m_tree->itemAt(position);
@@ -310,6 +444,10 @@ void NotebookPanel::showContextMenu(const QPoint& position)
                        &NotebookPanel::createFolderRequested);
         menu.addAction(tr("新建笔记"), this,
                        &NotebookPanel::createNoteRequested);
+        menu.addAction(tr("导入笔记..."), this,
+                       &NotebookPanel::importNotesRequested);
+        menu.addAction(tr("导入文件夹..."), this,
+                       &NotebookPanel::importFolderRequested);
         menu.addSeparator();
         menu.addAction(tr("在资源管理器中打开"), this,
                        [this, path] {

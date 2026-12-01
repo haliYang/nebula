@@ -6,8 +6,15 @@
 
 class MarkdownWindowTitleBar final : public QToolBar
 {
+    Q_OBJECT
+
 public:
     using QToolBar::QToolBar;
+    void toggleWindowMaximized();
+
+signals:
+    void windowRestoreStarted();
+    void windowGeometrySettled();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -22,14 +29,15 @@ private:
     void updateWindowDrag(const QPoint& currentPosition);
     void finishWindowDrag();
     void setApplicationDragTracking(bool enabled);
-    void toggleWindowMaximized();
 
     QPoint m_pendingWindowDragPosition;
     QPoint m_windowDragOriginTopLeft;
+    QPoint m_lastWindowDragPosition;
     QPoint m_lastWindowClickPosition;
     qint64 m_lastWindowClickTimeMs = 0;
     bool m_windowDragPending = false;
     bool m_windowDragging = false;
+    bool m_restoringWindow = false;
     bool m_applicationDragFilterInstalled = false;
 };
 

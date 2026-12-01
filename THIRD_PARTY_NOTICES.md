@@ -1,5 +1,16 @@
 # Third-Party Notices
 
+## Neural Creator Dashboard
+
+The experimental WebEngine neural-network graph scene and its orb/jellyfish
+media are derived from `luoluo-121/neural-creator-dashboard`.
+
+Required Notice: Copyright (c) 2026 luoluo-121 and
+neural-creator-dashboard contributors
+
+Licensed under PolyForm Noncommercial 1.0.0. The full upstream license and
+notice are retained under `third_party/neural-creator-dashboard/`.
+
 ## md4c v0.6.0
 
 - Project: <https://github.com/mity/md4c>

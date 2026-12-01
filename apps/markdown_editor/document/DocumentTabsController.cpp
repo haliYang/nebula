@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QMainWindow>
@@ -22,7 +23,12 @@
 #include <QToolButton>
 
 namespace {
-constexpr int kMaxVisibleTabs = 4;
+constexpr int kDefaultTabStripWidth = 640;
+constexpr int kMinTabWidth = 100;
+constexpr int kMaxTabWidth = 220;
+constexpr int kTabChromeWidth = 84;
+constexpr int kOverflowButtonWidth = 24;
+constexpr int kOverflowButtonGap = 8;
 
 QIcon themedIcon(const QString& name, int size)
 {
@@ -189,6 +195,16 @@ QToolButton* DocumentTabsController::overflowButton() const
     return m_overflowButton;
 }
 
+void DocumentTabsController::setAvailableWidth(int width)
+{
+    width = qMax(0, width);
+    if (m_availableWidth == width) {
+        return;
+    }
+    m_availableWidth = width;
+    rebuildVisibleTabs();
+}
+
 QDockWidget* DocumentTabsController::openDocumentsDock() const
 {
     return m_dock;
@@ -267,19 +283,56 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
         activeIndex = -1;
     }
 
+    QVector<int> tabWidths;
+    tabWidths.reserve(workspaceCount);
+    int totalTabWidth = 0;
+    const QFontMetrics metrics(m_tabs->font());
+    for (int index = 0; index < workspaceCount; ++index) {
+        const DocumentWorkspace::Tab* tab = m_workspace->at(index);
+        const QString title = tab && !tab->title.isEmpty()
+            ? tab->title : tr("未命名.md");
+        const int width = qBound(
+            kMinTabWidth,
+            metrics.horizontalAdvance(title + QStringLiteral(" *"))
+                + kTabChromeWidth,
+            kMaxTabWidth);
+        tabWidths.append(width);
+        totalTabWidth += width;
+    }
+
+    const int stripLimit =
+        m_availableWidth > 0 ? m_availableWidth
+                             : kDefaultTabStripWidth;
+    const bool needsOverflow =
+        workspaceCount > 1 && totalTabWidth > stripLimit;
     QVector<int> visibleIndices;
-    if (workspaceCount <= kMaxVisibleTabs) {
+    if (!needsOverflow) {
         visibleIndices.reserve(workspaceCount);
         for (int index = 0; index < workspaceCount; ++index) {
             visibleIndices.append(index);
         }
     } else {
-        const int start = qBound(
-            0, activeIndex - (kMaxVisibleTabs - 1),
-            workspaceCount - kMaxVisibleTabs);
-        visibleIndices.reserve(kMaxVisibleTabs);
-        for (int offset = 0; offset < kMaxVisibleTabs; ++offset) {
-            visibleIndices.append(start + offset);
+        const int tabBudget = qMax(
+            0,
+            stripLimit - kOverflowButtonGap
+                - kOverflowButtonWidth);
+        visibleIndices.append(activeIndex);
+        int usedWidth = tabWidths.at(activeIndex);
+
+        for (int index = activeIndex - 1; index >= 0; --index) {
+            if (usedWidth + tabWidths.at(index) > tabBudget) {
+                break;
+            }
+            usedWidth += tabWidths.at(index);
+            visibleIndices.prepend(index);
+        }
+        for (int index = activeIndex + 1;
+             index < workspaceCount; ++index) {
+            if (usedWidth + tabWidths.at(index) > tabBudget) {
+                break;
+            }
+            usedWidth += tabWidths.at(index);
+            visibleIndices.append(index);
         }
     }
 
@@ -326,20 +379,29 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
     }
 
     const bool hasOverflow =
-        workspaceCount > kMaxVisibleTabs;
+        visibleIndices.size() < workspaceCount;
     m_overflowButton->setVisible(hasOverflow);
+    const int overflowCost = hasOverflow
+        ? kOverflowButtonGap + kOverflowButtonWidth
+        : 0;
     int tabWidth = qMax(0, m_tabs->sizeHint().width());
     for (int index = 0; index < m_tabs->count(); ++index) {
         tabWidth = qMax(
             tabWidth,
             m_tabs->tabRect(index).right() + 9);
     }
+    if (m_availableWidth > 0) {
+        tabWidth = qMin(
+            tabWidth,
+            qMax(0, m_availableWidth - overflowCost));
+    }
     m_tabs->setFixedWidth(tabWidth);
     m_tabStrip->setFixedWidth(
-        tabWidth
-        + (hasOverflow
-               ? 8 + m_overflowButton->width()
-               : 0));
+        m_availableWidth > 0
+            ? qMin(
+                  tabWidth + overflowCost,
+                  m_availableWidth)
+            : tabWidth + overflowCost);
 
     m_rebuildingTabs = false;
     refreshIcons();
@@ -418,12 +480,22 @@ void DocumentTabsController::refreshIcons()
     }
     m_tabs->setFixedWidth(tabWidth);
     const bool hasOverflow =
-        m_workspace->count() > kMaxVisibleTabs;
+        m_visibleWorkspaceIndices.size()
+        < m_workspace->count();
+    const int overflowCost = hasOverflow
+        ? kOverflowButtonGap + kOverflowButtonWidth
+        : 0;
+    if (m_availableWidth > 0) {
+        tabWidth = qMin(
+            tabWidth,
+            qMax(0, m_availableWidth - overflowCost));
+    }
     m_tabStrip->setFixedWidth(
-        tabWidth
-        + (hasOverflow
-               ? 8 + m_overflowButton->width()
-               : 0));
+        m_availableWidth > 0
+            ? qMin(
+                  tabWidth + overflowCost,
+                  m_availableWidth)
+            : tabWidth + overflowCost);
     refreshOpenDocuments();
 }
 

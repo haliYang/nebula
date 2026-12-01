@@ -80,6 +80,10 @@ WebEngineMarkdownEditor::WebEngineMarkdownEditor(
             this, &WebEngineMarkdownEditor::textChanged);
     connect(m_bridge, &LivePreviewBridge::cursorMoved,
             this, &WebEngineMarkdownEditor::cursorMoved);
+    connect(m_bridge, &LivePreviewBridge::wikiLinkActivated,
+            this, &WebEngineMarkdownEditor::wikiLinkActivated);
+    connect(m_bridge, &LivePreviewBridge::documentLinkActivated,
+            this, &WebEngineMarkdownEditor::documentLinkActivated);
     connect(m_bridge, &LivePreviewBridge::ready,
             this, [this] {
                 m_editorReady = true;

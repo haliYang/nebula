@@ -47,6 +47,7 @@ class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
 class PreviewCoordinator;
+class RelationshipGraphWebView;
 class MarkdownRuntime;
 class MarkdownTextEdit;
 class QMenu;
@@ -134,6 +135,12 @@ private:
     void initializeInitialWorkspace(bool sessionRestored);
     void showEmptyWorkspace();
     void openPathLocation(const QString& path);
+    void openWikiLink(
+        const QString& target,
+        const QString& fragment);
+    void openDocumentLink(const QString& target);
+    void revealWikiLinkHeading(const QString& fragment);
+    QString notebookRootForPath(const QString& path) const;
     using DocumentTab = DocumentWorkspace::Tab;
     using DocumentTabType = DocumentWorkspace::Type;
     void configureDocumentHighlighter(DocumentTab* tab);
@@ -174,6 +181,8 @@ private:
     int ensureRelationshipGraphTab(bool activate);
     int ensureAiExtensionsTab(bool activate);
     void refreshRelationshipGraph();
+    void setRelationshipGraphViewMode(int mode);
+    QJsonObject relationshipGraphTheme() const;
     void refreshAiExtensions();
     void applyAiExtensionContext();
     void applySkillToCurrentDocument();
@@ -214,7 +223,7 @@ private:
     void selectTheme(const QString& themeId);
     enum class LayoutMode { Edit, Preview, Split, Live };
     void applyLayoutMode(LayoutMode mode);
-    void updateViewModeStatusButton();
+    void updateViewModeMenuButton();
     void updateActiveDocumentLayout();
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
@@ -296,6 +305,9 @@ private:
     SettingsDialog* m_settingsPage = nullptr;
     Nebula::RelationshipGraph::GraphWidget*
         m_relationshipGraphWidget = nullptr;
+    RelationshipGraphWebView* m_relationshipGraphWebView = nullptr;
+    bool m_relationshipGraphWebActive = true;
+    int m_relationshipGraphWebMode = 2;
     QString m_relationshipGraphSourcePath;
     Nebula::Skills::Runtime* m_skillRuntime = nullptr;
     Nebula::Mcp::Runtime* m_mcpRuntime = nullptr;

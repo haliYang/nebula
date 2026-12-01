@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVector>
 #include <QWidget>
 
@@ -10,6 +11,49 @@ class QLabel;
 class QToolButton;
 
 namespace Nebula::RelationshipGraph {
+
+namespace WikiLink {
+
+struct Reference
+{
+    QString target;
+    QString label;
+    QString fragment;
+    int start = 0;
+    int length = 0;
+};
+
+QVector<Reference> parse(const QString& markdown);
+QString renderAsMarkdownLinks(const QString& markdown);
+QString linkUrl(const QString& target);
+bool decodeUrl(
+    const QUrl& url,
+    QString* target,
+    QString* fragment = nullptr);
+QString resolve(
+    const QString& sourcePath,
+    const QString& target,
+    const QStringList& rootPaths);
+
+} // namespace WikiLink
+
+namespace MarkdownLink {
+
+struct Reference
+{
+    QString label;
+    QString target;
+    int start = 0;
+    int length = 0;
+};
+
+QVector<Reference> parse(const QString& markdown);
+QString resolveLocalPath(
+    const QString& sourcePath,
+    const QString& target,
+    QString* fragment = nullptr);
+
+} // namespace MarkdownLink
 
 struct Node
 {
@@ -62,6 +106,8 @@ public:
 
 signals:
     void noteActivated(const QString& path);
+    void webPreviewRequested();
+    void neuralPreviewRequested();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -83,6 +129,8 @@ private:
     QLabel* m_summaryLabel = nullptr;
     QLabel* m_emptyLabel = nullptr;
     QToolButton* m_refreshButton = nullptr;
+    QToolButton* m_webPreviewButton = nullptr;
+    QToolButton* m_neuralPreviewButton = nullptr;
 };
 
 } // namespace Nebula::RelationshipGraph

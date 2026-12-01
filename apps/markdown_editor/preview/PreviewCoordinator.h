@@ -123,6 +123,9 @@ signals:
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
+    void linkActivated(const QUrl& url);
+    void wikiLinkActivated(const QString& target);
+    void documentLinkActivated(const QString& target);
 private:
     void ensureQmlPreview();
     void detachQmlPreview();

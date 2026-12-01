@@ -15,13 +15,14 @@ QToolButton#NavigationPaneToggleButton { background: transparent; border: 1px so
 QToolButton#NavigationPaneToggleButton:hover { background: @HOVER@; border-color: @BORDER@; }
 QToolButton#NavigationSettingsButton { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px; }
 QToolButton#NavigationSettingsButton:hover { background: @HOVER@; }
-QToolButton#ThemeMenuButton, QToolButton#OpenDocumentsTitleBarButton, QToolButton#OutlineTitleBarButton { padding: 0; }
+QToolButton#ThemeMenuButton, QToolButton#ViewModeTitleBarButton, QToolButton#OpenDocumentsTitleBarButton, QToolButton#OutlineTitleBarButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; }
 QToolButton#ThemeMenuButton::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#ViewModeTitleBarButton::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#ViewModeTitleBarButton:hover { background: @HOVER@; border-color: @BORDER@; }
 QToolButton#OpenDocumentsTitleBarButton:checked, QToolButton#OutlineTitleBarButton:checked, QToolButton#OpenDocumentsTitleBarButton:checked:hover, QToolButton#OutlineTitleBarButton:checked:hover { background: transparent; border-color: transparent; }
-QToolButton#ViewModeStatusButton, QToolButton#RenderModeStatusButton, QToolButton#DevToolsStatusButton { background: transparent; border: 0; border-radius: 0; padding: 0 4px; min-width: 26px; max-width: 26px; min-height: 20px; max-height: 20px; }
-QToolButton#ViewModeStatusButton:hover, QToolButton#RenderModeStatusButton:hover, QToolButton#DevToolsStatusButton:hover { background: @HOVER@; }
+QToolButton#RenderModeStatusButton, QToolButton#DevToolsStatusButton { background: transparent; border: 0; border-radius: 0; padding: 0 4px; min-width: 26px; max-width: 26px; min-height: 20px; max-height: 20px; }
+QToolButton#RenderModeStatusButton:hover, QToolButton#DevToolsStatusButton:hover { background: @HOVER@; }
 QToolButton#DevToolsStatusButton:checked { background: @SELECTION@; }
-QToolButton#ViewModeStatusButton::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#RenderModeStatusButton::menu-indicator { image: none; width: 0; height: 0; }
 QToolBar#SourceFormatToolBar { background: transparent; border: 0; spacing: 0; padding: 0; }
 QToolBar#SourceFormatToolBar QToolButton { padding: 0 1px; min-height: 16px; min-width: 16px; font-family: @SANS@; font-size: @SMALL_SIZE@; }
@@ -56,8 +57,8 @@ QToolBar#NavigationActivityBar QToolButton { background: transparent; border: 0;
 QToolBar#NavigationActivityBar QToolButton:hover { background: @HOVER@; }
 QToolBar#NavigationActivityBar QToolButton:checked, QToolBar#NavigationActivityBar QToolButton:checked:hover { background: transparent; border-left-color: @ACCENT@; }
 QToolBar#NavigationActivityBar::separator { height: 0; margin: 0; background: transparent; border: 0; }
-QToolBar#NotebookActionBar { background: @PANE_BG@; border: 0; border-bottom: 1px solid @BORDER@; padding: 2px 4px; spacing: 1px; }
-QToolBar#NotebookActionBar QToolButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }
+QToolBar#NotebookActionBar { background: @PANE_BG@; border: 0; border-bottom: 1px solid @BORDER@; padding: 0 4px; spacing: 1px; }
+QToolBar#NotebookActionBar QToolButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; }
 QToolBar#NotebookActionBar QToolButton:hover { background: @HOVER@; border-color: @BORDER@; }
 QToolBar#NotebookActionBar QToolButton:pressed { background: @SELECTION@; }
 QFrame#AiComposerArea { background: @TOOLBAR_BG@; border-top: 1px solid @BORDER@; }
@@ -93,8 +94,22 @@ QLabel#RelationshipGraphTitle { color: @TEXT@; font-family: @SANS@; font-size: @
 QLabel#RelationshipGraphSummary, QLabel#RelationshipGraphEmpty { color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; }
 QLabel#RelationshipGraphEmpty { padding: 24px; }
 QGraphicsView#RelationshipGraphView { background: @EDITOR_BG@; border: 0; }
-QToolButton#RelationshipGraphRefresh { color: @MUTED@; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; }
-QToolButton#RelationshipGraphRefresh:hover { color: @TEXT@; background: @HOVER@; border-color: @BORDER@; }
+QToolButton#RelationshipGraphRefresh,
+QToolButton#RelationshipGraphWebPreview,
+QToolButton#RelationshipGraphNeuralPreview { color: @MUTED@; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; }
+QToolButton#RelationshipGraphRefresh:hover,
+QToolButton#RelationshipGraphWebPreview:hover,
+QToolButton#RelationshipGraphNeuralPreview:hover { color: @TEXT@; background: @HOVER@; border-color: @BORDER@; }
+QWidget#RelationshipGraphWebView { background: @EDITOR_BG@; }
+QWidget#RelationshipGraphWebHeader { background: @HEADER_BG@; border-bottom: 1px solid @BORDER@; min-height: 38px; }
+QLabel#RelationshipGraphWebTitle { color: @TEXT@; font-family: @SANS@; font-size: @BODY_SIZE@; font-weight: 600; }
+QLabel#RelationshipGraphWebSummary { color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; }
+QToolButton#RelationshipGraphNative,
+QToolButton#RelationshipGraphCanvasMode,
+QToolButton#RelationshipGraphNeuralMode { color: @MUTED@; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; }
+QToolButton#RelationshipGraphNative:hover,
+QToolButton#RelationshipGraphCanvasMode:hover,
+QToolButton#RelationshipGraphNeuralMode:hover { color: @TEXT@; background: @HOVER@; border-color: @BORDER@; }
 QWidget#AiExtensionsPage { background: @EDITOR_BG@; }
 QLabel#AiExtensionsTitle { color: @TEXT@; font-family: @SANS@; font-size: @BODY_SIZE@; font-weight: 600; }
 QLabel#AiExtensionsStatus, QLabel#McpRuntimeNotice, QLabel#McpDialogNotice { color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; }

@@ -2,6 +2,7 @@
 
 #include "NotebookRepository.h"
 
+#include <QSet>
 #include <QWidget>
 
 class QAction;
@@ -30,6 +31,8 @@ public:
 
 signals:
     void openNoteRequested(const QString& path);
+    void importNotesRequested();
+    void importFolderRequested();
     void createFolderRequested();
     void createNoteRequested();
     void refreshRequested();
@@ -39,8 +42,14 @@ signals:
 
 private:
     QTreeWidgetItem* findPath(const QString& path) const;
+    void captureExpansionState();
+    void saveExpansionState();
+    void setItemExpanded(QTreeWidgetItem* item, bool expanded);
+    void setAllExpanded(bool expanded);
     void showContextMenu(const QPoint& position);
 
     QToolBar* m_actionBar = nullptr;
     QTreeWidget* m_tree = nullptr;
+    QSet<QString> m_expandedPaths;
+    bool m_hasSavedExpansionState = false;
 };

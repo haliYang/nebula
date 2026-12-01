@@ -277,12 +277,6 @@ int main(int argc, char* argv[])
             action->trigger();
         }
     }
-    if (app.arguments().contains(QStringLiteral("--hide-toolbar"))) {
-        if (QAction* action = window.findChild<QAction*>(
-                QStringLiteral("ToggleToolBarAction"))) {
-            action->trigger();
-        }
-    }
     if (app.arguments().contains(QStringLiteral("--live-mode"))) {
         QTimer::singleShot(420, &window, [&window] {
             if (QAction* action = window.findChild<QAction*>(

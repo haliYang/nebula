@@ -20,3 +20,13 @@ void LivePreviewBridge::cursorChanged(int line, int column)
 {
     emit cursorMoved(line, column);
 }
+
+void LivePreviewBridge::openWikiLink(const QString& target)
+{
+    emit wikiLinkActivated(target);
+}
+
+void LivePreviewBridge::openDocumentLink(const QString& target)
+{
+    emit documentLinkActivated(target);
+}

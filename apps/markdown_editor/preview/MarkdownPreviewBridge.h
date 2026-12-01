@@ -28,6 +28,16 @@ public slots:
         emit morePreviewContentRequested();
     }
 
+    void openWikiLink(const QString& target)
+    {
+        emit wikiLinkActivated(target);
+    }
+
+    void openDocumentLink(const QString& target)
+    {
+        emit documentLinkActivated(target);
+    }
+
     void reportCurrentHeading(int headingIndex)
     {
         emit currentHeadingChanged(headingIndex);
@@ -39,4 +49,6 @@ signals:
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
     void morePreviewContentRequested();
+    void wikiLinkActivated(const QString& target);
+    void documentLinkActivated(const QString& target);
 };

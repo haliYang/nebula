@@ -45,6 +45,7 @@
 #include <QQuickWidget>
 #include <QSignalSpy>
 #include <QSemaphore>
+#include <QSettings>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1687,6 +1688,13 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     notebook.name = QStringLiteral("Notes");
     notebook.rootPath = root;
 
+    QSettings panelSettings;
+    panelSettings.remove(
+        QStringLiteral("notebookPanel/expandedPaths"));
+    panelSettings.remove(
+        QStringLiteral("notebookPanel/expansionStateSaved"));
+    panelSettings.sync();
+
     NotebookPanel panel;
     QVector<QAction*> notebookActions;
     for (int index = 0; index < 5; ++index) {
@@ -1705,7 +1713,7 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     auto* actionBar = panel.findChild<QToolBar*>(
         QStringLiteral("NotebookActionBar"));
     QVERIFY(actionBar);
-    QCOMPARE(actionBar->actions().size(), 5);
+    QCOMPARE(actionBar->actions().size(), 7);
     for (QAction* action : notebookActions) {
         auto* button = qobject_cast<QToolButton*>(
             actionBar->widgetForAction(action));
@@ -1722,6 +1730,57 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
         QStringLiteral("NotebookTree"));
     QVERIFY(tree);
     QVERIFY(panelLayout->indexOf(tree) > 0);
+    QCOMPARE(tree->topLevelItemCount(), 1);
+
+    const QString folderPath =
+        QDir(root).filePath(QStringLiteral("folder"));
+    QVERIFY(QDir().mkpath(folderPath));
+    {
+        QFile note(QDir(folderPath).filePath(
+            QStringLiteral("note.md")));
+        QVERIFY(note.open(QIODevice::WriteOnly | QIODevice::Text));
+        note.write("# Note\n");
+    }
+    panel.refresh({notebook});
+    QTreeWidgetItem* notebookItem = tree->topLevelItem(0);
+    QVERIFY(notebookItem);
+    QVERIFY(notebookItem->childCount() > 0);
+
+    auto* expandButton = panel.findChild<QToolButton*>(
+        QStringLiteral("NotebookExpandAllButton"));
+    QVERIFY(expandButton);
+    expandButton->click();
+    QVERIFY(notebookItem->isExpanded());
+    QVERIFY(notebookItem->child(0)->isExpanded());
+
+    NotebookPanel restoredPanel;
+    restoredPanel.refresh({notebook});
+    auto* restoredTree = restoredPanel.findChild<QTreeWidget*>(
+        QStringLiteral("NotebookTree"));
+    QVERIFY(restoredTree);
+    QVERIFY(restoredTree->topLevelItem(0)->isExpanded());
+    QVERIFY(restoredTree->topLevelItem(0)->child(0)->isExpanded());
+
+    auto* collapseButton = panel.findChild<QToolButton*>(
+        QStringLiteral("NotebookCollapseAllButton"));
+    QVERIFY(collapseButton);
+    collapseButton->click();
+    QVERIFY(!notebookItem->isExpanded());
+    QVERIFY(!notebookItem->child(0)->isExpanded());
+
+    NotebookPanel collapsedPanel;
+    collapsedPanel.refresh({notebook});
+    auto* collapsedTree = collapsedPanel.findChild<QTreeWidget*>(
+        QStringLiteral("NotebookTree"));
+    QVERIFY(collapsedTree);
+    QVERIFY(!collapsedTree->topLevelItem(0)->isExpanded());
+    QVERIFY(!collapsedTree->topLevelItem(0)->child(0)->isExpanded());
+
+    panelSettings.remove(
+        QStringLiteral("notebookPanel/expandedPaths"));
+    panelSettings.remove(
+        QStringLiteral("notebookPanel/expansionStateSaved"));
+    panelSettings.sync();
 }
 
 void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
@@ -1791,6 +1850,7 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
 
     DocumentTabsController tabs(
         &workspace, &conversations, &window, &window);
+    tabs.setAvailableWidth(1200);
     QVERIFY(tabs.newTabButton());
     QSignalSpy newTabSpy(
         &tabs, &DocumentTabsController::newTabRequested);
@@ -1823,7 +1883,13 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
         tabs.addTab(index);
     }
     QCOMPARE(workspace.count(), 6);
-    QCOMPARE(tabs.tabBar()->count(), 4);
+    QCOMPARE(tabs.tabBar()->count(), 6);
+    QVERIFY(tabs.overflowButton()->isHidden());
+
+    tabs.setAvailableWidth(420);
+    const int constrainedTabCount = tabs.tabBar()->count();
+    QVERIFY(constrainedTabCount < workspace.count());
+    QVERIFY(constrainedTabCount >= 2);
     QVERIFY(!tabs.overflowButton()->isHidden());
     QMenu* overflowMenu = tabs.overflowButton()->menu();
     QVERIFY(overflowMenu);
@@ -1834,8 +1900,14 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
 
     tabs.selectTab(5);
-    QCOMPARE(tabs.tabBar()->count(), 4);
-    QCOMPARE(tabs.tabBar()->currentIndex(), 3);
+    QCOMPARE(tabs.tabBar()->count(), constrainedTabCount);
+    QCOMPARE(
+        tabs.tabBar()->currentIndex(),
+        tabs.tabBar()->count() - 1);
+
+    tabs.setAvailableWidth(1200);
+    QCOMPARE(tabs.tabBar()->count(), workspace.count());
+    QVERIFY(tabs.overflowButton()->isHidden());
 }
 
 void MarkdownEditorComponentsTest::buildsEditorViewActions()

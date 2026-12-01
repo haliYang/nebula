@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --bg: #030711;
+      --text: #dffaff;
+      --muted: #7894a9;
+      --cyan: #52f7ff;
+      --violet: #9b7bff;
+      --rose: #ff6fd8;
+      --panel: rgba(6, 17, 30, .68);
+      --border: rgba(102, 226, 255, .19);
+      --accent-soft: rgba(82, 247, 255, .12);
+      --ambient-a: rgba(41, 149, 255, .15);
+      --ambient-b: rgba(155, 123, 255, .13);
+      --ambient-c: rgba(255, 78, 189, .10);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      background:
+        radial-gradient(circle at 18% 18%, var(--ambient-a), transparent 32%),
+        radial-gradient(circle at 82% 28%, var(--ambient-b), transparent 34%),
+        radial-gradient(circle at 50% 100%, var(--ambient-c), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+    canvas.dragging { cursor: grabbing; }
+    .hud {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      z-index: 4;
+      display: flex;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .pill {
+      padding: 7px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: .07em;
+      backdrop-filter: blur(14px);
+    }
+    .pill strong { color: var(--cyan); font-weight: 600; }
+    .hint {
+      position: fixed;
+      left: 20px;
+      bottom: 18px;
+      z-index: 4;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.55;
+      pointer-events: none;
+      backdrop-filter: blur(14px);
+    }
+    .menu {
+      position: fixed;
+      z-index: 8;
+      display: none;
+      min-width: 168px;
+      padding: 6px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(5, 15, 27, .94);
+      box-shadow: 0 18px 55px rgba(0, 0, 0, .5), 0 0 28px var(--accent-soft);
+      backdrop-filter: blur(18px);
+    }
+    .menu.open { display: block; }
+    .menu button {
+      width: 100%;
+      padding: 9px 11px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+    }
+    .menu button:hover { background: var(--accent-soft); }
+    .empty {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: none;
+      place-items: center;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      line-height: 1.8;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="graph"></canvas>
+  <div class="hud">
+    <div class="pill">NODES <strong id="node-count">0</strong></div>
+    <div class="pill">LINKS <strong id="edge-count">0</strong></div>
+    <div class="pill">SCANNED <strong id="scan-count">0</strong></div>
+  </div>
+  <div class="hint">拖动节点调整位置 · 拖动画布平移 · 滚轮缩放 · 双击或右键打开笔记</div>
+  <div class="menu" id="menu"><button id="open-note">打开笔记</button></div>
+  <div class="empty" id="empty">当前笔记暂无可显示的关系。<br>添加双链或 Markdown 相对链接后再刷新。</div>
+  <script>
+    const graphPayload = __NEBULA_GRAPH_DATA__;
+    const graphTheme = __NEBULA_GRAPH_THEME__;
+    const palette = {
+      background: graphTheme.background || "#030711",
+      surface: graphTheme.surface || "#07111f",
+      text: graphTheme.text || "#dffaff",
+      muted: graphTheme.muted || "#7894a9",
+      border: graphTheme.border || "#1b4056",
+      accent: graphTheme.accent || "#52f7ff",
+      accentSecondary: graphTheme.accentSecondary || "#9b7bff"
+    };
+    const darkTheme = graphTheme.dark !== false;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--bg", palette.background);
+    rootStyle.setProperty("--text", palette.text);
+    rootStyle.setProperty("--muted", palette.muted);
+    rootStyle.setProperty("--cyan", palette.accent);
+    rootStyle.setProperty("--violet", palette.accentSecondary);
+    rootStyle.setProperty("--panel", colorWithAlpha(palette.surface, .76));
+    rootStyle.setProperty("--border", colorWithAlpha(palette.border, .72));
+    rootStyle.setProperty("--accent-soft", colorWithAlpha(palette.accent, .14));
+    rootStyle.setProperty("--ambient-a", colorWithAlpha(palette.accent, darkTheme ? .15 : .10));
+    rootStyle.setProperty("--ambient-b", colorWithAlpha(palette.accentSecondary, darkTheme ? .13 : .09));
+    rootStyle.setProperty("--ambient-c", colorWithAlpha(palette.accentSecondary, darkTheme ? .08 : .05));
+    const canvas = document.getElementById("graph");
+    const ctx = canvas.getContext("2d", { alpha: true });
+    const menu = document.getElementById("menu");
+    const openButton = document.getElementById("open-note");
+    const empty = document.getElementById("empty");
+    const nodes = (graphPayload.nodes || []).map(node => ({
+      ...node,
+      x: 0,
+      y: 0,
+      radius: 15 + Math.min(6, node.degree || 0) * 1.4,
+      phase: Math.random() * Math.PI * 2
+    }));
+    const nodeMap = new Map(nodes.map(node => [node.id, node]));
+    const edges = (graphPayload.edges || [])
+      .map(edge => ({ from: nodeMap.get(edge.from), to: nodeMap.get(edge.to) }))
+      .filter(edge => edge.from && edge.to);
+    const neighbors = new Map(nodes.map(node => [node.id, new Set()]));
+    edges.forEach(edge => {
+      neighbors.get(edge.from.id).add(edge.to.id);
+      neighbors.get(edge.to.id).add(edge.from.id);
+    });
+    const camera = { x: 0, y: 0, zoom: 1 };
+    const stars = Array.from({ length: 150 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      size: Math.random() * 1.6 + .35,
+      speed: Math.random() * .000018 + .000004,
+      phase: Math.random() * Math.PI * 2
+    }));
+    let width = 1;
+    let height = 1;
+    let dpr = 1;
+    let hovered = null;
+    let selected = null;
+    let draggingNode = null;
+    let panning = false;
+    let pointerStart = null;
+    let cameraStart = null;
+    let menuNode = null;
+
+    document.getElementById("node-count").textContent = String(nodes.length);
+    document.getElementById("edge-count").textContent = String(edges.length);
+    document.getElementById("scan-count").textContent = String(graphPayload.scannedNotes || nodes.length);
+    empty.style.display = nodes.length ? "none" : "grid";
+
+    function placeInitialNodes() {
+      const current = nodes.find(node => node.current) || nodes[0];
+      if (!current) return;
+      current.x = 0;
+      current.y = 0;
+      const layers = new Map();
+      nodes.filter(node => node !== current).forEach(node => {
+        const depth = Math.max(1, Number(node.depth || 1));
+        if (!layers.has(depth)) layers.set(depth, []);
+        layers.get(depth).push(node);
+      });
+      layers.forEach((layer, depth) => {
+        const radius = 175 + depth * 115;
+        layer.forEach((node, index) => {
+          const angle = Math.PI * 2 * index / layer.length - Math.PI / 2 + depth * .28;
+          node.x = Math.cos(angle) * radius;
+          node.y = Math.sin(angle) * radius;
+        });
+      });
+      const extent = Math.max(
+        240,
+        ...nodes.map(node => Math.hypot(node.x, node.y) + node.radius));
+      camera.zoom = Math.max(
+        .34,
+        Math.min(1.15, Math.min(width, height) * .44 / extent));
+    }
+
+    function resize() {
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function screenToWorld(x, y) {
+      return {
+        x: (x - width / 2 - camera.x) / camera.zoom,
+        y: (y - height / 2 - camera.y) / camera.zoom
+      };
+    }
+
+    function colorWithAlpha(color, alpha) {
+      const match = String(color).match(/^#([0-9a-f]{6})$/i);
+      if (!match) return color;
+      const value = parseInt(match[1], 16);
+      return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+    }
+
+    function nodeAt(x, y) {
+      const world = screenToWorld(x, y);
+      for (let index = nodes.length - 1; index >= 0; index -= 1) {
+        const node = nodes[index];
+        const dx = world.x - node.x;
+        const dy = world.y - node.y;
+        const radius = node.radius + 10 / camera.zoom;
+        if (dx * dx + dy * dy <= radius * radius) return node;
+      }
+      return null;
+    }
+
+    function nodeColor(node, alpha = 1) {
+      if (node.current) {
+        return colorWithAlpha(palette.accentSecondary, alpha);
+      }
+      if (node.depth <= 1) {
+        return colorWithAlpha(palette.accent, alpha);
+      }
+      return colorWithAlpha(palette.accentSecondary, alpha);
+    }
+
+    function drawBackground(time) {
+      ctx.clearRect(0, 0, width, height);
+      const gradient = ctx.createRadialGradient(
+        width * .5, height * .45, 0,
+        width * .5, height * .45, Math.max(width, height) * .72);
+      gradient.addColorStop(0, colorWithAlpha(palette.accent, darkTheme ? .17 : .13));
+      gradient.addColorStop(.52, colorWithAlpha(palette.background, darkTheme ? .1 : .22));
+      gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+
+      stars.forEach(star => {
+        const y = (star.y + time * star.speed) % 1;
+        const alpha = .16 + .42 * (.5 + .5 * Math.sin(time * .0013 + star.phase));
+        ctx.beginPath();
+        ctx.fillStyle = colorWithAlpha(
+          darkTheme ? palette.text : palette.accent, alpha);
+        ctx.arc(star.x * width, y * height, star.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function drawEdge(edge, time) {
+      const focus = hovered || selected;
+      const related = !focus || focus === edge.from || focus === edge.to;
+      ctx.beginPath();
+      ctx.moveTo(edge.from.x, edge.from.y);
+      const bend = 12 + ((edge.from.phase + edge.to.phase) % 16);
+      ctx.quadraticCurveTo(
+        (edge.from.x + edge.to.x) / 2,
+        (edge.from.y + edge.to.y) / 2 - bend,
+        edge.to.x,
+        edge.to.y);
+      ctx.lineWidth = related ? 1.25 : .7;
+      ctx.strokeStyle = related
+        ? (focus ? colorWithAlpha(palette.accent, .74)
+                 : colorWithAlpha(palette.accent, .3))
+        : colorWithAlpha(palette.muted, .09);
+      ctx.setLineDash([5, 13]);
+      ctx.lineDashOffset = -time * .025;
+      ctx.shadowBlur = related && focus ? 12 : 4;
+      ctx.shadowColor = colorWithAlpha(palette.accent, .48);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+    }
+
+    function drawNode(node, time) {
+      const focus = hovered || selected;
+      const related = !focus || focus === node || neighbors.get(focus.id)?.has(node.id);
+      const pulse = 1 + Math.sin(time * .0018 + node.phase) * .055;
+      const radius = node.radius * pulse;
+      const alpha = related ? 1 : .18;
+      const color = nodeColor(node);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowBlur = node.current || node === hovered ? 28 : 14;
+      ctx.shadowColor = nodeColor(node);
+      const gradient = ctx.createRadialGradient(
+        node.x - radius * .28, node.y - radius * .34, radius * .08,
+        node.x, node.y, radius * 1.6);
+      gradient.addColorStop(0, "rgba(255, 255, 255, .95)");
+      gradient.addColorStop(.22, color);
+      gradient.addColorStop(.58, nodeColor(node, .32));
+      gradient.addColorStop(1, "rgba(2, 10, 18, .02)");
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, radius * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = node.current
+        ? colorWithAlpha(palette.accentSecondary, .2)
+        : colorWithAlpha(palette.surface, .76);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = node.current || node === hovered ? 2.2 : 1.35;
+      ctx.stroke();
+      if (node === selected) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 255, 255, .5)";
+        ctx.setLineDash([3, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const showLabel = node.current || node === hovered
+        || node === selected || camera.zoom >= 1.2
+        || (node.degree || 0) >= 2;
+      if (showLabel) {
+        ctx.font = `${node.current ? 600 : 500} ${node.current ? 13 : 12}px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = related
+          ? colorWithAlpha(palette.text, .94)
+          : colorWithAlpha(palette.muted, .2);
+        const label = node.title.length > 24 ? node.title.slice(0, 23) + "…" : node.title;
+        ctx.fillText(label, node.x, node.y + radius + 8);
+        if (node.degree > 0 || node.current) {
+          ctx.font = `10px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
+          ctx.fillStyle = related
+            ? colorWithAlpha(palette.muted, .82)
+            : colorWithAlpha(palette.muted, .13);
+          ctx.fillText(`${node.degree || 0} links`, node.x, node.y + radius + 25);
+        }
+      }
+      ctx.restore();
+    }
+
+    function render(time) {
+      drawBackground(time);
+      ctx.save();
+      ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
+      ctx.scale(camera.zoom, camera.zoom);
+      edges.forEach(edge => drawEdge(edge, time));
+      nodes.forEach(node => drawNode(node, time));
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    function hideMenu() {
+      menu.classList.remove("open");
+      menuNode = null;
+    }
+
+    function openNode(node) {
+      if (!node || !node.path) return;
+      window.location.href =
+        "nebula-graph-open:" + encodeURIComponent(node.path);
+    }
+
+    canvas.addEventListener("pointerdown", event => {
+      hideMenu();
+      const node = nodeAt(event.clientX, event.clientY);
+      pointerStart = { x: event.clientX, y: event.clientY };
+      if (node) {
+        draggingNode = node;
+        selected = node;
+      } else {
+        panning = true;
+        cameraStart = { x: camera.x, y: camera.y };
+        canvas.classList.add("dragging");
+      }
+      canvas.setPointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener("pointermove", event => {
+      const node = nodeAt(event.clientX, event.clientY);
+      hovered = node;
+      if (draggingNode && pointerStart) {
+        const world = screenToWorld(event.clientX, event.clientY);
+        draggingNode.x = world.x;
+        draggingNode.y = world.y;
+      } else if (panning && cameraStart && pointerStart) {
+        camera.x = cameraStart.x + event.clientX - pointerStart.x;
+        camera.y = cameraStart.y + event.clientY - pointerStart.y;
+      }
+    });
+
+    function finishPointer(event) {
+      draggingNode = null;
+      panning = false;
+      pointerStart = null;
+      cameraStart = null;
+      canvas.classList.remove("dragging");
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    }
+    canvas.addEventListener("pointerup", finishPointer);
+    canvas.addEventListener("pointercancel", finishPointer);
+
+    canvas.addEventListener("dblclick", event => {
+      const node = nodeAt(event.clientX, event.clientY);
+      if (node) openNode(node);
+    });
+
+    canvas.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      const node = nodeAt(event.clientX, event.clientY);
+      if (!node) {
+        hideMenu();
+        return;
+      }
+      selected = node;
+      menuNode = node;
+      menu.style.left = `${event.clientX}px`;
+      menu.style.top = `${event.clientY}px`;
+      menu.classList.add("open");
+    });
+
+    openButton.addEventListener("click", () => {
+      const node = menuNode;
+      hideMenu();
+      openNode(node);
+    });
+
+    document.addEventListener("pointerdown", event => {
+      if (!menu.contains(event.target) && event.target !== canvas) hideMenu();
+    });
+
+    canvas.addEventListener("wheel", event => {
+      event.preventDefault();
+      const before = screenToWorld(event.clientX, event.clientY);
+      const nextZoom = Math.max(.28, Math.min(2.8, camera.zoom * (event.deltaY < 0 ? 1.1 : .9)));
+      camera.zoom = nextZoom;
+      camera.x = event.clientX - width / 2 - before.x * nextZoom;
+      camera.y = event.clientY - height / 2 - before.y * nextZoom;
+    }, { passive: false });
+
+    window.addEventListener("resize", resize);
+    resize();
+    placeInitialNodes();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>

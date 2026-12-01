@@ -23,6 +23,7 @@ public:
     void applyNumberedList();
     void insertCodeBlock();
     void insertLink();
+    void insertWikiLink();
     void insertImage(const QString& currentDocumentPath);
     void insertTable();
     void insertHorizontalRule();

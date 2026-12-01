@@ -92,6 +92,16 @@ FormattingToolBar::FormattingToolBar(
     connect(m_linkAction, &QAction::triggered,
             m_commands, &MarkdownEditorCommands::insertLink);
 
+    m_wikiLinkAction = addIconAction(
+        tr("双链"),
+        tr("插入知识库双链 (Ctrl+Alt+K)"),
+        QStringLiteral(
+            "ic_fluent_arrow_bidirectional_left_right_20_regular"));
+    m_wikiLinkAction->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K));
+    connect(m_wikiLinkAction, &QAction::triggered,
+            m_commands, &MarkdownEditorCommands::insertWikiLink);
+
     m_imageAction = addIconAction(
         tr("图片"), tr("插入本地图片 (Ctrl+Shift+I)"),
         QStringLiteral("ic_fluent_image_20_regular"));
@@ -202,6 +212,10 @@ QAction* FormattingToolBar::italicAction() const { return m_italicAction; }
 QAction* FormattingToolBar::strikeAction() const { return m_strikeAction; }
 QAction* FormattingToolBar::inlineCodeAction() const { return m_inlineCodeAction; }
 QAction* FormattingToolBar::linkAction() const { return m_linkAction; }
+QAction* FormattingToolBar::wikiLinkAction() const
+{
+    return m_wikiLinkAction;
+}
 QAction* FormattingToolBar::imageAction() const { return m_imageAction; }
 QAction* FormattingToolBar::quoteAction() const { return m_quoteAction; }
 QAction* FormattingToolBar::bulletAction() const { return m_bulletAction; }

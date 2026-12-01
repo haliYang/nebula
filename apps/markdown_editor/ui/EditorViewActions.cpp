@@ -132,8 +132,8 @@ EditorViewActions::EditorViewActions(QObject* parent)
         return action;
     };
     m_notebooksNavAction = addNavigationAction(
-        tr("笔记本"), QStringLiteral("NotebooksNavAction"),
-        tr("显示笔记本结构"), 0);
+        tr("知识库"), QStringLiteral("NotebooksNavAction"),
+        tr("显示知识库结构"), 0);
     m_notebooksNavAction->setChecked(true);
     m_outlineNavAction = addIconAction(
         tr("大纲"),
@@ -178,18 +178,6 @@ EditorViewActions::EditorViewActions(QObject* parent)
     connect(m_aiExtensionsAction, &QAction::triggered,
             this, &EditorViewActions::aiExtensionsRequested);
 
-    m_toolBarAction = new QAction(tr("上方快捷行为栏"), this);
-    m_toolBarAction->setObjectName(
-        QStringLiteral("ToggleToolBarAction"));
-    m_toolBarAction->setCheckable(true);
-    m_toolBarAction->setChecked(true);
-    m_toolBarAction->setToolTip(
-        tr("显示或隐藏上方快捷行为栏 (Ctrl+Shift+T)"));
-    m_toolBarAction->setShortcut(
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
-    connect(m_toolBarAction, &QAction::toggled,
-            this, &EditorViewActions::toolBarToggled);
-
     m_wrapAction = new QAction(tr("自动换行"), this);
     m_wrapAction->setCheckable(true);
     m_wrapAction->setChecked(true);
@@ -210,7 +198,6 @@ QAction* EditorViewActions::renderQmlAction() const { return m_renderQmlAction; 
 QAction* EditorViewActions::navigationBarAction() const { return m_navigationBarAction; }
 QAction* EditorViewActions::outlineAction() const { return m_outlineAction; }
 QAction* EditorViewActions::openDocumentsAction() const { return m_openDocumentsAction; }
-QAction* EditorViewActions::toolBarAction() const { return m_toolBarAction; }
 QAction* EditorViewActions::wrapAction() const { return m_wrapAction; }
 QAction* EditorViewActions::settingsAction() const { return m_settingsAction; }
 QAction* EditorViewActions::relationshipGraphAction() const { return m_relationshipGraphAction; }

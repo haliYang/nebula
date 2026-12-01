@@ -41,6 +41,8 @@ signals:
     void textChanged(
         const QString& stateId, const QString& text);
     void cursorMoved(int line, int column);
+    void wikiLinkActivated(const QString& target);
+    void documentLinkActivated(const QString& target);
 
 private:
     void sendDocument();

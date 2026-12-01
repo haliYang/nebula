@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.4.0 - 2026-12-01
+
+### Markdown Editor
+
+- Added clickable wiki-link navigation across editor previews, aliases,
+  relative targets, heading fragments, Ctrl+click source navigation,
+  missing-note creation, and code-aware link parsing shared with the graph.
+- Added standard Markdown document-link navigation for relative paths and
+  heading fragments in previews and source editors.
+- Added independently draggable relationship-graph nodes with live edge
+  updates, double-click opening, and an open-note context menu.
+- Added canvas panning from empty space or with the middle mouse button.
+- Added an experimental local WebEngine Canvas graph preview with animated
+  starfield, glowing nodes, flowing links, camera pan/zoom, and node dragging,
+  switchable from the native relationship graph.
+- Replaced the lightweight graph animation with a React/Vite
+  `neural-creator-dashboard` derivation, retaining its orb, jellyfish,
+  spring-driven scene transitions, neural canvas, detail analysis, and note
+  navigation.
+- Added runtime switching between native Qt, Canvas, and React neural graph
+  views; capped large fan-out lists so tentacle connections stay visible.
+- Added knowledge-base file and folder imports with multi-file selection,
+  recursive folder copying, conflict-safe naming, and content preservation.
+- Added persistent knowledge-tree expansion state, compact expand/collapse
+  controls, double-click expansion, and theme-aware branch indicators.
+- Replaced the fixed four-tab strip with width-aware tab allocation while
+  keeping title-bar actions fixed and moving overflow tabs into a menu.
+- Removed the title-bar visibility toggle and restored the title bar after
+  legacy hidden-state sessions.
+- Fixed title-bar layout loss and mouse-position drift while restoring a
+  maximized window by drag or double-click.
+
 ## v1.3.0 - 2026-11-30
 
 ### Markdown Editor

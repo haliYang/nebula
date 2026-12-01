@@ -12,6 +12,12 @@
         <file>resources/preview/qt-template.html</file>
         <file>resources/preview/web-enhancement.js</file>
         <file>resources/preview/web-fast.js</file>
+        <file>resources/relationship-graph/relationship-graph.html</file>
+        <file>resources/relationship-graph/media/orb.jpg</file>
+        <file>resources/relationship-graph/media/orb.mp4</file>
+        <file>resources/relationship-graph/media/jellyfish.jpg</file>
+        <file>resources/relationship-graph/media/jellyfish.mp4</file>
+        <file>resources/neural-dashboard/index.html</file>
         <file>resources/welcome.md</file>
         <file>README.md</file>
         <file>resources/skills/technical-document-review/manifest.json</file>

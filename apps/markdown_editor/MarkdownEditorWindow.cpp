@@ -25,6 +25,7 @@
 #include "preview/OutlineParser.h"
 #include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
+#include "preview/RelationshipGraphWebView.h"
 #include "preview/WebPreviewController.h"
 #include "ui/EditorViewActions.h"
 #include "ui/WindowChrome.h"
@@ -501,15 +502,6 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                         visible);
                 }
             });
-    connect(m_viewActions, &EditorViewActions::toolBarToggled,
-            this, [this](bool visible) {
-                if (m_mainToolBar) {
-                    m_mainToolBar->setVisible(visible);
-                    QTimer::singleShot(
-                        0, this,
-                        &MarkdownEditorWindow::updateDocumentTabAlignment);
-                }
-            });
     connect(m_viewActions, &EditorViewActions::wrapToggled,
             this, [this](bool enabled) {
                 m_editor->setLineWrapMode(
@@ -757,7 +749,8 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
             && m_previewCoordinator->backend()
                 == MarkdownRenderer::Backend::WebEngine) {
             m_previewCoordinator->startFastPreviewFromSource(
-                content,
+                Nebula::RelationshipGraph::WikiLink::
+                    renderAsMarkdownLinks(content),
                 content.size() <= kAutomaticPreviewCharacterLimit,
                 renderOptions());
         }
@@ -859,6 +852,13 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
 
 void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
 {
+    QString wikiTarget;
+    QString wikiFragment;
+    if (Nebula::RelationshipGraph::WikiLink::decodeUrl(
+            url, &wikiTarget, &wikiFragment)) {
+        openWikiLink(wikiTarget, wikiFragment);
+        return;
+    }
     const QString scheme = url.scheme().toLower();
     if (scheme == QStringLiteral("http")
         || scheme == QStringLiteral("https")) {
@@ -867,7 +867,218 @@ void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
                && url.toString().startsWith(QLatin1Char('#'))
                && isPreviewVisible()) {
         m_previewCoordinator->openInternalAnchor(url.fragment());
+    } else {
+        openDocumentLink(url.toString(QUrl::FullyEncoded));
     }
+}
+
+void MarkdownEditorWindow::openDocumentLink(
+    const QString& target)
+{
+    QString fragment;
+    const QString path =
+        Nebula::RelationshipGraph::MarkdownLink::resolveLocalPath(
+            m_documentWorkspace->currentFilePath(),
+            target, &fragment);
+    if (path.isEmpty()) {
+        if (target.trimmed().startsWith(QLatin1Char('#'))) {
+            revealWikiLinkHeading(
+                QUrl(target).fragment());
+        } else {
+            statusBar()->showMessage(
+                tr("单链目标不存在：%1").arg(target), 3000);
+        }
+        return;
+    }
+    if (!openMarkdownFile(path)) {
+        statusBar()->showMessage(
+            tr("无法打开单链文档：%1").arg(path), 3000);
+        return;
+    }
+    if (!fragment.trimmed().isEmpty()) {
+        QTimer::singleShot(0, this, [this, fragment] {
+            revealWikiLinkHeading(fragment);
+        });
+    }
+}
+
+void MarkdownEditorWindow::openWikiLink(
+    const QString& target,
+    const QString& fragment)
+{
+    const QString sourcePath =
+        m_documentWorkspace->currentFilePath();
+    QString path =
+        Nebula::RelationshipGraph::WikiLink::resolve(
+            sourcePath, target, notebookRootPaths());
+    if (path.isEmpty()) {
+        const QString cleanTarget =
+            target.section(QLatin1Char('#'), 0, 0).trimmed();
+        const auto choice = QMessageBox::question(
+            this,
+            tr("双链目标不存在"),
+            tr("知识库中找不到“%1”。\n\n要新建这篇笔记吗？")
+                .arg(cleanTarget),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::Yes);
+        if (choice != QMessageBox::Yes) {
+            return;
+        }
+
+        const QFileInfo targetInfo(cleanTarget);
+        if (cleanTarget.isEmpty() || targetInfo.isAbsolute()) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标：%1").arg(cleanTarget), 3000);
+            return;
+        }
+
+        QString root = notebookRootForPath(sourcePath);
+        if (root.isEmpty()) {
+            root = notebookRootPaths().value(0);
+        }
+        if (root.isEmpty()) {
+            statusBar()->showMessage(
+                tr("请先添加知识库，再创建双链笔记。"), 3000);
+            return;
+        }
+
+        const QString relativeTarget =
+            QDir::fromNativeSeparators(cleanTarget);
+        const QString sourceDirectory =
+            sourcePath.isEmpty()
+                ? root : QFileInfo(sourcePath).absolutePath();
+        const QString baseDirectory =
+            relativeTarget.contains(QLatin1Char('/'))
+                ? root : sourceDirectory;
+        QString newPath = QDir::cleanPath(
+            QDir(baseDirectory).filePath(relativeTarget));
+        const QString cleanRoot = QDir::cleanPath(root);
+        if (QFileInfo(newPath).suffix().isEmpty()) {
+            newPath += QStringLiteral(".md");
+        }
+#ifdef Q_OS_WIN
+        constexpr Qt::CaseSensitivity pathSensitivity =
+            Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity pathSensitivity =
+            Qt::CaseSensitive;
+#endif
+        if (newPath != cleanRoot
+            && !newPath.startsWith(
+                cleanRoot + QLatin1Char('/'),
+                pathSensitivity)) {
+            statusBar()->showMessage(
+                tr("双链目标超出了知识库目录范围。"), 3000);
+            return;
+        }
+        if (!QDir().mkpath(QFileInfo(newPath).absolutePath())) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标目录。"), 3000);
+            return;
+        }
+
+        QSaveFile file(newPath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标：%1").arg(file.errorString()),
+                3000);
+            return;
+        }
+        const QString title = QFileInfo(newPath).completeBaseName();
+        file.write(tr("# %1\n\n").arg(title).toUtf8());
+        if (!file.commit()) {
+            statusBar()->showMessage(
+                tr("无法保存双链目标：%1").arg(file.errorString()),
+                3000);
+            return;
+        }
+        path = newPath;
+        refreshNotebookTree();
+    }
+
+    if (!openMarkdownFile(path)) {
+        statusBar()->showMessage(
+            tr("无法打开双链笔记：%1").arg(path), 3000);
+        return;
+    }
+    if (!fragment.trimmed().isEmpty()) {
+        QTimer::singleShot(0, this, [this, fragment] {
+            revealWikiLinkHeading(fragment);
+        });
+    }
+}
+
+void MarkdownEditorWindow::revealWikiLinkHeading(
+    const QString& fragment)
+{
+    updateHeadingOutline();
+    const QString wanted = fragment.trimmed();
+    auto normalized = [](QString value) {
+        value = value.trimmed().toLower();
+        value.remove(
+            QRegularExpression(QStringLiteral(
+                "[\\s\\-_`*#]+")));
+        return value;
+    };
+    const QString wantedKey = normalized(wanted);
+    const MarkdownOutline::Entry* match = nullptr;
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
+        if (entry.text.trimmed().compare(
+                wanted, Qt::CaseInsensitive) == 0) {
+            match = &entry;
+            break;
+        }
+        if (!wantedKey.isEmpty()
+            && normalized(entry.text) == wantedKey) {
+            match = &entry;
+            break;
+        }
+    }
+    if (!match) {
+        statusBar()->showMessage(
+            tr("未找到双链标题：%1").arg(fragment), 2500);
+        return;
+    }
+
+    const QTextBlock block =
+        m_editor->document()->findBlockByNumber(match->line);
+    if (block.isValid()) {
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        m_editor->setTextCursor(cursor);
+        m_editor->centerCursor();
+    }
+    jumpPreviewToHeading(match->index, match->text);
+}
+
+QString MarkdownEditorWindow::notebookRootForPath(
+    const QString& path) const
+{
+    if (path.isEmpty()) {
+        return QString();
+    }
+    const QString canonical =
+        QFileInfo(path).canonicalFilePath().isEmpty()
+            ? QDir::cleanPath(QFileInfo(path).absoluteFilePath())
+            : QDir::cleanPath(QFileInfo(path).canonicalFilePath());
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity pathSensitivity =
+        Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity pathSensitivity =
+        Qt::CaseSensitive;
+#endif
+    for (const NotebookInfo& notebook :
+         m_notebookRepository.notebooks()) {
+        const QString root = QDir::cleanPath(notebook.rootPath);
+        if (canonical.compare(root, pathSensitivity) == 0
+            || canonical.startsWith(
+                root + QLatin1Char('/'),
+                pathSensitivity)) {
+            return notebook.rootPath;
+        }
+    }
+    return QString();
 }
 
 void MarkdownEditorWindow::copyPreviewText(const QString& text)
@@ -940,6 +1151,41 @@ bool MarkdownEditorWindow::nativeEvent(
 bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type eventType = event->type();
+    if (m_editor
+        && (watched == m_editor || watched == m_editor->viewport())
+        && eventType == QEvent::MouseButtonPress) {
+        const auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton
+            && mouseEvent->modifiers().testFlag(Qt::ControlModifier)) {
+            const QTextCursor cursor =
+                m_editor->cursorForPosition(mouseEvent->pos());
+            const QTextBlock block = cursor.block();
+            const QVector<Nebula::RelationshipGraph::WikiLink::Reference>
+                references = Nebula::RelationshipGraph::WikiLink::parse(
+                    block.text());
+            const int column = cursor.positionInBlock();
+            for (const auto& reference : references) {
+                if (column >= reference.start
+                    && column <= reference.start + reference.length) {
+                    openWikiLink(
+                        reference.target, reference.fragment);
+                    return true;
+                }
+            }
+            const QVector<
+                Nebula::RelationshipGraph::MarkdownLink::Reference>
+                documentLinks =
+                    Nebula::RelationshipGraph::MarkdownLink::parse(
+                        block.text());
+            for (const auto& reference : documentLinks) {
+                if (column >= reference.start
+                    && column <= reference.start + reference.length) {
+                    openDocumentLink(reference.target);
+                    return true;
+                }
+            }
+        }
+    }
     if (eventType == QEvent::Resize
         && (watched == m_notebookDock || watched == m_aiDock)) {
         QTimer::singleShot(
@@ -1173,10 +1419,10 @@ void MarkdownEditorWindow::createActions()
         closeDocumentTab(m_documentWorkspace->currentIndex());
     });
 
-    m_newNotebookAction = new QAction(tr("新建笔记本..."), this);
+    m_newNotebookAction = new QAction(tr("新建知识库..."), this);
     connect(m_newNotebookAction, &QAction::triggered,
             this, [this] { m_notebookWorkflow->createNotebook(); });
-    m_addNotebookAction = new QAction(tr("从文件夹添加笔记本..."), this);
+    m_addNotebookAction = new QAction(tr("从文件夹添加知识库..."), this);
     connect(m_addNotebookAction, &QAction::triggered,
             this, [this] { m_notebookWorkflow->addExistingNotebook(); });
     m_newNotebookFolderAction = new QAction(tr("新建文件夹..."), this);
@@ -1187,7 +1433,7 @@ void MarkdownEditorWindow::createActions()
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
     connect(m_newNotebookNoteAction, &QAction::triggered,
             this, [this] { m_notebookWorkflow->createNote(); });
-    m_refreshNotebooksAction = new QAction(tr("刷新笔记本结构"), this);
+    m_refreshNotebooksAction = new QAction(tr("刷新知识库结构"), this);
     connect(m_refreshNotebooksAction, &QAction::triggered,
             this, &MarkdownEditorWindow::refreshNotebookTree);
     m_devToolsAction = new QAction(tr("WebEngine 开发者工具"), this);
@@ -1280,8 +1526,6 @@ void MarkdownEditorWindow::createMenus()
     viewMenu->addAction(m_viewActions->outlineNavAction());
     viewMenu->addAction(m_viewActions->openDocumentsAction());
     viewMenu->addSeparator();
-    viewMenu->addAction(m_viewActions->toolBarAction());
-    viewMenu->addSeparator();
     m_viewModeMenu = viewMenu->addMenu(tr("查看模式"));
     m_viewModeMenu->setObjectName(
         QStringLiteral("ViewModeMenu"));
@@ -1346,7 +1590,34 @@ void MarkdownEditorWindow::createToolBars()
     auto* fileToolBar = new MarkdownWindowTitleBar(this);
     addToolBar(Qt::TopToolBarArea, fileToolBar);
     m_mainToolBar = fileToolBar;
+    connect(
+        fileToolBar, &MarkdownWindowTitleBar::windowRestoreStarted,
+        this, [this] {
+            if (m_documentTabsController) {
+                m_documentTabsController->setAvailableWidth(180);
+            }
+            if (m_documentTabsLeftSpacer) {
+                m_documentTabsLeftSpacer->setFixedWidth(0);
+            }
+            if (m_mainToolBar) {
+                m_mainToolBar->show();
+            }
+        });
+    connect(
+        fileToolBar, &MarkdownWindowTitleBar::windowGeometrySettled,
+        this, [this] {
+            updateDocumentTabAlignment();
+            QTimer::singleShot(
+                0, this,
+                &MarkdownEditorWindow::updateDocumentTabAlignment);
+            QTimer::singleShot(
+                60, this,
+                &MarkdownEditorWindow::updateDocumentTabAlignment);
+        });
     fileToolBar->setObjectName(QStringLiteral("FileToolBar"));
+    fileToolBar->toggleViewAction()->setVisible(false);
+    fileToolBar->toggleViewAction()->setEnabled(false);
+    fileToolBar->show();
     fileToolBar->setMovable(false);
     fileToolBar->setFloatable(false);
     fileToolBar->setFixedHeight(34);
@@ -1435,10 +1706,30 @@ void MarkdownEditorWindow::createToolBars()
         QSizePolicy::Expanding, QSizePolicy::Preferred);
     fileToolBar->addWidget(titleBarSpacer);
 
-    QToolButton* newTabButton =
-        m_documentTabsController->newTabButton();
-    newTabButton->setParent(fileToolBar);
-    fileToolBar->addWidget(newTabButton);
+    // “新建标签页”仍可通过菜单和快捷键使用；标题栏不再展示独立按钮。
+    m_documentTabsController->newTabButton()->hide();
+
+    m_viewModeMenuButton = new QToolButton(fileToolBar);
+    m_viewModeMenuButton->setObjectName(
+        QStringLiteral("ViewModeTitleBarButton"));
+    m_viewModeMenuButton->setAutoRaise(true);
+    m_viewModeMenuButton->setIcon(themedIcon(
+        QStringLiteral(
+            "ic_fluent_layout_column_two_20_regular"),
+        16));
+    m_viewModeMenuButton->setIconSize(QSize(16, 16));
+    m_viewModeMenuButton->setFixedSize(34, 34);
+    m_viewModeMenuButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_viewModeMenuButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_viewModeMenuButton->setMenu(m_viewModeMenu);
+    m_viewModeMenuButton->setAccessibleName(
+        tr("查看模式"));
+    m_viewModeMenuButton->setToolTip(
+        tr("选择查看模式"));
+    updateViewModeMenuButton();
+    fileToolBar->addWidget(m_viewModeMenuButton);
 
     auto* openDocumentsButton = new QToolButton(fileToolBar);
     openDocumentsButton->setDefaultAction(
@@ -1564,7 +1855,7 @@ void MarkdownEditorWindow::createOutlineDock()
     };
 
     m_notebookDock = createNavigationDock(
-        tr("笔记本"), QStringLiteral("NotebookDock"));
+        tr("知识库"), QStringLiteral("NotebookDock"));
     m_dockSeparatorHighlight = new QFrame(this);
     m_dockSeparatorHighlight->setObjectName(
         QStringLiteral("DockSeparatorHighlight"));
@@ -1610,6 +1901,10 @@ void MarkdownEditorWindow::createOutlineDock()
             m_notebookWorkflow, &NotebookWorkflow::createFolder);
     connect(m_notebookPanel, &NotebookPanel::createNoteRequested,
             m_notebookWorkflow, &NotebookWorkflow::createNote);
+    connect(m_notebookPanel, &NotebookPanel::importNotesRequested,
+            m_notebookWorkflow, &NotebookWorkflow::importNotes);
+    connect(m_notebookPanel, &NotebookPanel::importFolderRequested,
+            m_notebookWorkflow, &NotebookWorkflow::importFolder);
     connect(m_notebookPanel, &NotebookPanel::refreshRequested,
             this, &MarkdownEditorWindow::refreshNotebookTree);
     connect(m_notebookPanel, &NotebookPanel::openLocationRequested,
@@ -1767,7 +2062,7 @@ void MarkdownEditorWindow::loadNotebooks()
     if (!m_notebookRepository.load(tr("我的笔记"), &error)
         && !error.isEmpty()) {
         statusBar()->showMessage(
-            tr("笔记本加载失败：%1").arg(error), 5000);
+            tr("知识库加载失败：%1").arg(error), 5000);
     }
     refreshNotebookTree();
 }
@@ -1777,7 +2072,7 @@ void MarkdownEditorWindow::saveNotebooks()
     QString error;
     if (!m_notebookRepository.save(&error) && !error.isEmpty()) {
         statusBar()->showMessage(
-            tr("笔记本保存失败：%1").arg(error), 5000);
+            tr("知识库保存失败：%1").arg(error), 5000);
     }
 }
 
@@ -2118,7 +2413,77 @@ void MarkdownEditorWindow::refreshRelationshipGraph()
         notebookRootPaths());
     m_relationshipGraphWidget->refresh(
         m_relationshipGraphSourcePath);
+    if (m_relationshipGraphWebActive
+        && m_relationshipGraphWebView) {
+        m_relationshipGraphWebView->render(
+            m_relationshipGraphWidget->snapshot(),
+            m_relationshipGraphSourcePath,
+            relationshipGraphTheme());
+    }
     updateDocumentStatus();
+}
+
+void MarkdownEditorWindow::setRelationshipGraphViewMode(int mode)
+{
+    m_relationshipGraphWebMode = qBound(0, mode, 2);
+    m_relationshipGraphWebActive =
+        m_relationshipGraphWebMode != 0;
+    updateActiveDocumentLayout();
+    if (m_relationshipGraphWebActive
+        && m_relationshipGraphWebView) {
+        m_relationshipGraphWebView->setViewMode(
+            m_relationshipGraphWebMode);
+        refreshRelationshipGraph();
+    }
+}
+
+QJsonObject MarkdownEditorWindow::relationshipGraphTheme() const
+{
+    QJsonObject result;
+    result.insert(QStringLiteral("dark"), m_darkTheme);
+    result.insert(
+        QStringLiteral("background"),
+        themeColor(
+            QStringLiteral("appBackground"),
+            m_darkTheme ? QStringLiteral("#030711")
+                        : QStringLiteral("#edf7fb")).name());
+    result.insert(
+        QStringLiteral("surface"),
+        themeColor(
+            QStringLiteral("appSurface"),
+            m_darkTheme ? QStringLiteral("#07111f")
+                        : QStringLiteral("#f8fcff")).name());
+    result.insert(
+        QStringLiteral("text"),
+        themeColor(
+            QStringLiteral("appText"),
+            m_darkTheme ? QStringLiteral("#dffaff")
+                        : QStringLiteral("#173247")).name());
+    result.insert(
+        QStringLiteral("muted"),
+        themeColor(
+            QStringLiteral("appTextMuted"),
+            m_darkTheme ? QStringLiteral("#7894a9")
+                        : QStringLiteral("#648197")).name());
+    result.insert(
+        QStringLiteral("border"),
+        themeColor(
+            QStringLiteral("appBorder"),
+            m_darkTheme ? QStringLiteral("#1b4056")
+                        : QStringLiteral("#bad8e7")).name());
+    result.insert(
+        QStringLiteral("accent"),
+        themeColor(
+            QStringLiteral("appAccent"),
+            m_darkTheme ? QStringLiteral("#52f7ff")
+                        : QStringLiteral("#087e9b")).name());
+    result.insert(
+        QStringLiteral("accentSecondary"),
+        themeColor(
+            QStringLiteral("appCodeText"),
+            m_darkTheme ? QStringLiteral("#9b7bff")
+                        : QStringLiteral("#7651cf")).name());
+    return result;
 }
 
 void MarkdownEditorWindow::refreshAiExtensions()
@@ -2534,6 +2899,19 @@ void MarkdownEditorWindow::createWorkspace()
                             .arg(column));
                 }
             });
+    connect(
+        m_liveEditor,
+        &WebEngineMarkdownEditor::wikiLinkActivated,
+        this, [this](const QString& target) {
+            openWikiLink(
+                target.section(QLatin1Char('#'), 0, 0).trimmed(),
+                target.section(
+                    QLatin1Char('#'), 1).trimmed());
+        });
+    connect(
+        m_liveEditor,
+        &WebEngineMarkdownEditor::documentLinkActivated,
+        this, &MarkdownEditorWindow::openDocumentLink);
     connect(m_liveEditor, &WebEngineMarkdownEditor::ready,
             this, [this] {
                 if (m_layoutMode == LayoutMode::Live) {
@@ -2568,6 +2946,22 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_previewCoordinator,
             &PreviewCoordinator::mermaidExportRequested,
             this, &MarkdownEditorWindow::exportMermaidSvg);
+    connect(m_previewCoordinator,
+            &PreviewCoordinator::linkActivated,
+            this, &MarkdownEditorWindow::openPreviewLink);
+    connect(
+        m_previewCoordinator,
+        &PreviewCoordinator::wikiLinkActivated,
+        this, [this](const QString& target) {
+            openWikiLink(
+                target.section(QLatin1Char('#'), 0, 0).trimmed(),
+                target.section(
+                    QLatin1Char('#'), 1).trimmed());
+        });
+    connect(
+        m_previewCoordinator,
+        &PreviewCoordinator::documentLinkActivated,
+        this, &MarkdownEditorWindow::openDocumentLink);
     m_editorStack->addWidget(m_editor);
     m_editorStack->addWidget(m_liveEditor->widget());
     m_editorStack->setCurrentWidget(m_editor);
@@ -2593,6 +2987,38 @@ void MarkdownEditorWindow::createWorkspace()
                     tr("无法打开关系笔记：%1").arg(path), 3000);
             }
         });
+    connect(
+        m_relationshipGraphWidget,
+        &Nebula::RelationshipGraph::GraphWidget::webPreviewRequested,
+        this, [this] { setRelationshipGraphViewMode(1); });
+    connect(
+        m_relationshipGraphWidget,
+        &Nebula::RelationshipGraph::GraphWidget::neuralPreviewRequested,
+        this, [this] { setRelationshipGraphViewMode(2); });
+    m_relationshipGraphWebView =
+        new RelationshipGraphWebView(this);
+    m_relationshipGraphWebView->hide();
+    connect(
+        m_relationshipGraphWebView,
+        &RelationshipGraphWebView::noteActivated,
+        this, [this](const QString& path) {
+            if (!openMarkdownFile(path)) {
+                statusBar()->showMessage(
+                    tr("无法打开关系笔记：%1").arg(path), 3000);
+            }
+        });
+    connect(
+        m_relationshipGraphWebView,
+        &RelationshipGraphWebView::nativeViewRequested,
+        this, [this] { setRelationshipGraphViewMode(0); });
+    connect(
+        m_relationshipGraphWebView,
+        &RelationshipGraphWebView::canvasViewRequested,
+        this, [this] { setRelationshipGraphViewMode(1); });
+    connect(
+        m_relationshipGraphWebView,
+        &RelationshipGraphWebView::neuralViewRequested,
+        this, [this] { setRelationshipGraphViewMode(2); });
     m_aiExtensionsPage =
         new AiExtensionsPage(
             m_skillRuntime, m_mcpRuntime, this);
@@ -2723,6 +3149,8 @@ void MarkdownEditorWindow::createWorkspace()
     workspaceLayout->addWidget(m_splitter, 0, 0);
     workspaceLayout->addWidget(
         m_relationshipGraphWidget, 0, 0);
+    workspaceLayout->addWidget(
+        m_relationshipGraphWebView, 0, 0);
     workspaceLayout->addWidget(m_aiExtensionsPage, 0, 0);
 
     m_emptyWorkspacePage = new QWidget(workspace);
@@ -2848,27 +3276,6 @@ void MarkdownEditorWindow::createStatusBar()
     }
     statusBar()->clearMessage();
 
-    m_viewModeMenuButton = new QToolButton(this);
-    m_viewModeMenuButton->setObjectName(
-        QStringLiteral("ViewModeStatusButton"));
-    m_viewModeMenuButton->setAutoRaise(true);
-    m_viewModeMenuButton->setIcon(themedIcon(
-        QStringLiteral(
-            "ic_fluent_layout_column_two_20_regular"),
-        16));
-    m_viewModeMenuButton->setIconSize(QSize(16, 16));
-    m_viewModeMenuButton->setFixedSize(26, 20);
-    m_viewModeMenuButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_viewModeMenuButton->setPopupMode(
-        QToolButton::InstantPopup);
-    m_viewModeMenuButton->setMenu(m_viewModeMenu);
-    m_viewModeMenuButton->setAccessibleName(
-        tr("查看模式"));
-    m_viewModeMenuButton->setToolTip(
-        tr("选择查看模式"));
-    updateViewModeStatusButton();
-
     m_renderModeMenuButton = new QToolButton(this);
     m_renderModeMenuButton->setObjectName(
         QStringLiteral("RenderModeStatusButton"));
@@ -2908,7 +3315,6 @@ void MarkdownEditorWindow::createStatusBar()
     m_cursorLabel->setVisible(
         m_layoutMode == LayoutMode::Edit);
 
-    statusBar()->addPermanentWidget(m_viewModeMenuButton);
     statusBar()->addPermanentWidget(m_renderModeMenuButton);
     statusBar()->addPermanentWidget(devToolsButton);
     statusBar()->addPermanentWidget(m_documentLabel);
@@ -2941,7 +3347,7 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
         return;
     }
     QWidget* tabStrip = m_documentTabsController->tabStrip();
-    if (!tabStrip || !tabStrip->isVisible()) {
+    if (!tabStrip) {
         return;
     }
     const int spacerLeft =
@@ -2949,13 +3355,48 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
             this, QPoint(0, 0)).x();
     const int editorLeft =
         m_splitter->mapTo(this, QPoint(0, 0)).x();
-    const int toolbarGap = qMax(
-        0,
-        tabStrip->mapTo(this, QPoint(0, 0)).x()
-            - spacerLeft
-            - m_documentTabsLeftSpacer->width());
+    const int toolbarGap = tabStrip->isVisible()
+        ? qMax(
+              0,
+              tabStrip->mapTo(this, QPoint(0, 0)).x()
+                  - spacerLeft
+                  - m_documentTabsLeftSpacer->width())
+        : 0;
     m_documentTabsLeftSpacer->setFixedWidth(
         qMax(0, editorLeft - spacerLeft - toolbarGap));
+
+    int fixedRightWidth = 0;
+    const QStringList fixedRightButtons = {
+        QStringLiteral("ViewModeTitleBarButton"),
+        QStringLiteral("OpenDocumentsTitleBarButton"),
+        QStringLiteral("OutlineTitleBarButton"),
+        QStringLiteral("windowControlButton"),
+        QStringLiteral("windowCloseButton")
+    };
+    for (QToolButton* button :
+         m_mainToolBar->findChildren<QToolButton*>(
+             QString(), Qt::FindDirectChildrenOnly)) {
+        if (fixedRightButtons.contains(button->objectName())) {
+            fixedRightWidth += button->minimumWidth();
+        }
+    }
+    const int toolbarRight =
+        m_mainToolBar->mapTo(
+            this, QPoint(m_mainToolBar->width() - 1, 0)).x();
+    constexpr int kTabControlGap = 12;
+    m_documentTabsController->setAvailableWidth(
+        qMax(0, toolbarRight - editorLeft
+                     - fixedRightWidth - kTabControlGap));
+    if (QWidget* extensionButton =
+            m_mainToolBar->findChild<QWidget*>(
+                QStringLiteral("qt_toolbar_ext_button"));
+        extensionButton && extensionButton->isVisible()) {
+        // QToolBar 在窗口尺寸骤变时可能先进入扩展模式；重新显示后会按
+        // 当前可用宽度恢复固定控件和标签栏。
+        m_mainToolBar->hide();
+        m_mainToolBar->show();
+        m_mainToolBar->updateGeometry();
+    }
 }
 
 void MarkdownEditorWindow::initializeInitialWorkspace(
@@ -3052,6 +3493,10 @@ void MarkdownEditorWindow::showEmptyWorkspace()
     }
     if (m_relationshipGraphWidget) {
         m_relationshipGraphWidget->hide();
+    }
+    if (m_relationshipGraphWebView) {
+        m_relationshipGraphWebView->hide();
+        m_relationshipGraphWebView->lower();
     }
     if (m_aiExtensionsPage) {
         m_aiExtensionsPage->hide();
@@ -3324,7 +3769,19 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         m_settingsPage->setVisible(settingsTab);
     }
     if (m_relationshipGraphWidget) {
-        m_relationshipGraphWidget->setVisible(graphTab);
+        m_relationshipGraphWidget->setVisible(
+            graphTab && !m_relationshipGraphWebActive);
+    }
+    if (m_relationshipGraphWebView) {
+        const bool showWeb =
+            graphTab && m_relationshipGraphWebActive;
+        m_relationshipGraphWebView->setAttribute(
+            Qt::WA_DontShowOnScreen, !showWeb);
+        m_relationshipGraphWebView->setVisible(showWeb);
+        if (!showWeb) {
+            m_relationshipGraphWebView->hide();
+            m_relationshipGraphWebView->lower();
+        }
     }
     if (m_aiExtensionsPage) {
         m_aiExtensionsPage->setVisible(extensionsTab);
@@ -3412,7 +3869,8 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
                     == MarkdownRenderer::Backend::WebEngine
                 && !tab->loadContent.isEmpty()) {
                 m_previewCoordinator->startFastPreviewFromSource(
-                    tab->loadContent,
+                    Nebula::RelationshipGraph::WikiLink::
+                        renderAsMarkdownLinks(tab->loadContent),
                     tab->loadContent.size()
                         <= kAutomaticPreviewCharacterLimit,
                     renderOptions());
@@ -3699,6 +4157,9 @@ bool MarkdownEditorWindow::restoreSession()
     if (!session.windowState.isEmpty()) {
         restoreState(session.windowState, 4);
     }
+    if (m_mainToolBar) {
+        m_mainToolBar->show();
+    }
 
     const int activeTab = qBound(
         0, session.activeTab, m_documentWorkspace->count() - 1);
@@ -3841,6 +4302,9 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
         if (m_relationshipGraphWidget) {
             m_relationshipGraphWidget->hide();
         }
+        if (m_relationshipGraphWebView) {
+            m_relationshipGraphWebView->hide();
+        }
         if (m_aiExtensionsPage) {
             m_aiExtensionsPage->hide();
         }
@@ -3871,6 +4335,9 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
         if (m_relationshipGraphWidget) {
             m_relationshipGraphWidget->hide();
         }
+        if (m_relationshipGraphWebView) {
+            m_relationshipGraphWebView->hide();
+        }
         if (m_aiExtensionsPage) {
             m_aiExtensionsPage->show();
             m_aiExtensionsPage->raise();
@@ -3891,13 +4358,27 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
             m_aiExtensionsPage->hide();
         }
         if (m_relationshipGraphWidget) {
-            m_relationshipGraphWidget->show();
-            m_relationshipGraphWidget->raise();
+            m_relationshipGraphWidget->setVisible(
+                !m_relationshipGraphWebActive);
+            if (!m_relationshipGraphWebActive) {
+                m_relationshipGraphWidget->raise();
+            }
+        }
+        if (m_relationshipGraphWebView) {
+            m_relationshipGraphWebView->setVisible(
+                m_relationshipGraphWebActive);
+            if (m_relationshipGraphWebActive) {
+                m_relationshipGraphWebView->raise();
+            }
         }
         return;
     }
     if (m_relationshipGraphWidget) {
         m_relationshipGraphWidget->hide();
+    }
+    if (m_relationshipGraphWebView) {
+        m_relationshipGraphWebView->hide();
+        m_relationshipGraphWebView->lower();
     }
     if (settingsTab) {
         if (m_splitter) {
@@ -3913,6 +4394,7 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
     }
     if (m_splitter) {
         m_splitter->show();
+        m_splitter->raise();
     }
 
     const bool readOnlyPreview =
@@ -4001,7 +4483,7 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
         m_liveEditor->flush();
     }
     m_layoutMode = mode;
-    updateViewModeStatusButton();
+    updateViewModeMenuButton();
     const DocumentTab* activeTab =
         m_documentWorkspace->at(
             m_documentWorkspace->currentIndex());
@@ -4222,6 +4704,14 @@ void MarkdownEditorWindow::applyTheme()
     if (m_liveEditor) {
         m_liveEditor->setTheme(liveEditorTheme());
     }
+    if (m_relationshipGraphWebActive
+        && m_relationshipGraphWebView
+        && m_relationshipGraphWidget) {
+        m_relationshipGraphWebView->render(
+            m_relationshipGraphWidget->snapshot(),
+            m_relationshipGraphSourcePath,
+            relationshipGraphTheme());
+    }
     refreshActionIcons();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
@@ -4289,7 +4779,7 @@ void MarkdownEditorWindow::refreshActionIcons()
         }
     }
     m_viewActions->refreshIcons();
-    updateViewModeStatusButton();
+    updateViewModeMenuButton();
     m_conversationPanel->applyTheme();
     m_formatToolBar->refreshIcons();
     m_windowChrome->refreshIcons();
@@ -4300,7 +4790,7 @@ void MarkdownEditorWindow::refreshActionIcons()
     m_documentTabsController->refreshOpenDocuments();
 }
 
-void MarkdownEditorWindow::updateViewModeStatusButton()
+void MarkdownEditorWindow::updateViewModeMenuButton()
 {
     if (!m_viewModeMenuButton || !m_viewActions) {
         return;
@@ -5039,8 +5529,13 @@ void MarkdownEditorWindow::renderPreview()
               static_cast<qreal>(editorScrollBar->value()) / maximum,
               1.0)
         : 0.0;
+    const QString previewMarkdown =
+        previewType == PreviewContentType::Markdown
+        ? Nebula::RelationshipGraph::WikiLink::
+              renderAsMarkdownLinks(markdown)
+        : markdown;
     m_previewCoordinator->render(
-        markdown, renderOptions(),
+        previewMarkdown, renderOptions(),
         currentPreviewStyle(m_darkTheme), scrollRatio,
         previewType);
     m_previewStale = false;

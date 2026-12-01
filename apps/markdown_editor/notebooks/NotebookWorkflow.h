@@ -20,6 +20,8 @@ public:
 
     void createNotebook();
     void addExistingNotebook();
+    void importNotes();
+    void importFolder();
     void createFolder();
     void createNote();
     void renameItem(const QString& path, int nodeType);

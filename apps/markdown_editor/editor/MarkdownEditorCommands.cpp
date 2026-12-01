@@ -196,6 +196,44 @@ void MarkdownEditorCommands::insertLink()
                   selected);
 }
 
+void MarkdownEditorCommands::insertWikiLink()
+{
+    QTextCursor cursor = m_editor->textCursor();
+    QString selected = cursor.selectedText();
+    selected.replace(QChar::ParagraphSeparator, QLatin1Char(' '));
+
+    bool accepted = false;
+    const QString target = QInputDialog::getText(
+        m_dialogParent,
+        tr("插入双链"),
+        tr("知识库笔记名称（可包含 #标题，使用 | 设置显示名）："),
+        QLineEdit::Normal,
+        selected.trimmed(),
+        &accepted).trimmed();
+    if (!accepted || target.isEmpty()) {
+        return;
+    }
+
+    QString body = target;
+    if (!selected.trimmed().isEmpty()
+        && selected.trimmed() != target
+        && !target.contains(QLatin1Char('|'))) {
+        body += QLatin1Char('|') + selected.trimmed();
+    }
+    const int selectionStart = cursor.selectionStart();
+    cursor.beginEditBlock();
+    cursor.insertText(QStringLiteral("[[") + body + QStringLiteral("]]"));
+    cursor.endEditBlock();
+
+    QTextCursor restored(m_editor->document());
+    restored.setPosition(selectionStart + 2);
+    restored.setPosition(
+        selectionStart + 2 + target.size(),
+        QTextCursor::KeepAnchor);
+    m_editor->setTextCursor(restored);
+    m_editor->setFocus();
+}
+
 void MarkdownEditorCommands::insertImage(const QString& currentDocumentPath)
 {
     const QString startDirectory = currentDocumentPath.isEmpty()

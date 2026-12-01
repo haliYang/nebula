@@ -1,5 +1,6 @@
 /build/
 /dist/
+apps/markdown_editor/web/neural-dashboard/node_modules/
 /.vs/
 *.user
 *.suo

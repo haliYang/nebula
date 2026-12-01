@@ -518,6 +518,17 @@ void MarkdownHighlighter::applyInlineFormats(const QString& text)
                   m_escape);
     }
 
+    static const QRegularExpression wikiLink(
+        QStringLiteral("(?<!\\\\)\\[\\[([^\\]\\n]+)\\]\\]"));
+    auto wikiMatches = wikiLink.globalMatch(text);
+    while (wikiMatches.hasNext()) {
+        const auto match = wikiMatches.next();
+        setFormat(match.capturedStart(1), match.capturedLength(1),
+                  m_linkLabel);
+        setFormat(match.capturedStart(), 2, m_escape);
+        setFormat(match.capturedEnd() - 2, 2, m_escape);
+    }
+
     static const QRegularExpression image(
         QStringLiteral(
             "(!\\[)([^\\]\\n]*)(\\]\\()([^\\)\\n]+)(\\))"));

@@ -680,7 +680,36 @@ if (typeof Object.hasOwn !== "function") {
                 return;
             }
             var href = link.getAttribute("href") || "";
+            if (href.indexOf("nebula-wikilink:") === 0) {
+                if (window.nebulaPreview
+                    && typeof window.nebulaPreview.openWikiLink
+                        === "function") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    var wikiTarget =
+                        href.slice("nebula-wikilink:".length);
+                    try {
+                        wikiTarget = decodeURIComponent(wikiTarget);
+                    } catch (error) {
+                        return;
+                    }
+                    window.nebulaPreview.openWikiLink(wikiTarget);
+                }
+                return;
+            }
             if (href.charAt(0) !== "#") {
+                var scheme = href.match(
+                    /^([a-z][a-z0-9+.-]*):/i);
+                if (!scheme
+                    || scheme[1].toLowerCase() === "file") {
+                    if (window.nebulaPreview
+                        && typeof window.nebulaPreview.openDocumentLink
+                            === "function") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        window.nebulaPreview.openDocumentLink(href);
+                    }
+                }
                 return;
             }
             event.preventDefault();

@@ -111,6 +111,32 @@ const hiddenInactiveMarkers = new Set([
   "LinkMark"
 ]);
 
+class WikiLinkWidget extends WidgetType {
+  constructor(target, label) {
+    super();
+    this.target = target;
+    this.label = label;
+  }
+
+  eq(other) {
+    return other.target === this.target
+      && other.label === this.label;
+  }
+
+  toDOM() {
+    const link = document.createElement("span");
+    link.className = "cm-lp-wiki-link";
+    link.dataset.wikiTarget = this.target;
+    link.title = "Ctrl+单击打开：“" + this.target + "”";
+    link.textContent = this.label;
+    return link;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
 class InlineImageWidget extends WidgetType {
   constructor(url, title) {
     super();
@@ -552,12 +578,54 @@ function buildLiveDecorations(view) {
           && node.node.parent.name === "Link") {
         ranges.push(Decoration.replace({}).range(node.from, node.to));
       }
+      if (node.name === "Link" && !activeLines.has(line.from)) {
+        const source = state.sliceDoc(node.from, node.to);
+        const match = source.match(
+          /^!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)/);
+        if (match) {
+          let target = match[1];
+          if (target.startsWith("<") && target.endsWith(">")) {
+            target = target.slice(1, -1);
+          }
+          ranges.push(
+            Decoration.mark({
+              class: "cm-lp-document-link",
+              attributes: { "data-document-target": target }
+            }).range(node.from, node.to));
+        }
+      }
       if (hiddenInactiveMarkers.has(node.name)
           && !activeLines.has(line.from)) {
         ranges.push(Decoration.replace({}).range(node.from, node.to));
       }
     }
   });
+
+  for (let line = first; ; line = state.doc.line(line.number + 1)) {
+    if (!activeLines.has(line.from)
+        && !lineIsBlocked(line.from)
+        && !nodeIsInside(line.from, "FencedCode")) {
+      const wikiLink = /\[\[([^\]\n]+)\]\]/g;
+      let match = null;
+      while ((match = wikiLink.exec(line.text)) !== null) {
+        const parts = match[1].split("|");
+        const target = (parts.shift() || "").trim();
+        const label = parts.join("|").trim() || target;
+        if (!target) {
+          continue;
+        }
+        ranges.push(
+          Decoration.replace({
+            widget: new WikiLinkWidget(target, label)
+          }).range(
+            line.from + match.index,
+            line.from + match.index + match[0].length));
+      }
+    }
+    if (line.number >= last.number) {
+      break;
+    }
+  }
 
   return Decoration.set(ranges, true);
 }
@@ -825,6 +893,29 @@ function createEditor(content) {
   view = new EditorView({
     parent,
     state: createState(content)
+  });
+  view.dom.addEventListener("mousedown", event => {
+    if (!event.ctrlKey && !event.metaKey) {
+      return;
+    }
+    const link = event.target.closest
+      ? event.target.closest(".cm-lp-wiki-link") : null;
+    if (!link || !bridge
+        || typeof bridge.openWikiLink !== "function") {
+      const documentLink = event.target.closest
+        ? event.target.closest(".cm-lp-document-link") : null;
+      if (documentLink && bridge
+          && typeof bridge.openDocumentLink === "function") {
+        event.preventDefault();
+        event.stopPropagation();
+        bridge.openDocumentLink(
+          documentLink.dataset.documentTarget || "");
+      }
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    bridge.openWikiLink(link.dataset.wikiTarget || "");
   });
   return view;
 }

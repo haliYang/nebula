@@ -27,6 +27,7 @@ public:
     QAction* strikeAction() const;
     QAction* inlineCodeAction() const;
     QAction* linkAction() const;
+    QAction* wikiLinkAction() const;
     QAction* imageAction() const;
     QAction* headingAction(int level) const;
     QAction* quoteAction() const;
@@ -56,6 +57,7 @@ private:
     QAction* m_strikeAction = nullptr;
     QAction* m_inlineCodeAction = nullptr;
     QAction* m_linkAction = nullptr;
+    QAction* m_wikiLinkAction = nullptr;
     QAction* m_imageAction = nullptr;
     QVector<QAction*> m_headingActions;
     QAction* m_quoteAction = nullptr;

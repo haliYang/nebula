@@ -5,6 +5,7 @@
 #include <QAbstractItemModel>
 #include <QPainter>
 #include <QPen>
+#include <QPolygonF>
 
 HeadingTreeWidget::HeadingTreeWidget(QWidget* parent)
     : QTreeWidget(parent)
@@ -19,9 +20,47 @@ void HeadingTreeWidget::drawBranches(
     const QRect& rect,
     const QModelIndex& index) const
 {
-    QTreeWidget::drawBranches(painter, rect, index);
-    if (!painter || !index.isValid() || index.column() != 0
-        || !index.parent().isValid()) {
+    if (!painter || !index.isValid() || index.column() != 0) {
+        return;
+    }
+    const bool themedNotebook =
+        objectName() == QStringLiteral("NotebookTree");
+    if (!themedNotebook) {
+        QTreeWidget::drawBranches(painter, rect, index);
+    }
+
+    const bool hasChildren = index.model()->hasChildren(index);
+    if (themedNotebook && hasChildren) {
+        const int centerX =
+            visualRect(index).left() - indentation() / 2;
+        const int centerY = rect.center().y();
+        QColor indicatorColor =
+            DesignThemeManager::instance()->color(
+                currentIndex() == index
+                    ? QStringLiteral("appText")
+                    : QStringLiteral("appTextMuted"),
+                QColor(QStringLiteral("#9AA7B8")));
+        indicatorColor.setAlpha(isEnabled() ? 235 : 120);
+
+        QPolygonF triangle;
+        if (isExpanded(index)) {
+            triangle << QPointF(centerX - 3.5, centerY - 1.5)
+                     << QPointF(centerX + 3.5, centerY - 1.5)
+                     << QPointF(centerX, centerY + 2.5);
+        } else {
+            triangle << QPointF(centerX - 1.5, centerY - 3.5)
+                     << QPointF(centerX + 2.5, centerY)
+                     << QPointF(centerX - 1.5, centerY + 3.5);
+        }
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(indicatorColor);
+        painter->drawPolygon(triangle);
+        painter->restore();
+    }
+
+    if (!index.parent().isValid()) {
         return;
     }
 
@@ -70,7 +109,6 @@ void HeadingTreeWidget::drawBranches(
     }
 
     const int parentX = textLeft - itemIndent;
-    const bool hasChildren = index.model()->hasChildren(index);
     const int elbowEnd = hasChildren
         ? textLeft - itemIndent / 2 : textLeft - 4;
     painter->drawLine(parentX, centerY, elbowEnd, centerY);

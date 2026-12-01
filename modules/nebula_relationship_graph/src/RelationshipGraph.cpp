@@ -1,5 +1,6 @@
 #include <nebula/relationship_graph/RelationshipGraph.h>
 
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -14,6 +15,7 @@
 #include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
@@ -21,6 +23,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSet>
+#include <QShowEvent>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -30,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <utility>
 
 namespace Nebula::RelationshipGraph {
@@ -241,6 +245,469 @@ QStringList scanMarkdownFiles(
 
 } // namespace
 
+namespace WikiLink {
+
+namespace {
+
+QString escapedLinkLabel(QString label)
+{
+    label.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    label.replace(QLatin1Char('['), QStringLiteral("\\["));
+    label.replace(QLatin1Char(']'), QStringLiteral("\\]"));
+    label.replace(QLatin1Char('('), QStringLiteral("\\("));
+    label.replace(QLatin1Char(')'), QStringLiteral("\\)"));
+    return label;
+}
+
+} // namespace
+
+QVector<Reference> parse(const QString& markdown)
+{
+    QVector<Reference> references;
+    int lineStart = 0;
+    bool insideFence = false;
+    QChar fenceCharacter;
+    int fenceLength = 0;
+
+    while (lineStart <= markdown.size()) {
+        int lineEnd =
+            markdown.indexOf(QLatin1Char('\n'), lineStart);
+        if (lineEnd < 0) {
+            lineEnd = markdown.size();
+        }
+        const QString line =
+            markdown.mid(lineStart, lineEnd - lineStart);
+
+        int contentStart = 0;
+        while (contentStart < line.size()
+               && contentStart < 3
+               && line.at(contentStart) == QLatin1Char(' ')) {
+            ++contentStart;
+        }
+        const QChar marker = contentStart < line.size()
+            ? line.at(contentStart) : QChar();
+        const bool fenceCandidate =
+            marker == QLatin1Char('`')
+            || marker == QLatin1Char('~');
+        int markerLength = 0;
+        while (fenceCandidate
+               && contentStart + markerLength < line.size()
+               && line.at(contentStart + markerLength) == marker) {
+            ++markerLength;
+        }
+        if (fenceCandidate && markerLength >= 3) {
+            const bool closesFence =
+                insideFence && marker == fenceCharacter
+                && markerLength >= fenceLength
+                && line.mid(contentStart + markerLength)
+                       .trimmed().isEmpty();
+            if (insideFence) {
+                if (closesFence) {
+                    insideFence = false;
+                    fenceLength = 0;
+                }
+            } else {
+                insideFence = true;
+                fenceCharacter = marker;
+                fenceLength = markerLength;
+            }
+            if (lineEnd == markdown.size()) {
+                break;
+            }
+            lineStart = lineEnd + 1;
+            continue;
+        }
+
+        if (!insideFence) {
+            int index = 0;
+            while (index < line.size()) {
+                if (line.at(index) == QLatin1Char('\\')) {
+                    index += 2;
+                    continue;
+                }
+                if (line.at(index) == QLatin1Char('`')) {
+                    int ticks = 1;
+                    while (index + ticks < line.size()
+                           && line.at(index + ticks)
+                               == QLatin1Char('`')) {
+                        ++ticks;
+                    }
+                    const QString delimiter(ticks, QLatin1Char('`'));
+                    const int closing = line.indexOf(
+                        delimiter, index + ticks);
+                    if (closing < 0) {
+                        index += ticks;
+                    } else {
+                        index = closing + ticks;
+                    }
+                    continue;
+                }
+                const bool startsWikiLink =
+                    line.at(index) == QLatin1Char('[')
+                    && index + 1 < line.size()
+                    && line.at(index + 1) == QLatin1Char('[');
+                if (!startsWikiLink) {
+                    ++index;
+                    continue;
+                }
+
+                const int closing = line.indexOf(
+                    QStringLiteral("]]"), index + 2);
+                if (closing < 0) {
+                    break;
+                }
+                const QString body = line.mid(
+                    index + 2, closing - index - 2);
+                const QStringList parts = body.split(QLatin1Char('|'));
+                Reference reference;
+                reference.target = parts.value(0).trimmed();
+                reference.label = parts.size() > 1
+                    ? parts.mid(1).join(QLatin1Char('|')).trimmed()
+                    : reference.target;
+                if (reference.label.isEmpty()) {
+                    reference.label = reference.target;
+                }
+                const int heading =
+                    reference.target.indexOf(QLatin1Char('#'));
+                if (heading >= 0) {
+                    reference.fragment =
+                        reference.target.mid(heading + 1).trimmed();
+                }
+                reference.start = lineStart + index;
+                reference.length = closing + 2 - index;
+                if (!reference.target.isEmpty()) {
+                    references.append(reference);
+                }
+                index = closing + 2;
+            }
+        }
+
+        if (lineEnd == markdown.size()) {
+            break;
+        }
+        lineStart = lineEnd + 1;
+    }
+    return references;
+}
+
+QString renderAsMarkdownLinks(const QString& markdown)
+{
+    const QVector<Reference> references = parse(markdown);
+    if (references.isEmpty()) {
+        return markdown;
+    }
+
+    QString result;
+    result.reserve(markdown.size() + references.size() * 32);
+    int copiedUntil = 0;
+    for (const Reference& reference : references) {
+        result += markdown.mid(
+            copiedUntil, reference.start - copiedUntil);
+        result += QLatin1Char('[');
+        result += escapedLinkLabel(reference.label);
+        result += QStringLiteral("](");
+        result += linkUrl(reference.target);
+        result += QLatin1Char(')');
+        copiedUntil = reference.start + reference.length;
+    }
+    result += markdown.mid(copiedUntil);
+    return result;
+}
+
+QString linkUrl(const QString& target)
+{
+    return QStringLiteral("nebula-wikilink:")
+        + QString::fromLatin1(
+            QUrl::toPercentEncoding(target.trimmed()));
+}
+
+bool decodeUrl(
+    const QUrl& url,
+    QString* target,
+    QString* fragment)
+{
+    if (target) {
+        target->clear();
+    }
+    if (fragment) {
+        fragment->clear();
+    }
+    if (url.scheme().compare(
+            QStringLiteral("nebula-wikilink"),
+            Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    QString decoded = QUrl::fromPercentEncoding(
+        url.path().toUtf8()).trimmed();
+    if (decoded.isEmpty()) {
+        decoded = QUrl::fromPercentEncoding(
+            url.toString(QUrl::RemoveScheme
+                         | QUrl::RemoveAuthority)
+                .toUtf8()).trimmed();
+        while (decoded.startsWith(QLatin1Char('/'))) {
+            decoded.remove(0, 1);
+        }
+    }
+    const int heading = decoded.indexOf(QLatin1Char('#'));
+    if (fragment && heading >= 0) {
+        *fragment = decoded.mid(heading + 1).trimmed();
+    }
+    if (target) {
+        *target = heading >= 0
+            ? decoded.left(heading).trimmed() : decoded;
+    }
+    return target == nullptr || !target->isEmpty();
+}
+
+QString resolve(
+    const QString& sourcePath,
+    const QString& target,
+    const QStringList& rootPaths)
+{
+    const QString cleanTarget = decodedLinkTarget(target);
+    if (cleanTarget.isEmpty()) {
+        return QString();
+    }
+
+    QHash<QString, QString> byPath;
+    QHash<QString, QString> byAlias;
+    for (const QString& path : scanMarkdownFiles(rootPaths)) {
+        byPath.insert(pathKey(path), path);
+        const QString content = readDocument(path);
+        const QStringList aliases = {
+            documentTitle(path, content),
+            QFileInfo(path).completeBaseName(),
+            QFileInfo(path).fileName(),
+            QDir(QFileInfo(path).absolutePath())
+                .relativeFilePath(path)};
+        for (const QString& alias : aliases) {
+            const QString key = aliasKey(alias);
+            if (!key.isEmpty() && !byAlias.contains(key)) {
+                byAlias.insert(key, path);
+            }
+        }
+    }
+    return resolveWikiTarget(
+        sourcePath, cleanTarget, byAlias, byPath);
+}
+
+} // namespace WikiLink
+
+namespace MarkdownLink {
+
+QVector<Reference> parse(const QString& markdown)
+{
+    QVector<Reference> references;
+    int lineStart = 0;
+    bool insideFence = false;
+    QChar fenceCharacter;
+    int fenceLength = 0;
+
+    while (lineStart <= markdown.size()) {
+        int lineEnd =
+            markdown.indexOf(QLatin1Char('\n'), lineStart);
+        if (lineEnd < 0) {
+            lineEnd = markdown.size();
+        }
+        const QString line =
+            markdown.mid(lineStart, lineEnd - lineStart);
+
+        int contentStart = 0;
+        while (contentStart < line.size()
+               && contentStart < 3
+               && line.at(contentStart) == QLatin1Char(' ')) {
+            ++contentStart;
+        }
+        const QChar marker = contentStart < line.size()
+            ? line.at(contentStart) : QChar();
+        const bool fenceCandidate =
+            marker == QLatin1Char('`')
+            || marker == QLatin1Char('~');
+        int markerLength = 0;
+        while (fenceCandidate
+               && contentStart + markerLength < line.size()
+               && line.at(contentStart + markerLength) == marker) {
+            ++markerLength;
+        }
+        if (fenceCandidate && markerLength >= 3) {
+            const bool closesFence =
+                insideFence && marker == fenceCharacter
+                && markerLength >= fenceLength
+                && line.mid(contentStart + markerLength)
+                       .trimmed().isEmpty();
+            if (insideFence) {
+                if (closesFence) {
+                    insideFence = false;
+                    fenceLength = 0;
+                }
+            } else {
+                insideFence = true;
+                fenceCharacter = marker;
+                fenceLength = markerLength;
+            }
+            if (lineEnd == markdown.size()) {
+                break;
+            }
+            lineStart = lineEnd + 1;
+            continue;
+        }
+
+        if (!insideFence) {
+            QString searchable = line;
+            for (int index = 0; index < searchable.size();) {
+                if (searchable.at(index) == QLatin1Char('\\')) {
+                    index += 2;
+                    continue;
+                }
+                if (searchable.at(index) != QLatin1Char('`')) {
+                    ++index;
+                    continue;
+                }
+                int ticks = 1;
+                while (index + ticks < searchable.size()
+                       && searchable.at(index + ticks)
+                           == QLatin1Char('`')) {
+                    ++ticks;
+                }
+                const QString delimiter(ticks, QLatin1Char('`'));
+                const int closing = searchable.indexOf(
+                    delimiter, index + ticks);
+                if (closing < 0) {
+                    ++index;
+                    continue;
+                }
+                for (int offset = index;
+                     offset < closing + ticks; ++offset) {
+                    searchable[offset] = QLatin1Char(' ');
+                }
+                index = closing + ticks;
+            }
+
+            static const QRegularExpression inlineLink(
+                QStringLiteral(
+                    "(?<!!)\\[((?:\\\\.|[^\\]\\\\\\n])*)\\]"
+                    "\\(\\s*(<[^>\\n]+>|(?:\\\\.|[^)\\s])+?)"
+                    "(?:\\s+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?"
+                    "\\s*\\)"));
+            auto matches = inlineLink.globalMatch(searchable);
+            while (matches.hasNext()) {
+                const QRegularExpressionMatch match = matches.next();
+                Reference reference;
+                reference.label = match.captured(1);
+                reference.target = match.captured(2);
+                if (reference.target.startsWith(QLatin1Char('<'))
+                    && reference.target.endsWith(
+                        QLatin1Char('>'))) {
+                    reference.target =
+                        reference.target.mid(
+                            1, reference.target.size() - 2);
+                }
+                reference.start =
+                    lineStart + match.capturedStart();
+                reference.length = match.capturedLength();
+                if (!reference.target.isEmpty()) {
+                    references.append(reference);
+                }
+            }
+        }
+
+        if (lineEnd == markdown.size()) {
+            break;
+        }
+        lineStart = lineEnd + 1;
+    }
+    return references;
+}
+
+QString resolveLocalPath(
+    const QString& sourcePath,
+    const QString& target,
+    QString* fragment)
+{
+    if (fragment) {
+        fragment->clear();
+    }
+    QString value = target.trimmed();
+    if (value.startsWith(QLatin1Char('<'))
+        && value.endsWith(QLatin1Char('>'))) {
+        value = value.mid(1, value.size() - 2).trimmed();
+    }
+    if (value.isEmpty()) {
+        return QString();
+    }
+
+    const QUrl input(value);
+    const QString scheme = input.scheme().toLower();
+    if (!scheme.isEmpty()
+        && scheme != QStringLiteral("file")) {
+        return QString();
+    }
+
+    QString pathValue =
+        scheme == QStringLiteral("file")
+        ? input.toLocalFile()
+        : value;
+    if (fragment) {
+        *fragment = input.fragment();
+    }
+    if (scheme != QStringLiteral("file")) {
+        const int heading =
+            pathValue.indexOf(QLatin1Char('#'));
+        if (heading >= 0) {
+            pathValue.truncate(heading);
+        }
+    }
+    const int query = pathValue.indexOf(QLatin1Char('?'));
+    if (query >= 0) {
+        pathValue.truncate(query);
+    }
+    pathValue = QUrl::fromPercentEncoding(
+        pathValue.toUtf8());
+    pathValue = QDir::fromNativeSeparators(pathValue).trimmed();
+    if (pathValue.isEmpty()) {
+        return QString();
+    }
+
+    QFileInfo candidate(pathValue);
+    if (!candidate.isAbsolute()) {
+        const QDir sourceDirectory =
+            sourcePath.isEmpty()
+            ? QDir::current()
+            : QFileInfo(sourcePath).absoluteDir();
+        candidate = QFileInfo(
+            QDir::cleanPath(
+                sourceDirectory.absoluteFilePath(pathValue)));
+    }
+    auto existingPath = [](const QFileInfo& info) {
+        if (!info.exists() || !info.isFile()) {
+            return QString();
+        }
+        const QString canonical = info.canonicalFilePath();
+        return canonical.isEmpty()
+            ? QDir::cleanPath(info.absoluteFilePath())
+            : canonical;
+    };
+    if (const QString path = existingPath(candidate);
+        !path.isEmpty()) {
+        return path;
+    }
+    if (candidate.suffix().isEmpty()) {
+        for (const QString& suffix :
+             {QStringLiteral(".md"),
+              QStringLiteral(".markdown"),
+              QStringLiteral(".mdown")}) {
+            const QString path = existingPath(
+                QFileInfo(candidate.absoluteFilePath() + suffix));
+            if (!path.isEmpty()) {
+                return path;
+            }
+        }
+    }
+    return QString();
+}
+
+} // namespace MarkdownLink
+
 Snapshot Builder::scan(const QStringList& rootPaths)
 {
     Snapshot result;
@@ -279,22 +746,14 @@ Snapshot Builder::scan(const QStringList& rootPaths)
     }
 
     QSet<QString> edgeKeys;
-    static const QRegularExpression wikiPattern(
-        QStringLiteral("\\[\\[([^\\]\\n]+)\\]\\]"));
-    static const QRegularExpression markdownPattern(
-        QStringLiteral("(?<!!)\\[[^\\]\\n]*\\]\\(([^)\\s]+)"));
     for (int index = 0; index < paths.size(); ++index) {
         const QString sourceId = result.nodes.at(index).id;
         const QString& content = contents.at(index);
-        QRegularExpressionMatchIterator wikiMatches =
-            wikiPattern.globalMatch(content);
-        while (wikiMatches.hasNext()) {
-            const QRegularExpressionMatch match =
-                wikiMatches.next();
-            QString target =
-                match.captured(1).section(QLatin1Char('|'), 0, 0);
+        const QVector<WikiLink::Reference> wikiLinks =
+            WikiLink::parse(content);
+        for (const WikiLink::Reference& wikiLink : wikiLinks) {
             const QString targetId = resolveWikiTarget(
-                paths.at(index), target, byAlias, byPath);
+                paths.at(index), wikiLink.target, byAlias, byPath);
             const QString edgeKey =
                 sourceId + QLatin1Char('\n') + targetId;
             if (targetId.isEmpty() || targetId == sourceId
@@ -304,13 +763,12 @@ Snapshot Builder::scan(const QStringList& rootPaths)
             edgeKeys.insert(edgeKey);
             result.edges.append({sourceId, targetId});
         }
-        QRegularExpressionMatchIterator markdownMatches =
-            markdownPattern.globalMatch(content);
-        while (markdownMatches.hasNext()) {
-            const QRegularExpressionMatch match =
-                markdownMatches.next();
+        const QVector<MarkdownLink::Reference> markdownLinks =
+            MarkdownLink::parse(content);
+        for (const MarkdownLink::Reference& markdownLink :
+             markdownLinks) {
             const QString targetId = resolvePathTarget(
-                paths.at(index), match.captured(1), byPath);
+                paths.at(index), markdownLink.target, byPath);
             const QString edgeKey =
                 sourceId + QLatin1Char('\n') + targetId;
             if (targetId.isEmpty() || targetId == sourceId
@@ -425,7 +883,8 @@ public:
         QColor muted,
         QColor accent,
         QColor border,
-        std::function<void(const QString&)> activate)
+        std::function<void(const QString&)> activate,
+        std::function<void(const QString&, const QPointF&)> move)
         : m_node(node)
         , m_background(std::move(background))
         , m_text(std::move(text))
@@ -433,9 +892,11 @@ public:
         , m_accent(std::move(accent))
         , m_border(std::move(border))
         , m_activate(std::move(activate))
+        , m_move(std::move(move))
     {
         setAcceptHoverEvents(true);
-        setCursor(Qt::PointingHandCursor);
+        setFlag(QGraphicsItem::ItemIsSelectable, true);
+        setCursor(Qt::OpenHandCursor);
     }
 
     QRectF boundingRect() const override
@@ -450,15 +911,15 @@ public:
     {
         painter->setRenderHint(QPainter::Antialiasing);
         QColor fill = m_background;
-        if (m_hovered || m_node.current) {
+        if (m_hovered || m_node.current || isSelected()) {
             fill = m_accent;
             fill.setAlpha(m_node.current ? 50 : 32);
         }
         painter->setBrush(fill);
         painter->setPen(QPen(
-            m_node.current || m_hovered
+            m_node.current || m_hovered || isSelected()
                 ? m_accent : m_border,
-            m_node.current ? 2.0 : 1.0));
+            m_node.current || isSelected() ? 2.0 : 1.0));
         painter->drawRoundedRect(boundingRect(), 8, 8);
 
         QFont titleFont = painter->font();
@@ -502,13 +963,65 @@ public:
 
     void mousePressEvent(QGraphicsSceneMouseEvent* event) override
     {
-        if (event->button() == Qt::LeftButton && m_activate
-            && !m_node.path.isEmpty()) {
-            m_activate(m_node.path);
+        if (event->button() == Qt::LeftButton) {
+            if (scene()) {
+                for (QGraphicsItem* item : scene()->selectedItems()) {
+                    if (item != this) {
+                        item->setSelected(false);
+                    }
+                }
+            }
+            setSelected(true);
+            m_dragging = true;
+            m_dragPosition = event->scenePos();
+            setCursor(Qt::ClosedHandCursor);
             event->accept();
             return;
         }
         QGraphicsObject::mousePressEvent(event);
+    }
+
+    void mouseMoveEvent(QGraphicsSceneMouseEvent* event) override
+    {
+        if (!m_dragging) {
+            QGraphicsObject::mouseMoveEvent(event);
+            return;
+        }
+        const QPointF delta =
+            event->scenePos() - m_dragPosition;
+        if (delta.isNull()) {
+            event->accept();
+            return;
+        }
+        m_dragPosition = event->scenePos();
+        if (m_move) {
+            m_move(m_node.id, delta);
+        }
+        event->accept();
+    }
+
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent* event) override
+    {
+        if (m_dragging && event->button() == Qt::LeftButton) {
+            m_dragging = false;
+            setCursor(Qt::OpenHandCursor);
+            event->accept();
+            return;
+        }
+        QGraphicsObject::mouseReleaseEvent(event);
+    }
+
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) override
+    {
+        if (event->button() == Qt::LeftButton && m_activate
+            && !m_node.path.isEmpty()) {
+            m_dragging = false;
+            setCursor(Qt::OpenHandCursor);
+            m_activate(m_node.path);
+            event->accept();
+            return;
+        }
+        QGraphicsObject::mouseDoubleClickEvent(event);
     }
 
 private:
@@ -519,20 +1032,27 @@ private:
     QColor m_accent;
     QColor m_border;
     std::function<void(const QString&)> m_activate;
+    std::function<void(const QString&, const QPointF&)> m_move;
+    QPointF m_dragPosition;
+    bool m_dragging = false;
     bool m_hovered = false;
 };
 
 class GraphView final : public QGraphicsView
 {
 public:
-    explicit GraphView(QWidget* parent = nullptr)
+    GraphView(
+        std::function<void(const QString&)> openDocument,
+        QWidget* parent = nullptr)
         : QGraphicsView(parent)
+        , m_openDocument(std::move(openDocument))
     {
         setObjectName(QStringLiteral("RelationshipGraphView"));
         setRenderHints(
             QPainter::Antialiasing
             | QPainter::TextAntialiasing);
         setDragMode(QGraphicsView::NoDrag);
+        viewport()->setMouseTracking(true);
         setCursor(Qt::OpenHandCursor);
         setTransformationAnchor(
             QGraphicsView::AnchorUnderMouse);
@@ -543,15 +1063,36 @@ public:
     }
 
 protected:
+    void showEvent(QShowEvent* event) override
+    {
+        QGraphicsView::showEvent(event);
+        QTimer::singleShot(0, this, [this] {
+            if (qAbs(transform().m11()) < 0.2
+                && scene() && !scene()->itemsBoundingRect().isEmpty()) {
+                resetTransform();
+                fitInView(
+                    scene()->itemsBoundingRect()
+                        .adjusted(-60, -60, 60, 60),
+                    Qt::KeepAspectRatio);
+            }
+        });
+    }
+
     void mousePressEvent(QMouseEvent* event) override
     {
+        if (event->button() == Qt::MiddleButton) {
+            m_panning = true;
+            m_panStart = event->pos();
+            setCursor(Qt::ClosedHandCursor);
+            event->accept();
+            return;
+        }
         if (dynamic_cast<GraphNodeItem*>(
                 itemAt(event->pos()))) {
             QGraphicsView::mousePressEvent(event);
             return;
         }
-        if (event->button() == Qt::LeftButton
-            || event->button() == Qt::MiddleButton) {
+        if (event->button() == Qt::LeftButton) {
             m_panning = true;
             m_panStart = event->pos();
             setCursor(Qt::ClosedHandCursor);
@@ -587,6 +1128,26 @@ protected:
         QGraphicsView::mouseReleaseEvent(event);
     }
 
+    void contextMenuEvent(QContextMenuEvent* event) override
+    {
+        auto* node = dynamic_cast<GraphNodeItem*>(
+            itemAt(event->pos()));
+        const QString path =
+            node ? node->data(0).toString() : QString();
+        if (path.isEmpty()) {
+            QGraphicsView::contextMenuEvent(event);
+            return;
+        }
+        QMenu menu(this);
+        QAction* openAction =
+            menu.addAction(tr("打开笔记"));
+        if (menu.exec(event->globalPos()) == openAction
+            && m_openDocument) {
+            m_openDocument(path);
+        }
+        event->accept();
+    }
+
     void wheelEvent(QWheelEvent* event) override
     {
         const qreal factor =
@@ -600,6 +1161,7 @@ protected:
     }
 
 private:
+    std::function<void(const QString&)> m_openDocument;
     qreal m_zoom = 1.0;
     QPoint m_panStart;
     bool m_panning = false;
@@ -631,14 +1193,34 @@ GraphWidget::GraphWidget(QWidget* parent)
     m_refreshButton->setObjectName(
         QStringLiteral("RelationshipGraphRefresh"));
     m_refreshButton->setText(tr("刷新"));
-    m_refreshButton->setToolTip(tr("重新扫描笔记本关系"));
+    m_refreshButton->setToolTip(tr("重新扫描知识库关系"));
     m_refreshButton->setAutoRaise(true);
+    m_webPreviewButton = new QToolButton(header);
+    m_webPreviewButton->setObjectName(
+        QStringLiteral("RelationshipGraphWebPreview"));
+    m_webPreviewButton->setText(tr("炫彩图谱"));
+    m_webPreviewButton->setToolTip(
+        tr("打开早期 WebEngine 炫彩关系图"));
+    m_webPreviewButton->setAutoRaise(true);
+    m_neuralPreviewButton = new QToolButton(header);
+    m_neuralPreviewButton->setObjectName(
+        QStringLiteral("RelationshipGraphNeuralPreview"));
+    m_neuralPreviewButton->setText(tr("神经网络"));
+    m_neuralPreviewButton->setToolTip(
+        tr("打开完整 React 光球与水母神经网络场景"));
+    m_neuralPreviewButton->setAutoRaise(true);
     headerLayout->addWidget(title);
     headerLayout->addWidget(m_summaryLabel, 1);
+    headerLayout->addWidget(m_neuralPreviewButton);
+    headerLayout->addWidget(m_webPreviewButton);
     headerLayout->addWidget(m_refreshButton);
     layout->addWidget(header);
 
-    m_view = new GraphView(this);
+    m_view = new GraphView(
+        [this](const QString& path) {
+            emit noteActivated(path);
+        },
+        this);
     m_view->setScene(new QGraphicsScene(m_view));
     layout->addWidget(m_view, 1);
 
@@ -654,6 +1236,10 @@ GraphWidget::GraphWidget(QWidget* parent)
 
     connect(m_refreshButton, &QToolButton::clicked,
             this, [this] { refresh(m_currentPath); });
+    connect(m_webPreviewButton, &QToolButton::clicked,
+            this, &GraphWidget::webPreviewRequested);
+    connect(m_neuralPreviewButton, &QToolButton::clicked,
+            this, &GraphWidget::neuralPreviewRequested);
     rebuildScene();
 }
 
@@ -754,18 +1340,34 @@ void GraphWidget::rebuildScene()
         }
     }
 
-    const QColor edgeColor = borderColor();
-    for (const Edge& edge : m_snapshot.edges) {
-        if (!positions.contains(edge.from)
-            || !positions.contains(edge.to)) {
-            continue;
+    struct InteractionState
+    {
+        QHash<QString, GraphNodeItem*> nodes;
+        QHash<QGraphicsPathItem*,
+              QPair<GraphNodeItem*, GraphNodeItem*>> edges;
+    };
+    auto interaction = std::make_shared<InteractionState>();
+
+    const auto updateEdges = [interaction] {
+        for (auto it = interaction->edges.cbegin();
+             it != interaction->edges.cend(); ++it) {
+            QPainterPath path(it.value().first->pos());
+            path.lineTo(it.value().second->pos());
+            it.key()->setPath(path);
         }
-        QPainterPath path(positions.value(edge.from));
-        path.lineTo(positions.value(edge.to));
-        auto* item = scene->addPath(
-            path, QPen(edgeColor, 1.2));
-        item->setZValue(-1);
-    }
+    };
+    const auto moveNodes =
+        [interaction, updateEdges](
+            const QString& id, const QPointF& delta) {
+            GraphNodeItem* dragged =
+                interaction->nodes.value(id);
+            if (!dragged) {
+                return;
+            }
+            dragged->setPos(dragged->pos() + delta);
+            updateEdges();
+        };
+
     for (const Node& node : m_snapshot.nodes) {
         if (!positions.contains(node.id)) {
             continue;
@@ -773,11 +1375,31 @@ void GraphWidget::rebuildScene()
         auto* item = new GraphNodeItem(
             node, cardBackground(), textColor(),
             mutedColor(), accentColor(), borderColor(),
-            activate);
+            activate, moveNodes);
         item->setData(0, node.path);
-        item->setToolTip(node.path);
+        item->setToolTip(
+            tr("%1\n拖动节点可调整位置\n"
+               "双击或右键打开笔记").arg(node.path));
         item->setPos(positions.value(node.id));
         scene->addItem(item);
+        interaction->nodes.insert(node.id, item);
+    }
+
+    const QColor edgeColor = borderColor();
+    for (const Edge& edge : m_snapshot.edges) {
+        GraphNodeItem* from =
+            interaction->nodes.value(edge.from);
+        GraphNodeItem* to =
+            interaction->nodes.value(edge.to);
+        if (!from || !to) {
+            continue;
+        }
+        QPainterPath path(from->pos());
+        path.lineTo(to->pos());
+        auto* item = scene->addPath(
+            path, QPen(edgeColor, 1.2));
+        item->setZValue(-1);
+        interaction->edges.insert(item, {from, to});
     }
 
     updateEmptyState();
@@ -788,6 +1410,13 @@ void GraphWidget::rebuildScene()
             .arg(m_snapshot.scannedNotes)
             .arg(visibleNodes)
             .arg(visibleEdges));
+    const QRectF contentBounds =
+        scene->itemsBoundingRect();
+    if (!contentBounds.isEmpty()) {
+        scene->setSceneRect(
+            contentBounds.adjusted(
+                -1200, -900, 1200, 900));
+    }
     QTimer::singleShot(0, m_view, [this] {
         m_view->resetTransform();
         if (!m_snapshot.nodes.isEmpty()) {

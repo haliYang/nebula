@@ -104,6 +104,14 @@ void WindowChromeController::updateOverlay()
 
 void WindowChromeController::toggleMaximized()
 {
+    if (m_maximizeButton) {
+        if (auto* titleBar = qobject_cast<MarkdownWindowTitleBar*>(
+                m_maximizeButton->parentWidget())) {
+            titleBar->toggleWindowMaximized();
+            refreshIcons();
+            return;
+        }
+    }
     if (m_window->isMaximized()) {
         m_window->showNormal();
     } else {

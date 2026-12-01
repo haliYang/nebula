@@ -30,7 +30,6 @@ public:
     QAction* navigationBarAction() const;
     QAction* outlineAction() const;
     QAction* openDocumentsAction() const;
-    QAction* toolBarAction() const;
     QAction* wrapAction() const;
     QAction* settingsAction() const;
     QAction* relationshipGraphAction() const;
@@ -52,7 +51,6 @@ signals:
     void outlineToggled(bool visible);
     void outlineNavigationToggled(bool visible);
     void openDocumentsToggled(bool visible);
-    void toolBarToggled(bool visible);
     void wrapToggled(bool enabled);
     void settingsRequested();
     void relationshipGraphRequested();
@@ -80,7 +78,6 @@ private:
     QAction* m_navigationBarAction = nullptr;
     QAction* m_outlineAction = nullptr;
     QAction* m_openDocumentsAction = nullptr;
-    QAction* m_toolBarAction = nullptr;
     QAction* m_wrapAction = nullptr;
     QAction* m_settingsAction = nullptr;
     QAction* m_relationshipGraphAction = nullptr;
