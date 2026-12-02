@@ -16,10 +16,10 @@ if(MSVC)
 endif()
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS
-    Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
+    Core Gui Network Concurrent Sql Svg WebChannel WebEngineWidgets Widgets
     Multimedia Qml Quick QuickControls2 QuickWidgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
-    Core Gui Network Sql Svg WebChannel WebEngineWidgets Widgets
+    Core Gui Network Concurrent Sql Svg WebChannel WebEngineWidgets Widgets
     Multimedia Qml Quick QuickControls2 QuickWidgets)
 
 # Reusable modules do not depend on the desktop application. Consumers can add
@@ -112,10 +112,13 @@ if(BUILD_TESTING)
         apps/markdown_editor/qml.qrc
         third_party/web_assets.qrc
         apps/markdown_editor/app/SingleInstanceController.cpp
+        apps/markdown_editor/app/StartupTrace.cpp
+        apps/markdown_editor/ai/AiTranscriptBuilder.cpp
         apps/markdown_editor/ai/ConversationController.cpp
         apps/markdown_editor/ai/ConversationPanel.cpp
         apps/markdown_editor/ai/SharedAiConfig.cpp
         apps/markdown_editor/document/DocumentSessionStore.cpp
+        apps/markdown_editor/document/DocumentDropTarget.cpp
         apps/markdown_editor/document/DocumentTabsController.cpp
         apps/markdown_editor/document/DocumentWorkspace.cpp
         apps/markdown_editor/document/DocumentTypes.cpp
@@ -131,11 +134,19 @@ if(BUILD_TESTING)
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/notebooks/NewNoteDialog.cpp
         apps/markdown_editor/preview/OutlineParser.cpp
+        apps/markdown_editor/preview/MarkdownPreviewBridge.cpp
         apps/markdown_editor/preview/MarkdownPreviewWidgets.cpp
+        apps/markdown_editor/preview/PreviewCoordinator.cpp
         apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+        apps/markdown_editor/preview/PreviewThemeStyle.cpp
+        apps/markdown_editor/preview/PreviewWebTheme.cpp
+        apps/markdown_editor/preview/SafeMarkdownWebPage.cpp
+        apps/markdown_editor/preview/WebPreviewController.cpp
+        apps/markdown_editor/ui/EditorThemeStyle.cpp
         apps/markdown_editor/ui/EditorViewActions.cpp
         apps/markdown_editor/ui/FormattingToolBar.cpp
         apps/markdown_editor/ui/ClosableListWidget.cpp
+        apps/markdown_editor/webengine_suite/WebEngineSuiteLoader.cpp
     )
     target_include_directories(
         nebula_markdown_editor_components_tests
@@ -147,9 +158,12 @@ if(BUILD_TESTING)
         PRIVATE
             nebula_core
             Nebula::Icons
+            Nebula::QmlMarkdown
+            Nebula::RelationshipGraph
             Nebula::ThemeWidget
             Nebula::SkillRuntime
             Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Concurrent
             Qt${QT_VERSION_MAJOR}::WebEngineWidgets
             Qt${QT_VERSION_MAJOR}::WebChannel
             Qt${QT_VERSION_MAJOR}::QuickWidgets
@@ -159,6 +173,26 @@ if(BUILD_TESTING)
     add_test(
         NAME nebula_markdown_editor_components_tests
         COMMAND nebula_markdown_editor_components_tests)
+    if(TARGET nebula_relationship_graph_web_plugin)
+        add_dependencies(
+            nebula_markdown_editor_components_tests
+            nebula_relationship_graph_web_plugin)
+        set_tests_properties(
+            nebula_markdown_editor_components_tests PROPERTIES
+            ENVIRONMENT
+                "NEBULA_RELATIONSHIP_GRAPH_VIEW_PLUGIN_PATH=$<TARGET_FILE:nebula_relationship_graph_web_plugin>;NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR=${CMAKE_SOURCE_DIR}/apps/markdown_editor/resources"
+        )
+    endif()
+    if(TARGET nebula_webengine_suite_plugin)
+        add_dependencies(
+            nebula_markdown_editor_components_tests
+            nebula_webengine_suite_plugin)
+        set_tests_properties(
+            nebula_markdown_editor_components_tests PROPERTIES
+            ENVIRONMENT
+                "NEBULA_RELATIONSHIP_GRAPH_VIEW_PLUGIN_PATH=$<TARGET_FILE:nebula_relationship_graph_web_plugin>;NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR=${CMAKE_SOURCE_DIR}/apps/markdown_editor/resources;NEBULA_WEBENGINE_SUITE_PLUGIN_PATH=$<TARGET_FILE:nebula_webengine_suite_plugin>"
+        )
+    endif()
 
     add_executable(nebula_relationship_graph_tests
         tests/tst_relationship_graph.cpp

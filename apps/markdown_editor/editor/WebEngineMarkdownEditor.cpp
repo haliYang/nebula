@@ -101,6 +101,11 @@ WebEngineMarkdownEditor::WebEngineMarkdownEditor(
     m_view->setHtml(livePreviewHtml(), defaultBaseUrl());
 }
 
+QObject* WebEngineMarkdownEditor::object()
+{
+    return this;
+}
+
 QWidget* WebEngineMarkdownEditor::widget() const
 {
     return m_view;

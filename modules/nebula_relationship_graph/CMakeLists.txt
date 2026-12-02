@@ -5,7 +5,9 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets)
 
 add_library(nebula_relationship_graph STATIC
     include/nebula/relationship_graph/RelationshipGraph.h
+    include/nebula/relationship_graph/RelationshipGraphViewPlugin.h
     src/RelationshipGraph.cpp
+    src/RelationshipGraphViewPlugin.cpp
 )
 add_library(Nebula::RelationshipGraph ALIAS nebula_relationship_graph)
 
@@ -72,7 +74,9 @@ install(FILES README.md
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES
     include/nebula/relationship_graph/RelationshipGraph.h
+    include/nebula/relationship_graph/RelationshipGraphViewPlugin.h
     src/RelationshipGraph.cpp
+    src/RelationshipGraphViewPlugin.cpp
     cmake/NebulaRelationshipGraphConfig.cmake.in
     README.md
 )

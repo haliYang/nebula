@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.5.0 - 2026-12-02
+
+### Markdown Editor
+
+- Split the main window implementation into focused workspace, document,
+  preview, and window-event units.
+- Added lazy WebEngine preview creation and async knowledge-tree scanning.
+- Added optional `webengine-suite` plugin for Markdown/HTML/PDF preview,
+  CodeMirror Live Editor, and HTML/PDF export.
+- Added `NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW=ON` builds without QtWebEngine,
+  QML, Quick, or Multimedia dependencies.
+- Added post-first-frame initialization for AI conversations, notebooks,
+  Skills, and MCP.
+- Added startup tracing through `--startup-trace`.
+- Fixed WebEngine preview colors after plugin loading and live theme changes.
+- Fixed tab scroll restoration, tab shortcuts, dock backgrounds, inactive tab
+  borders, title-bar height, and hover-only dock separators.
+- Added reusable editor/preview theme modules, transcript generation, document
+  limits, and dropped-file filtering.
+
 ## v1.4.0 - 2026-12-01
 
 ### Markdown Editor

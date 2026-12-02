@@ -17,6 +17,7 @@ Item {
     property int codePixelSize: 13
     property int cardRadius: 8
     property bool linkEnabled: true
+    property bool progressiveBlockLoading: false
 
     readonly property color textColor:
         themeColors && themeColors.appText !== undefined
@@ -49,9 +50,68 @@ Item {
     signal linkActivated(string link)
     signal copyRequested(string text)
     signal taskToggleRequested(int taskIndex)
+    signal blockLoadingFinished()
 
     implicitHeight: blockColumn.implicitHeight
     height: implicitHeight
+
+    ListModel {
+        id: progressiveBlockModel
+    }
+
+    property int loadedBlockCount: 0
+
+    function appendNextBlockBatch() {
+        if (!progressiveBlockLoading || !blocks)
+            return
+        var end = Math.min(
+            blocks.length,
+            loadedBlockCount + 12)
+        for (var index = loadedBlockCount;
+             index < end; ++index) {
+            progressiveBlockModel.append({
+                entry: blocks[index]
+            })
+        }
+        loadedBlockCount = end
+        if (loadedBlockCount >= blocks.length) {
+            progressiveBlockTimer.stop()
+            blockLoadingFinished()
+        }
+    }
+
+    onBlocksChanged: {
+        if (!progressiveBlockLoading)
+            return
+        progressiveBlockTimer.stop()
+        progressiveBlockModel.clear()
+        loadedBlockCount = 0
+        if (blocks && blocks.length) {
+            appendNextBlockBatch()
+            if (loadedBlockCount < blocks.length)
+                progressiveBlockTimer.start()
+        } else {
+            blockLoadingFinished()
+        }
+    }
+
+    Component.onCompleted: {
+        if (progressiveBlockLoading
+            && blocks
+            && blocks.length
+            && progressiveBlockModel.count === 0) {
+            appendNextBlockBatch()
+            if (loadedBlockCount < blocks.length)
+                progressiveBlockTimer.start()
+        }
+    }
+
+    Timer {
+        id: progressiveBlockTimer
+        interval: 1
+        repeat: true
+        onTriggered: root.appendNextBlockBatch()
+    }
 
     Column {
         id: blockColumn
@@ -59,11 +119,13 @@ Item {
         spacing: 8
 
         Repeater {
-            model: root.blocks
+            model: root.progressiveBlockLoading
+                ? progressiveBlockModel : root.blocks
 
             delegate: MarkdownBlock {
                 width: blockColumn.width
-                entry: modelData
+                entry: root.progressiveBlockLoading
+                    ? model.entry : modelData
                 themeColors: root.themeColors
                 sansFamily: root.sansFamily
                 monoFamily: root.monoFamily

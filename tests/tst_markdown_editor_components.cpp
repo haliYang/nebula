@@ -1,11 +1,13 @@
 #include "ai/ConversationController.h"
 #include "ai/ConversationPanel.h"
+#include "ai/AiTranscriptBuilder.h"
 #include "ai/SharedAiConfig.h"
 #include "app/SingleInstanceController.h"
 #include "HtmlHighlighter.h"
 #include "MarkdownHighlighter.h"
 #include "StructuredDataHighlighter.h"
 #include "document/DocumentSessionStore.h"
+#include "document/DocumentDropTarget.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentWorkspace.h"
 #include "document/DocumentTypes.h"
@@ -17,17 +19,26 @@
 #include "notebooks/NewNoteDialog.h"
 #include "preview/OutlineParser.h"
 #include "preview/MarkdownPreviewWidgets.h"
+#include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
+#include "preview/PreviewThemeStyle.h"
+#include "preview/PreviewWebTheme.h"
+#include "preview/SafeMarkdownWebPage.h"
+#include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
+#include "webengine_suite/WebEngineSuiteLoader.h"
 
 #include <nebula/markdown/MarkdownRenderer.h>
+#include <nebula/markdown/MarkdownRuntime.h>
+#include <nebula/relationship_graph/RelationshipGraphViewPlugin.h>
 #include <nebula/skills/SkillRuntime.h>
 
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -39,6 +50,7 @@
 #include <QLineEdit>
 #include <QLocalServer>
 #include <QMenu>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QQuickItem>
 #include <QQuickView>
@@ -149,12 +161,19 @@ private slots:
     void ignoresHeadingsInsideFences();
     void injectsSequentialHeadingAnchors();
     void rendersExtendedMarkdownExtensions();
+    void enhancesMd4cRichTextForQt();
+    void loadsRelationshipGraphViewPlugin();
+    void loadsWebEngineSuitePlugin();
     void loadsPreviewResources();
+    void lazilyCreatesWebEnginePreview();
+    void loadsPreviewThemeStyle();
+    void loadsEditorThemeStyle();
     void stylesDockSeparators();
     void stylesSelectionStates();
     void highlightsRichMarkdownSyntax();
     void keepsCodeFencesSemantic();
     void recognizesDocumentTypes();
+    void filtersDroppedDocumentPaths();
     void newNoteDialogOffersDocumentTypes();
     void highlightsHtmlSource();
     void highlightsStructuredSource();
@@ -171,8 +190,10 @@ private slots:
     void managesConversationSelection();
     void runsToolCallRoundTrip();
     void buildsConversationPanel();
+    void buildsConversationTranscript();
     void resolvesSharedConversationPathOverride();
     void selectsNotebookDirectory();
+    void refreshesNotebookTreeAsynchronously();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
     void buildsEditorViewActions();
@@ -183,6 +204,10 @@ private slots:
 
 void MarkdownEditorComponentsTest::initTestCase()
 {
+    QCoreApplication::setOrganizationName(
+        QStringLiteral("NebulaTests"));
+    QCoreApplication::setApplicationName(
+        QStringLiteral("MarkdownEditorComponentsTest"));
     if (qEnvironmentVariableIsEmpty(
             "QT_MULTIMEDIA_PREFERRED_PLUGINS")) {
         qputenv(
@@ -446,6 +471,127 @@ void MarkdownEditorComponentsTest::rendersExtendedMarkdownExtensions()
     QCOMPARE(result.value(QStringLiteral("scripts")).toInt(), 0);
 }
 
+void MarkdownEditorComponentsTest::enhancesMd4cRichTextForQt()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString imagePath =
+        directory.filePath(QStringLiteral("preview.png"));
+    QImage image(32, 18, QImage::Format_ARGB32);
+    image.fill(Qt::cyan);
+    QVERIFY(image.save(imagePath));
+
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFiles;
+    options.baseUrl = QUrl::fromLocalFile(
+        directory.path() + QLatin1Char('/'));
+    const QString html = MarkdownRenderer::toHtml(
+        QStringLiteral(
+            "# Styled\n\n"
+            "> [!NOTE]\n"
+            "> Alert body\n\n"
+            "| Name | Value |\n"
+            "| --- | --- |\n"
+            "| One | Two |\n\n"
+            "- [x] Done\n"
+            "- [ ] Todo\n\n"
+            "```cpp {2}\n"
+            "int first = 1;\n"
+            "int second = 2;\n"
+            "```\n\n"
+            "![Preview](preview.png \"Caption|320x180\")\n\n"
+            "Footnote[^one].\n\n"
+            "[^one]: Footnote body.\n"),
+        options);
+    const QString document =
+        PreviewDocumentBuilder::qtDocument(
+            PreviewDocumentBuilder::injectHeadingAnchors(html));
+
+    QVERIFY(document.contains(
+        QStringLiteral("<table width=\"100%\"")));
+    QVERIFY(document.contains(
+        QStringLiteral("border-width:1px;border-style:solid;")));
+    QVERIFY(document.contains(QStringLiteral(">C++</p>")));
+    QVERIFY(document.contains(
+        QStringLiteral("white-space:pre-wrap")));
+    QVERIFY(document.contains(
+        QStringLiteral("background-color:")));
+    QVERIFY(document.contains(
+        QStringLiteral("width=\"320\" height=\"180\"")));
+    QVERIFY(document.contains(QStringLiteral(">Caption</p>")));
+    QVERIFY(document.contains(
+        QStringLiteral("border-top-style:solid")));
+
+    QTextDocument richTextDocument;
+    richTextDocument.setHtml(document);
+    const QString plainText = richTextDocument.toPlainText();
+    QVERIFY(plainText.contains(QStringLiteral("C++")));
+    QVERIFY(plainText.contains(QStringLiteral("int second = 2;")));
+    QVERIFY(plainText.contains(QStringLiteral("Caption")));
+    QVERIFY(plainText.contains(QStringLiteral("Footnote body.")));
+}
+
+void MarkdownEditorComponentsTest::loadsRelationshipGraphViewPlugin()
+{
+    const QString pluginPath = qEnvironmentVariable(
+        "NEBULA_RELATIONSHIP_GRAPH_VIEW_PLUGIN_PATH");
+    if (pluginPath.isEmpty()) {
+        QSKIP("Relationship graph web plugin is disabled");
+    }
+    QVERIFY2(
+        QFileInfo::exists(pluginPath),
+        "NEBULA_RELATIONSHIP_GRAPH_VIEW_PLUGIN_PATH does not point to the plugin");
+
+    const QString resourceDirectory = qEnvironmentVariable(
+        "NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR");
+    QVERIFY(QFileInfo::exists(
+        QDir(resourceDirectory).filePath(
+            QStringLiteral(
+                "relationship-graph/relationship-graph.html"))));
+    QVERIFY(QFileInfo::exists(
+        QDir(resourceDirectory).filePath(
+            QStringLiteral("neural-dashboard/index.html"))));
+
+    Nebula::RelationshipGraph::ViewPluginLoader loader;
+    auto* view = loader.createView(nullptr);
+    QVERIFY2(view, qPrintable(loader.errorString()));
+    view->setViewMode(1);
+    QCOMPARE(view->viewMode(), 1);
+    view->setViewMode(2);
+    QCOMPARE(view->viewMode(), 2);
+    delete view;
+}
+
+void MarkdownEditorComponentsTest::loadsWebEngineSuitePlugin()
+{
+    Nebula::WebEngineSuite::Loader loader;
+    QVERIFY2(
+        loader.plugin(),
+        qPrintable(loader.errorString()));
+    QWidget parent;
+    QObject owner;
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    auto* preview =
+        loader.createPreview(&runtime, &parent, &owner);
+    QVERIFY(preview);
+    QVERIFY(preview->view());
+    delete preview->object();
+
+    auto* liveEditor =
+        loader.createLiveEditor(&parent, &owner);
+    QVERIFY(liveEditor);
+    QVERIFY(liveEditor->widget());
+    delete liveEditor->object();
+
+    auto* exporter =
+        loader.createExporter(&runtime, &parent, &owner);
+    QVERIFY(exporter);
+    QVERIFY(exporter->object());
+    delete exporter->object();
+}
+
 void MarkdownEditorComponentsTest::loadsPreviewResources()
 {
     const QString document =
@@ -470,6 +616,91 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
         "padding:24px 40px 32px 40px!important")));
 }
 
+void MarkdownEditorComponentsTest::lazilyCreatesWebEnginePreview()
+{
+    QWidget parent;
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    PreviewCoordinator coordinator(&runtime, nullptr, &parent);
+    QVERIFY(coordinator.widget());
+    QVERIFY(coordinator.widget()->findChild<QWebEngineView*>() == nullptr);
+    coordinator.setBackend(MarkdownRenderer::Backend::Md4c);
+    QCOMPARE(
+        coordinator.backend(),
+        MarkdownRenderer::Backend::Md4c);
+    QVERIFY(coordinator.widget()->findChild<QWebEngineView*>() == nullptr);
+}
+
+void MarkdownEditorComponentsTest::loadsPreviewThemeStyle()
+{
+    const PreviewStyle dark = PreviewThemeStyle::load(true);
+    QVERIFY(dark.darkTheme);
+    QVERIFY(dark.surface.isValid());
+    QVERIFY(dark.background.isValid());
+    QVERIFY(dark.text.isValid());
+    QVERIFY(dark.accent.isValid());
+    QVERIFY(!dark.sansFamily.isEmpty());
+    QVERIFY(!dark.monoFamily.isEmpty());
+    QVERIFY(dark.bodyPixelSize > 0);
+    QVERIFY(dark.codePixelSize > 0);
+
+    const PreviewStyle light = PreviewThemeStyle::load(false);
+    QVERIFY(!light.darkTheme);
+    QCOMPARE(light.text, dark.text);
+    QCOMPARE(light.surface, dark.surface);
+
+    PreviewStyle custom;
+    custom.backgroundBase = QColor(QStringLiteral("#010203"));
+    custom.background = QColor(QStringLiteral("#040506"));
+    custom.surface = QColor(QStringLiteral("#070809"));
+    custom.text = QColor(QStringLiteral("#0A0B0C"));
+    custom.muted = QColor(QStringLiteral("#0D0E0F"));
+    custom.accent = QColor(QStringLiteral("#101112"));
+    custom.border = QColor(QStringLiteral("#131415"));
+    custom.codeSurface = QColor(QStringLiteral("#161718"));
+    custom.codeText = QColor(QStringLiteral("#191A1B"));
+    custom.sansFamily = QStringLiteral("Theme Sans");
+    custom.monoFamily = QStringLiteral("Theme Mono");
+    custom.bodySize = QStringLiteral("11pt");
+    custom.darkTheme = false;
+    const QString css = PreviewWebTheme::css(custom);
+    QVERIFY(css.contains(custom.text.name()));
+    QVERIFY(css.contains(custom.accent.name()));
+    QVERIFY(css.contains(custom.surface.name()));
+    QVERIFY(css.contains(QStringLiteral("Theme Sans")));
+    QVERIFY(css.contains(QStringLiteral("color-scheme:light")));
+}
+
+void MarkdownEditorComponentsTest::loadsEditorThemeStyle()
+{
+    const EditorThemeStyle style = EditorThemeStyle::load();
+    QVERIFY(style.background.isValid());
+    QVERIFY(style.text.isValid());
+    QVERIFY(style.accent.isValid());
+    QVERIFY(style.editorFont.pointSize() > 0);
+    QVERIFY(style.stylesheet.contains(
+        QStringLiteral("QMainWindow")));
+    QVERIFY(!style.stylesheet.contains(
+        QStringLiteral("@ROOT_BG@")));
+    QVERIFY(!style.stylesheet.contains(
+        QStringLiteral("@ACCENT@")));
+    const QJsonObject liveTheme = style.liveEditorTheme();
+    QCOMPARE(
+        liveTheme.value(QStringLiteral("darkTheme")).toBool(),
+        style.darkTheme);
+    QCOMPARE(
+        liveTheme.value(QStringLiteral("surface")).toString(),
+        style.surface.name());
+    QVERIFY(liveTheme.value(
+        QStringLiteral("monoFamily")).toString().size() > 0);
+
+    const EditorThemeStyle palette = EditorThemeStyle::loadPalette();
+    QVERIFY(palette.stylesheet.isEmpty());
+    QCOMPARE(palette.surface, style.surface);
+    QCOMPARE(palette.text, style.text);
+    QCOMPARE(palette.monoFamily, style.monoFamily);
+}
+
 void MarkdownEditorComponentsTest::stylesDockSeparators()
 {
     QFile stylesheet(
@@ -479,7 +710,7 @@ void MarkdownEditorComponentsTest::stylesDockSeparators()
     const QString css = QString::fromUtf8(stylesheet.readAll());
     QVERIFY(css.contains(
         QStringLiteral(
-            "QMainWindow::separator { background: @BORDER@; "
+            "QMainWindow::separator { background: transparent; "
             "width: 1px; height: 1px; }")));
     QVERIFY(css.contains(
         QStringLiteral(
@@ -520,7 +751,7 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QTabBar#DocumentTabs::tab { background: @TOOLBAR_BG@; "
         "color: @MUTED@; border: 1px solid @BORDER@; border-bottom: 0; "
         "border-top-left-radius: 7px; border-top-right-radius: 7px; "
-        "padding: 4px 10px; margin: 4px 0 0; "
+        "padding: 5px 10px; margin: 5px 0 0; "
         "min-width: 100px; max-width: 220px; }")));
     QVERIFY(!css.contains(
         QStringLiteral("TitleBarSeparatorLine")));
@@ -530,8 +761,8 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#DocumentTabsNewButton { background: transparent; "
         "border: 1px solid transparent; border-radius: 5px; padding: 0; "
-        "min-width: 34px; max-width: 34px; min-height: 34px; "
-        "max-height: 34px; }")));
+        "min-width: 38px; max-width: 38px; min-height: 38px; "
+        "max-height: 38px; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; "
         "border-bottom: 0; spacing: 0; padding: 0 2px; }")));
@@ -720,6 +951,42 @@ void MarkdownEditorComponentsTest::recognizesDocumentTypes()
         DocumentWorkspace::Type::Html, QStringLiteral("Demo"));
     QVERIFY(html.startsWith(QStringLiteral("<!doctype html>")));
     QVERIFY(html.contains(QStringLiteral("<h1>Demo</h1>")));
+}
+
+void MarkdownEditorComponentsTest::filtersDroppedDocumentPaths()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString markdownPath =
+        directory.filePath(QStringLiteral("note.md"));
+    const QString textPath =
+        directory.filePath(QStringLiteral("note.txt"));
+    const QString unsupportedPath =
+        directory.filePath(QStringLiteral("archive.bin"));
+    for (const QString& path :
+         {markdownPath, textPath, unsupportedPath}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("test");
+    }
+
+    QMimeData mimeData;
+    mimeData.setUrls({
+        QUrl::fromLocalFile(markdownPath),
+        QUrl::fromLocalFile(textPath),
+        QUrl::fromLocalFile(unsupportedPath),
+        QUrl(QStringLiteral("https://example.com/remote.md"))
+    });
+    const QStringList paths =
+        DocumentDropTarget::supportedFilePaths(&mimeData);
+    QCOMPARE(paths.size(), 2);
+    QCOMPARE(
+        QFileInfo(paths.at(0)).absoluteFilePath(),
+        QFileInfo(markdownPath).absoluteFilePath());
+    QCOMPARE(
+        QFileInfo(paths.at(1)).absoluteFilePath(),
+        QFileInfo(textPath).absoluteFilePath());
+    QVERIFY(DocumentDropTarget::supportedFilePaths(nullptr).isEmpty());
 }
 
 void MarkdownEditorComponentsTest::newNoteDialogOffersDocumentTypes()
@@ -1444,6 +1711,7 @@ void MarkdownEditorComponentsTest::roundTripsDocumentSession()
     markdown.savedContent = QStringLiteral("# Old");
     markdown.cursor = 4;
     markdown.scroll = 12;
+    markdown.previewScrollRatio = 0.42;
     markdown.dirty = true;
     session.tabs.append(markdown);
 
@@ -1470,6 +1738,7 @@ void MarkdownEditorComponentsTest::roundTripsDocumentSession()
     QCOMPARE(restored.tabs.at(0).savedContent,
              QStringLiteral("# Old"));
     QCOMPARE(restored.tabs.at(0).cursor, 4);
+    QCOMPARE(restored.tabs.at(0).previewScrollRatio, 0.42);
     QVERIFY(restored.tabs.at(0).dirty);
     QCOMPARE(restored.tabs.at(1).conversationId,
              QStringLiteral("conversation"));
@@ -1659,6 +1928,37 @@ void MarkdownEditorComponentsTest::buildsConversationPanel()
     panel.applyTheme();
 }
 
+void MarkdownEditorComponentsTest::buildsConversationTranscript()
+{
+    Conversation conversation =
+        Conversation::create(
+            QStringLiteral("test"),
+            QStringLiteral("test-model"));
+    ChatMessage user;
+    user.role = ChatRole::User;
+    user.content = QStringLiteral("请总结文档。");
+    ChatMessage assistant;
+    assistant.role = ChatRole::Assistant;
+    assistant.content = QStringLiteral("**总结**");
+    assistant.reasoning = QStringLiteral("第一行\n第二行");
+    ChatMessage tool;
+    tool.role = ChatRole::Tool;
+    tool.content = QStringLiteral("{\"ok\":true}");
+    conversation.messages = {user, assistant, tool};
+
+    const QString transcript =
+        AiTranscriptBuilder::build(conversation);
+    QVERIFY(transcript.startsWith(QStringLiteral("# NEBULA\n\n")));
+    QVERIFY(transcript.contains(QStringLiteral("## 你")));
+    QVERIFY(transcript.contains(QStringLiteral("请总结文档。")));
+    QVERIFY(transcript.contains(QStringLiteral("**总结**")));
+    QVERIFY(transcript.contains(
+        QStringLiteral("> 第一行\n> 第二行")));
+    QVERIFY(transcript.contains(QStringLiteral("## MCP 工具结果")));
+    QVERIFY(transcript.contains(
+        QStringLiteral("```json\n{\"ok\":true}\n```")));
+}
+
 void MarkdownEditorComponentsTest::resolvesSharedConversationPathOverride()
 {
     const QByteArray previous =
@@ -1783,6 +2083,35 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     panelSettings.sync();
 }
 
+void MarkdownEditorComponentsTest::refreshesNotebookTreeAsynchronously()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = directory.filePath(QStringLiteral("notes"));
+    QVERIFY(QDir().mkpath(
+        QDir(root).filePath(QStringLiteral("folder"))));
+    QFile note(
+        QDir(root).filePath(QStringLiteral("note.md")));
+    QVERIFY(note.open(QIODevice::WriteOnly));
+    note.write("# note");
+    note.close();
+
+    NotebookInfo notebook;
+    notebook.id = QStringLiteral("async-notebook");
+    notebook.name = QStringLiteral("Async");
+    notebook.rootPath = root;
+
+    NotebookPanel panel;
+    QTreeWidget* tree = panel.findChild<QTreeWidget*>(
+        QStringLiteral("NotebookTree"));
+    QVERIFY(tree);
+    panel.refreshAsync({notebook});
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(), 1, 5000);
+    QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("Async"));
+    QTRY_COMPARE_WITH_TIMEOUT(
+        tree->topLevelItem(0)->childCount(), 2, 5000);
+}
+
 void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
 {
     DocumentWorkspace workspace;
@@ -1803,6 +2132,16 @@ void MarkdownEditorComponentsTest::tracksDocumentWorkspaceState()
     QCOMPARE(workspace.count(), 2);
     QCOMPARE(workspace.at(first)->title,
              QStringLiteral("未命名 1.md"));
+    QCOMPARE(workspace.indexOfType(
+                 DocumentWorkspace::Type::Markdown), first);
+    QCOMPARE(workspace.indexOfId(
+                 workspace.at(second)->id), second);
+    QCOMPARE(workspace.indexOfDocument(
+                 workspace.at(second)->document), second);
+    QCOMPARE(workspace.indexOfType(
+                 DocumentWorkspace::Type::Settings), -1);
+    QCOMPARE(workspace.indexOfId(0), -1);
+    QCOMPARE(workspace.indexOfDocument(nullptr), -1);
     workspace.setCurrentIndex(second);
     QCOMPARE(workspace.currentIndex(), second);
     workspace.setCurrentFilePath(filePath);

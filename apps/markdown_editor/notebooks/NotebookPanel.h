@@ -6,6 +6,8 @@
 #include <QWidget>
 
 class QAction;
+template <typename T>
+class QFutureWatcher;
 class QToolBar;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -22,10 +24,18 @@ public:
     };
     Q_ENUM(NodeType)
 
+    struct TreeEntry {
+        QString name;
+        QString path;
+        NodeType type = NodeType::Note;
+        QVector<TreeEntry> children;
+    };
+
     explicit NotebookPanel(QWidget* parent = nullptr);
 
     void setActions(const QVector<QAction*>& actions);
     void refresh(const QVector<NotebookInfo>& notebooks);
+    void refreshAsync(const QVector<NotebookInfo>& notebooks);
     QString selectedDirectory(const QString& fallback = QString()) const;
     void selectPath(const QString& path);
 
@@ -41,6 +51,11 @@ signals:
     void deleteRequested(const QString& path, NodeType type);
 
 private:
+    static QVector<TreeEntry> scanNotebooks(
+        const QVector<NotebookInfo>& notebooks);
+    void applyTreeEntries(
+        const QVector<TreeEntry>& entries,
+        const QString& selectedPath);
     QTreeWidgetItem* findPath(const QString& path) const;
     void captureExpansionState();
     void saveExpansionState();
@@ -51,5 +66,7 @@ private:
     QToolBar* m_actionBar = nullptr;
     QTreeWidget* m_tree = nullptr;
     QSet<QString> m_expandedPaths;
+    QFutureWatcher<QVector<TreeEntry>>* m_refreshWatcher = nullptr;
+    quint64 m_refreshSerial = 0;
     bool m_hasSavedExpansionState = false;
 };

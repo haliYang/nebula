@@ -1,0 +1,667 @@
+#include "MarkdownEditorWindow.h"
+
+#include "MarkdownTextEdit.h"
+#include "document/DocumentLimits.h"
+#include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
+#include "export/MarkdownExportService.h"
+#include "notebooks/NewNoteDialog.h"
+#include "preview/PreviewCoordinator.h"
+#include "ui/EditorThemeStyle.h"
+
+#include <nebula/relationship_graph/RelationshipGraph.h>
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDir>
+#include <QDesktopServices>
+#include <QDockWidget>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QStatusBar>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QStringConverter>
+#endif
+
+void MarkdownEditorWindow::exportMermaidSvg(
+    const QString& svg, const QString& suggestedName)
+{
+    if (svg.trimmed().isEmpty()) {
+        return;
+    }
+    QString directory = m_documentWorkspace->currentFilePath().isEmpty()
+        ? QStandardPaths::writableLocation(
+              QStandardPaths::DocumentsLocation)
+        : QFileInfo(m_documentWorkspace->currentFilePath()).absolutePath();
+    if (directory.isEmpty()) {
+        directory = QDir::homePath();
+    }
+    QString fileName = QFileInfo(suggestedName).fileName();
+    if (fileName.isEmpty()) {
+        fileName = QStringLiteral("mermaid-diagram.svg");
+    }
+    if (QFileInfo(fileName).suffix().isEmpty()) {
+        fileName += QStringLiteral(".svg");
+    }
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("导出 Mermaid 图表"),
+        QDir(directory).filePath(fileName),
+        tr("SVG 图片 (*.svg)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    m_exportService->exportMermaidSvg(svg, path);
+}
+
+QString MarkdownEditorWindow::exportFilePath(
+    const QString& suffix) const
+{
+    return MarkdownExportService::exportFilePath(
+        m_documentWorkspace->currentFilePath(), suffix);
+}
+
+void MarkdownEditorWindow::exportHtml()
+{
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("导出 HTML"),
+        exportFilePath(QStringLiteral("html")),
+        tr("HTML 文件 (*.html);;所有文件 (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).suffix().isEmpty()) {
+        path += QStringLiteral(".html");
+    }
+    exportCurrentDocumentToHtml(path);
+}
+
+bool MarkdownEditorWindow::exportCurrentDocumentToHtml(
+    const QString& path)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+    return m_exportService->exportHtml(
+        m_editor->toPlainText(), renderOptions(), path,
+        EditorThemeStyle::loadPalette().surface);
+}
+
+bool MarkdownEditorWindow::exportCurrentDocumentToPdf(
+    const QString& path)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+    return m_exportService->exportPdf(
+        m_editor->toPlainText(), renderOptions(), path,
+        EditorThemeStyle::loadPalette().surface);
+}
+
+void MarkdownEditorWindow::exportPdf()
+{
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("导出 PDF"),
+        exportFilePath(QStringLiteral("pdf")),
+        tr("PDF 文件 (*.pdf);;所有文件 (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).suffix().isEmpty()) {
+        path += QStringLiteral(".pdf");
+    }
+    exportCurrentDocumentToPdf(path);
+}
+
+void MarkdownEditorWindow::newDocument()
+{
+    if (qApp->property(
+            "nebula.markdownEditor.nonInteractiveNewDocument").toBool()) {
+        addDocumentTab(QString(), QString());
+        m_editor->setFocus();
+        statusBar()->showMessage(tr("已新建标签页"), 2000);
+        return;
+    }
+
+    QString name;
+    DocumentTabType type = DocumentTabType::Markdown;
+    if (!NewNoteDialog::getNoteInfo(
+            this, &name, &type, tr("未命名"))) {
+        return;
+    }
+    const QString title = QFileInfo(name).completeBaseName();
+    addDocumentTab(
+        DocumentTypes::defaultContent(type, title),
+        QString(), name, true, type);
+    m_editor->setFocus();
+    statusBar()->showMessage(
+        tr("已新建%1").arg(DocumentTypes::label(type)), 2000);
+}
+
+bool MarkdownEditorWindow::saveDocument()
+{
+    if (m_documentWorkspace->currentFilePath().isEmpty()) {
+        return saveDocumentAs();
+    }
+    return writeDocument(m_documentWorkspace->currentFilePath());
+}
+
+bool MarkdownEditorWindow::saveDocumentAs()
+{
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const DocumentTabType type = activeTab
+        ? activeTab->type : DocumentTabType::Markdown;
+    const QString extension = DocumentTypes::extension(type);
+    QString suggested = m_documentWorkspace->currentFilePath();
+    if (suggested.isEmpty()) {
+        const QString documents = QFileInfo(
+            QStandardPaths::writableLocation(
+                QStandardPaths::DocumentsLocation)).absoluteFilePath();
+        suggested = documents + QStringLiteral("/未命名") + extension;
+    }
+
+    QString filePath = QFileDialog::getSaveFileName(
+        this,
+        tr("保存%1").arg(DocumentTypes::label(type)),
+        suggested,
+        tr("%1 (*%2);;%3")
+            .arg(DocumentTypes::label(type), extension,
+                 DocumentTypes::fileFilter()));
+    if (filePath.isEmpty()) {
+        return false;
+    }
+    if (QFileInfo(filePath).suffix().isEmpty()) {
+        filePath += extension;
+    }
+    return writeDocument(filePath);
+}
+
+bool MarkdownEditorWindow::writeDocument(const QString& filePath)
+{
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::warning(
+            this,
+            tr("无法保存文件"),
+            tr("文件无法写入：\n%1\n\n%2")
+                .arg(QFileInfo(filePath).absoluteFilePath(), file.errorString()));
+        return false;
+    }
+
+    QTextStream stream(&file);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    stream.setCodec("UTF-8");
+#else
+    stream.setEncoding(QStringConverter::Utf8);
+#endif
+    stream << m_editor->toPlainText();
+    stream.flush();
+    if (stream.status() != QTextStream::Ok || !file.commit()) {
+        QMessageBox::warning(
+            this, tr("保存失败"),
+            tr("无法完成文件写入：%1").arg(file.errorString()));
+        return false;
+    }
+
+    m_documentWorkspace->setCurrentFilePath(
+        QFileInfo(filePath).absoluteFilePath());
+    m_documentWorkspace->setCurrentSavedContent(
+        m_editor->toPlainText());
+    m_documentWorkspace->setCurrentDirty(false);
+    if (m_documentWorkspace->currentIndex() >= 0) {
+        DocumentTab* tab = m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+        tab->filePath = m_documentWorkspace->currentFilePath();
+        tab->savedContent = m_documentWorkspace->currentSavedContent();
+        tab->title = QFileInfo(filePath).fileName();
+        tab->dirty = false;
+        m_documentTabsController->updateTab(
+            m_documentWorkspace->currentIndex());
+    }
+    updateWindowTitle();
+    statusBar()->showMessage(
+        tr("已保存 %1").arg(QFileInfo(filePath).fileName()), 3000);
+    return true;
+}
+
+bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
+{
+    if (filePath.isEmpty()) {
+        return false;
+    }
+
+    const QString absolutePath =
+        QFileInfo(filePath).canonicalFilePath().isEmpty()
+            ? QFileInfo(filePath).absoluteFilePath()
+            : QFileInfo(filePath).canonicalFilePath();
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        if (!m_documentWorkspace->at(index)->filePath.isEmpty()
+            && QFileInfo(m_documentWorkspace->at(index)->filePath)
+                    .canonicalFilePath()
+                == absolutePath) {
+            m_documentTabsController->selectTab(index);
+            return true;
+        }
+    }
+
+    const DocumentTabType openedType =
+        DocumentTypes::fromPath(absolutePath);
+    const bool binaryPreview =
+        DocumentTypes::isReadOnlyFile(openedType);
+    QFile file(filePath);
+    const QIODevice::OpenMode openMode =
+        binaryPreview
+        ? QIODevice::ReadOnly
+        : QIODevice::ReadOnly | QIODevice::Text;
+    if (!file.open(openMode)) {
+        QMessageBox::warning(
+            this,
+            tr("无法打开文件"),
+            tr("文件无法读取：\n%1\n\n%2")
+                .arg(
+                    QFileInfo(filePath).absoluteFilePath(),
+                    file.errorString()));
+        return false;
+    }
+
+    if (binaryPreview) {
+        file.close();
+        addDocumentTab(
+            QString(), absolutePath, QFileInfo(filePath).fileName(),
+            true, openedType);
+        statusBar()->showMessage(
+            openedType == DocumentTabType::Pdf
+                ? tr("已在 WebEngine 中打开 PDF：%1")
+                      .arg(QFileInfo(filePath).fileName())
+                : (openedType == DocumentTabType::Video
+                   ? tr("已打开视频：%1")
+                         .arg(QFileInfo(filePath).fileName())
+                   : tr("已打开图片：%1")
+                         .arg(QFileInfo(filePath).fileName())),
+            3000);
+        return true;
+    }
+
+    QTextStream stream(&file);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    stream.setCodec("UTF-8");
+#else
+    stream.setEncoding(QStringConverter::Utf8);
+#endif
+    const QString content = stream.readAll();
+    if (content.size() > DocumentLimits::ChunkedLoadCharacters) {
+        const QString title = QFileInfo(filePath).fileName();
+        const int index = addDocumentTab(
+            content.left(DocumentLimits::InitialLoadChunkCharacters),
+            absolutePath,
+            title,
+            true,
+            openedType,
+            QString(),
+            true);
+        DocumentTab* tab = m_documentWorkspace->at(index);
+        const quint64 loadSerial = m_documentWorkspace->beginLargeLoad(
+            index,
+            content,
+            DocumentLimits::InitialLoadChunkCharacters);
+        if (openedType == DocumentTabType::Markdown
+            && m_previewCoordinator->backend()
+                == MarkdownRenderer::Backend::WebEngine) {
+            m_previewCoordinator->startFastPreviewFromSource(
+                Nebula::RelationshipGraph::WikiLink::
+                    renderAsMarkdownLinks(content),
+                content.size()
+                    <= DocumentLimits::AutomaticPreviewCharacters,
+                renderOptions());
+        }
+        showLoadingDocumentPreviewHint(
+            tab->loadOffset * 100 / qMax(1, content.size()));
+        statusBar()->showMessage(
+            tr("正在加载 %1：%2%")
+                .arg(title)
+                .arg(tab->loadOffset * 100 / qMax(1, content.size())),
+            0);
+        QTimer::singleShot(0, this, [this, loadSerial] {
+            continueLargeDocumentLoad(loadSerial);
+        });
+        return true;
+    }
+
+    addDocumentTab(
+        content, absolutePath, QFileInfo(filePath).fileName(),
+        true, openedType);
+    statusBar()->showMessage(
+        tr("已打开 %1").arg(QFileInfo(filePath).fileName()), 3000);
+    return true;
+}
+
+void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
+{
+    DocumentTab* tab =
+        m_documentWorkspace->findByLoadSerial(loadSerial);
+    const int tabIndex = m_documentWorkspace->indexOf(tab);
+    if (!tab || !tab->loading) {
+        return;
+    }
+
+    QElapsedTimer frameBudget;
+    frameBudget.start();
+    m_switchingDocument = true;
+    while (tab->loadOffset < tab->loadContent.size()
+           && frameBudget.elapsed()
+               < DocumentLimits::LoadFrameBudgetMs) {
+        const int end = qMin(
+            tab->loadContent.size(),
+            tab->loadOffset + DocumentLimits::LoadChunkCharacters);
+        QTextCursor cursor(tab->document);
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText(
+            tab->loadContent.mid(
+                tab->loadOffset, end - tab->loadOffset));
+        tab->loadOffset = end;
+    }
+    m_switchingDocument = false;
+
+    const int percentage =
+        tab->loadOffset * 100 / qMax(1, tab->loadContent.size());
+    if (tabIndex == m_documentWorkspace->currentIndex()) {
+        updateDocumentStatus();
+        showLoadingDocumentPreviewHint(percentage);
+        statusBar()->showMessage(
+            tr("正在加载 %1：%2%")
+                .arg(tab->title)
+                .arg(percentage),
+            0);
+    }
+
+    if (tab->loadOffset < tab->loadContent.size()) {
+        QTimer::singleShot(0, this, [this, loadSerial] {
+            continueLargeDocumentLoad(loadSerial);
+        });
+        return;
+    }
+
+    m_documentWorkspace->finishLargeLoad(tabIndex);
+    m_documentTabsController->updateTab(tabIndex);
+
+    if (tabIndex == m_documentWorkspace->currentIndex()) {
+        m_documentWorkspace->setCurrentSavedContent(QString());
+        m_documentWorkspace->setCurrentDirty(false);
+        m_editor->setReadOnly(false);
+        updateDocumentStatus();
+        m_outlineNeedsRefresh = true;
+        m_previewStale = true;
+        if (isPreviewVisible()) {
+            if (tab->type == DocumentTabType::Markdown
+                && m_previewCoordinator->backend()
+                    == MarkdownRenderer::Backend::WebEngine
+                && m_previewCoordinator->fastRenderedCount() > 0) {
+                m_previewStale = false;
+                if (m_outlineDock && m_outlineDock->isVisible()) {
+                    m_outlineTimer->start(600);
+                }
+            } else if (tab->document->characterCount()
+                       > DocumentLimits::AutomaticPreviewCharacters) {
+                showLargeDocumentPreviewHint();
+            } else {
+                renderPreview();
+            }
+        }
+        statusBar()->showMessage(
+            tr("已打开 %1").arg(tab->title), 3000);
+    }
+}
+
+void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
+{
+    QString wikiTarget;
+    QString wikiFragment;
+    if (Nebula::RelationshipGraph::WikiLink::decodeUrl(
+            url, &wikiTarget, &wikiFragment)) {
+        openWikiLink(wikiTarget, wikiFragment);
+        return;
+    }
+    const QString scheme = url.scheme().toLower();
+    if (scheme == QStringLiteral("http")
+        || scheme == QStringLiteral("https")) {
+        QDesktopServices::openUrl(url);
+    } else if (scheme.isEmpty()
+               && url.toString().startsWith(QLatin1Char('#'))
+               && isPreviewVisible()) {
+        m_previewCoordinator->openInternalAnchor(url.fragment());
+    } else {
+        openDocumentLink(url.toString(QUrl::FullyEncoded));
+    }
+}
+
+void MarkdownEditorWindow::openDocumentLink(
+    const QString& target)
+{
+    QString fragment;
+    const QString path =
+        Nebula::RelationshipGraph::MarkdownLink::resolveLocalPath(
+            m_documentWorkspace->currentFilePath(),
+            target, &fragment);
+    if (path.isEmpty()) {
+        if (target.trimmed().startsWith(QLatin1Char('#'))) {
+            revealWikiLinkHeading(QUrl(target).fragment());
+        } else {
+            statusBar()->showMessage(
+                tr("单链目标不存在：%1").arg(target), 3000);
+        }
+        return;
+    }
+    if (!openMarkdownFile(path)) {
+        statusBar()->showMessage(
+            tr("无法打开单链文档：%1").arg(path), 3000);
+        return;
+    }
+    if (!fragment.trimmed().isEmpty()) {
+        QTimer::singleShot(0, this, [this, fragment] {
+            revealWikiLinkHeading(fragment);
+        });
+    }
+}
+
+void MarkdownEditorWindow::openWikiLink(
+    const QString& target,
+    const QString& fragment)
+{
+    const QString sourcePath =
+        m_documentWorkspace->currentFilePath();
+    QString path =
+        Nebula::RelationshipGraph::WikiLink::resolve(
+            sourcePath, target, notebookRootPaths());
+    if (path.isEmpty()) {
+        const QString cleanTarget =
+            target.section(QLatin1Char('#'), 0, 0).trimmed();
+        const auto choice = QMessageBox::question(
+            this,
+            tr("双链目标不存在"),
+            tr("知识库中找不到“%1”。\n\n要新建这篇笔记吗？")
+                .arg(cleanTarget),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::Yes);
+        if (choice != QMessageBox::Yes) {
+            return;
+        }
+
+        const QFileInfo targetInfo(cleanTarget);
+        if (cleanTarget.isEmpty() || targetInfo.isAbsolute()) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标：%1").arg(cleanTarget), 3000);
+            return;
+        }
+
+        QString root = notebookRootForPath(sourcePath);
+        if (root.isEmpty()) {
+            root = notebookRootPaths().value(0);
+        }
+        if (root.isEmpty()) {
+            statusBar()->showMessage(
+                tr("请先添加知识库，再创建双链笔记。"), 3000);
+            return;
+        }
+
+        const QString relativeTarget =
+            QDir::fromNativeSeparators(cleanTarget);
+        const QString sourceDirectory =
+            sourcePath.isEmpty()
+                ? root : QFileInfo(sourcePath).absolutePath();
+        const QString baseDirectory =
+            relativeTarget.contains(QLatin1Char('/'))
+                ? root : sourceDirectory;
+        QString newPath = QDir::cleanPath(
+            QDir(baseDirectory).filePath(relativeTarget));
+        const QString cleanRoot = QDir::cleanPath(root);
+        if (QFileInfo(newPath).suffix().isEmpty()) {
+            newPath += QStringLiteral(".md");
+        }
+#ifdef Q_OS_WIN
+        constexpr Qt::CaseSensitivity pathSensitivity =
+            Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity pathSensitivity =
+            Qt::CaseSensitive;
+#endif
+        if (newPath != cleanRoot
+            && !newPath.startsWith(
+                cleanRoot + QLatin1Char('/'),
+                pathSensitivity)) {
+            statusBar()->showMessage(
+                tr("双链目标超出了知识库目录范围。"), 3000);
+            return;
+        }
+        if (!QDir().mkpath(QFileInfo(newPath).absolutePath())) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标目录。"), 3000);
+            return;
+        }
+
+        QSaveFile file(newPath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            statusBar()->showMessage(
+                tr("无法创建双链目标：%1").arg(file.errorString()),
+                3000);
+            return;
+        }
+        const QString title = QFileInfo(newPath).completeBaseName();
+        file.write(tr("# %1\n\n").arg(title).toUtf8());
+        if (!file.commit()) {
+            statusBar()->showMessage(
+                tr("无法保存双链目标：%1").arg(file.errorString()),
+                3000);
+            return;
+        }
+        path = newPath;
+        refreshNotebookTree();
+    }
+
+    if (!openMarkdownFile(path)) {
+        statusBar()->showMessage(
+            tr("无法打开双链笔记：%1").arg(path), 3000);
+        return;
+    }
+    if (!fragment.trimmed().isEmpty()) {
+        QTimer::singleShot(0, this, [this, fragment] {
+            revealWikiLinkHeading(fragment);
+        });
+    }
+}
+
+void MarkdownEditorWindow::revealWikiLinkHeading(
+    const QString& fragment)
+{
+    updateHeadingOutline();
+    const QString wanted = fragment.trimmed();
+    auto normalized = [](QString value) {
+        value = value.trimmed().toLower();
+        value.remove(
+            QRegularExpression(QStringLiteral(
+                "[\\s\\-_`*#]+")));
+        return value;
+    };
+    const QString wantedKey = normalized(wanted);
+    const MarkdownOutline::Entry* match = nullptr;
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
+        if (entry.text.trimmed().compare(
+                wanted, Qt::CaseInsensitive) == 0) {
+            match = &entry;
+            break;
+        }
+        if (!wantedKey.isEmpty()
+            && normalized(entry.text) == wantedKey) {
+            match = &entry;
+            break;
+        }
+    }
+    if (!match) {
+        statusBar()->showMessage(
+            tr("未找到双链标题：%1").arg(fragment), 2500);
+        return;
+    }
+
+    const QTextBlock block =
+        m_editor->document()->findBlockByNumber(match->line);
+    if (block.isValid()) {
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        m_editor->setTextCursor(cursor);
+        m_editor->centerCursor();
+    }
+    jumpPreviewToHeading(match->index, match->text);
+}
+
+QString MarkdownEditorWindow::notebookRootForPath(
+    const QString& path) const
+{
+    if (path.isEmpty()) {
+        return QString();
+    }
+    const QString canonical =
+        QFileInfo(path).canonicalFilePath().isEmpty()
+            ? QDir::cleanPath(QFileInfo(path).absoluteFilePath())
+            : QDir::cleanPath(QFileInfo(path).canonicalFilePath());
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity pathSensitivity =
+        Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity pathSensitivity =
+        Qt::CaseSensitive;
+#endif
+    for (const NotebookInfo& notebook :
+         m_notebookRepository.notebooks()) {
+        const QString root = QDir::cleanPath(notebook.rootPath);
+        if (canonical.compare(root, pathSensitivity) == 0
+            || canonical.startsWith(
+                root + QLatin1Char('/'),
+                pathSensitivity)) {
+            return notebook.rootPath;
+        }
+    }
+    return QString();
+}
+
+void MarkdownEditorWindow::copyPreviewText(const QString& text)
+{
+    QApplication::clipboard()->setText(text);
+}
+
+void MarkdownEditorWindow::togglePreviewTask(int taskIndex)
+{
+    toggleTaskAtIndex(taskIndex);
+}

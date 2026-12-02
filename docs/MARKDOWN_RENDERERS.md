@@ -30,7 +30,22 @@ HTML
 QGraphicsTextItem
 ```
 
-md4c 使用 MIT 许可证，提供更稳定的 CommonMark/GFM 解析。Qt 仍使用原生富文本绘制，因此启动和内存开销较小，同时支持表格、删除线、任务列表和代码语言标记。
+md4c 使用 MIT 许可证，提供更稳定的 CommonMark/GFM 解析。Qt 仍使用原生富文本绘制，因此启动和内存开销较小。
+
+Markdown Editor 会在把 md4c HTML 交给 `QTextDocument` 前生成适合 Qt
+富文本引擎的内联样式，以改善与 WebEngine 的视觉一致性：
+
+- 标题层级、段落间距、引用块和 GitHub Alert 使用主题化前景与背景。
+- 表格提供边框、表头背景和交替行色。
+- 代码块显示语言栏、主题背景、边框和指定行高亮，并复用 QML 渲染器的
+  轻量语法着色；支持 C/C++、QML、JavaScript/TypeScript、Python、Shell、
+  SQL、JSON、CMake 等常见语言。
+- 任务列表保留完成状态标记，图片支持标题图注和 Markdown 中声明的尺寸。
+- 脚注区域使用分隔线和弱化文字颜色，公式源码使用等宽样式显示。
+
+Qt 富文本终究不等同于浏览器：不支持 JavaScript、KaTeX 排版、Mermaid、
+圆角和布局动画，因此完整网页级效果仍应使用 WebEngine；md4c + Qt 的目标是
+在低依赖、低开销的前提下覆盖常用文档排版。
 
 安全策略：
 

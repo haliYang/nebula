@@ -1,0 +1,325 @@
+#include "MarkdownEditorWindow.h"
+
+#include "MarkdownTextEdit.h"
+#include "ai/ConversationController.h"
+#include "document/DocumentDropTarget.h"
+#include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
+#include "editor/LiveEditorController.h"
+#include "preview/PreviewCoordinator.h"
+#include "ui/WindowChromeController.h"
+
+#include <nebula/relationship_graph/RelationshipGraph.h>
+
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QCursor>
+#include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QEvent>
+#include <QFrame>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <QShowEvent>
+#include <QSplitterHandle>
+#include <QStatusBar>
+#include <QStyle>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTimer>
+#include <QToolButton>
+#include <QWidget>
+
+void MarkdownEditorWindow::closeEvent(QCloseEvent* event)
+{
+    if (m_layoutMode == LayoutMode::Live && m_liveEditor) {
+        m_liveEditor->flush();
+        QCoreApplication::processEvents();
+    }
+    if (maybeSaveAll()) {
+        m_conversationController->cancel();
+        saveAiConversations();
+        saveSession();
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void MarkdownEditorWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) {
+        m_windowChrome->handleChangeEvent();
+    }
+}
+
+void MarkdownEditorWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    m_windowChrome->handleResizeEvent();
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
+}
+
+void MarkdownEditorWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    m_windowChrome->handleShowEvent();
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
+}
+
+#ifdef Q_OS_WIN
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+bool MarkdownEditorWindow::nativeEvent(
+    const QByteArray& eventType, void* message, qintptr* result)
+#else
+bool MarkdownEditorWindow::nativeEvent(
+    const QByteArray& eventType, void* message, long* result)
+#endif
+{
+    return m_windowChrome->handleNativeEvent(
+               eventType, message, result)
+        || QMainWindow::nativeEvent(eventType, message, result);
+}
+#endif
+
+bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    const QEvent::Type eventType = event->type();
+    if (m_editor
+        && (watched == m_editor || watched == m_editor->viewport())
+        && eventType == QEvent::MouseButtonPress) {
+        const auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton
+            && mouseEvent->modifiers().testFlag(Qt::ControlModifier)) {
+            const QTextCursor cursor =
+                m_editor->cursorForPosition(mouseEvent->pos());
+            const QTextBlock block = cursor.block();
+            const QVector<Nebula::RelationshipGraph::WikiLink::Reference>
+                references = Nebula::RelationshipGraph::WikiLink::parse(
+                    block.text());
+            const int column = cursor.positionInBlock();
+            for (const auto& reference : references) {
+                if (column >= reference.start
+                    && column <= reference.start + reference.length) {
+                    openWikiLink(
+                        reference.target, reference.fragment);
+                    return true;
+                }
+            }
+            const QVector<
+                Nebula::RelationshipGraph::MarkdownLink::Reference>
+                documentLinks =
+                    Nebula::RelationshipGraph::MarkdownLink::parse(
+                        block.text());
+            for (const auto& reference : documentLinks) {
+                if (column >= reference.start
+                    && column <= reference.start + reference.length) {
+                    openDocumentLink(reference.target);
+                    return true;
+                }
+            }
+        }
+    }
+    if (eventType == QEvent::Resize
+        && (watched == m_notebookDock || watched == m_aiDock)) {
+        QTimer::singleShot(
+            0, this,
+            &MarkdownEditorWindow::updateDocumentTabAlignment);
+    }
+    if (eventType == QEvent::MouseMove
+        || eventType == QEvent::MouseButtonPress
+        || eventType == QEvent::Enter) {
+        constexpr int kDockSeparatorHitWidth = 6;
+        bool hovered = false;
+        QRect highlightGeometry;
+        const QPoint cursor = mapFromGlobal(QCursor::pos());
+        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+            if (!dock->isVisible() || dock->isFloating()) {
+                continue;
+            }
+            const QRect geometry = dock->geometry();
+            switch (dockWidgetArea(dock)) {
+            case Qt::LeftDockWidgetArea:
+                hovered =
+                    qAbs(cursor.x() - geometry.right())
+                        <= kDockSeparatorHitWidth
+                    && cursor.y() >= geometry.top()
+                    && cursor.y() <= geometry.bottom();
+                highlightGeometry = QRect(
+                    geometry.right(),
+                    geometry.top(),
+                    2, geometry.height());
+                break;
+            case Qt::RightDockWidgetArea:
+                hovered =
+                    qAbs(cursor.x() - geometry.left())
+                        <= kDockSeparatorHitWidth
+                    && cursor.y() >= geometry.top()
+                    && cursor.y() <= geometry.bottom();
+                highlightGeometry = QRect(
+                    geometry.left() - 1,
+                    geometry.top(),
+                    2, geometry.height());
+                break;
+            case Qt::TopDockWidgetArea:
+                hovered =
+                    qAbs(cursor.y() - geometry.bottom())
+                        <= kDockSeparatorHitWidth
+                    && cursor.x() >= geometry.left()
+                    && cursor.x() <= geometry.right();
+                highlightGeometry = QRect(
+                    geometry.left(),
+                    geometry.bottom(),
+                    geometry.width(), 2);
+                break;
+            case Qt::BottomDockWidgetArea:
+                hovered =
+                    qAbs(cursor.y() - geometry.top())
+                        <= kDockSeparatorHitWidth
+                    && cursor.x() >= geometry.left()
+                    && cursor.x() <= geometry.right();
+                highlightGeometry = QRect(
+                    geometry.left(),
+                    geometry.top() - 1,
+                    geometry.width(), 2);
+                break;
+            default:
+                break;
+            }
+            if (hovered) {
+                break;
+            }
+        }
+        if (m_dockSeparatorHighlight) {
+            m_dockSeparatorHighlight->setVisible(hovered);
+            if (hovered) {
+                m_dockSeparatorHighlight->setGeometry(
+                    highlightGeometry);
+                m_dockSeparatorHighlight->raise();
+            }
+        }
+        if (property("dockSeparatorHovered").toBool()
+            != hovered) {
+            setProperty("dockSeparatorHovered", hovered);
+            style()->unpolish(this);
+            style()->polish(this);
+            update();
+        }
+    }
+    if (eventType == QEvent::Enter
+        || eventType == QEvent::Leave) {
+        if (auto* handle =
+                qobject_cast<QSplitterHandle*>(watched)) {
+            const bool hovered = eventType == QEvent::Enter;
+            handle->setProperty(
+                "nebulaSplitterHover", hovered);
+            handle->style()->unpolish(handle);
+            handle->style()->polish(handle);
+            handle->update();
+        }
+    }
+    if (eventType == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->modifiers().testFlag(Qt::ControlModifier)
+            && !keyEvent->modifiers().testFlag(Qt::AltModifier)) {
+            if (keyEvent->key() == Qt::Key_W
+                && !keyEvent->modifiers().testFlag(Qt::ShiftModifier)) {
+                closeDocumentTab(
+                    m_documentWorkspace->currentIndex());
+                return true;
+            }
+            if (keyEvent->key() == Qt::Key_Tab) {
+                activateRelativeTab(
+                    keyEvent->modifiers().testFlag(
+                        Qt::ShiftModifier) ? -1 : 1);
+                return true;
+            }
+        }
+        const DocumentTab* activeTab =
+            m_documentWorkspace->at(
+                m_documentWorkspace->currentIndex());
+        if (activeTab
+            && (activeTab->type == DocumentTabType::Html
+                || activeTab->type == DocumentTabType::Pdf)
+            && keyEvent->modifiers().testFlag(Qt::AltModifier)) {
+            if (keyEvent->key() == Qt::Key_Left
+                && m_previewCoordinator->canGoBack()) {
+                m_previewCoordinator->goBack();
+                return true;
+            }
+            if (keyEvent->key() == Qt::Key_Right
+                && m_previewCoordinator->canGoForward()) {
+                m_previewCoordinator->goForward();
+                return true;
+            }
+        }
+    }
+    if (eventType == QEvent::DragEnter
+        || eventType == QEvent::DragMove
+        || eventType == QEvent::Drop) {
+        QWidget* target = qobject_cast<QWidget*>(watched);
+        if (target && (target == this || isAncestorOf(target))) {
+            auto* dropEvent = static_cast<QDropEvent*>(event);
+            if (!DocumentDropTarget::supportedFilePaths(
+                    dropEvent->mimeData()).isEmpty()) {
+                dropEvent->acceptProposedAction();
+                if (eventType == QEvent::Drop) {
+                    openDroppedMarkdownFiles(dropEvent->mimeData());
+                } else if (eventType == QEvent::DragEnter) {
+                    statusBar()->showMessage(
+                        tr("松开以在新的标签页中打开文档"), 2000);
+                }
+                return true;
+            }
+        }
+    }
+
+    if (watched == m_themeMenuButton
+        && (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::KeyPress)) {
+        m_themeSnapshot = grab();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MarkdownEditorWindow::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (!DocumentDropTarget::supportedFilePaths(
+            event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+        statusBar()->showMessage(
+            tr("松开以在新的标签页中打开文档"), 2000);
+        return;
+    }
+    QMainWindow::dragEnterEvent(event);
+}
+
+void MarkdownEditorWindow::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (!DocumentDropTarget::supportedFilePaths(
+            event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QMainWindow::dragMoveEvent(event);
+}
+
+void MarkdownEditorWindow::dropEvent(QDropEvent* event)
+{
+    if (!DocumentDropTarget::supportedFilePaths(
+            event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+        openDroppedMarkdownFiles(event->mimeData());
+        return;
+    }
+    QMainWindow::dropEvent(event);
+}

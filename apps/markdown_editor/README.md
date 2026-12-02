@@ -23,6 +23,10 @@
 - 右侧通过 `Nebula::MarkdownRuntime` 实时渲染预览。
 - 预览区可以在 Qt 原生、md4c + Qt、md4c + WebEngine 和 QML 增强四种
   后端之间切换。
+- md4c + Qt 后端会将 md4c HTML 转换为 Qt 富文本支持的内联样式，提供主题化
+  标题与段落、引用和 Alert、带表头/边框/交替行色的表格、代码语言栏和轻量
+  语法着色、任务状态、图片图注与尺寸以及脚注样式。JavaScript 图表、KaTeX
+  完整排版等网页级能力仍由 WebEngine 后端提供。
 - QML 增强后端复用 `Nebula::QmlMarkdown` 的语义块渲染器：标题、嵌套/任务
   列表、引用、GitHub Alert、代码高亮、GFM 表格、公式、图片、分隔线以及
   可选择正文均由共享 `MarkdownContentView` 绘制。
@@ -123,6 +127,8 @@
   打开笔记、暂停和重播。视觉场景和光球、水母素材派生自
   `neural-creator-dashboard`，按 PolyForm Noncommercial 1.0.0 使用，
   许可信息见 `third_party/neural-creator-dashboard/`。
+  Canvas 和神经网络视图由可选的 `relationship-graph-web` 插件按需加载，
+  WebEngine 页面和媒体资源位于插件目录；插件缺失时自动回退原生 Qt 图谱。
   完整 React/Vite 前端位于 `apps/markdown_editor/web/neural-dashboard/`，
   构建方法与数据桥接契约见该目录 README。
 - Markdown 支持知识库双链：`[[笔记]]`、`[[笔记|显示名]]`、`[[目录/笔记]]`
@@ -339,6 +345,17 @@ md4c。图片默认策略仍是移除；应用通过
 层，不是 Markdown 核心的一部分。其他项目可以替换成自己的 Widget、QML 或
 WebEngine 显示层，同时继续复用同一套解析入口。
 
+主窗口按职责拆分为多个实现单元：`MarkdownEditorWindow.cpp` 负责窗口装配和
+文档编辑主流程，`MarkdownEditorWindow.EditorWorkspace.cpp` 负责预览渲染、
+大纲、滚动同步和实时编辑器，`MarkdownEditorWindow.Documents.cpp` 负责新建、
+打开、大文件分帧载入、链接跳转、保存与导出，
+`MarkdownEditorWindow.Window.cpp` 负责窗口生命周期、键盘、拖放与停靠窗交互，
+`MarkdownEditorWindow.Workspace.cpp` 负责知识库、设置、关系图谱和 AI 工作页。
+可复用的主题、文稿和拖入文件过滤逻辑分别位于
+`ui/EditorThemeStyle`、`preview/PreviewThemeStyle` 和
+`ai/AiTranscriptBuilder`、`document/DocumentDropTarget`；关系图谱 Web 视图仍由独立的
+`relationship-graph-web` 插件承载。
+
 ## 在仓库中构建
 
 应用包含四种显示后端和完整主题系统，因此除了 Widgets 外还需要 Qt
@@ -350,6 +367,35 @@ cmake -S . -B build
 cmake --build build --config Debug --target nebula_markdown_editor
 .\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe
 ```
+
+可以构建不链接 WebEngine、QML、Quick 和 Multimedia 的 lite 版本：
+
+```powershell
+cmake -S . -B build-lite `
+  -DNEBULA_MARKDOWN_EDITOR_LITE_PREVIEW=ON
+cmake --build build-lite --config Release `
+  --target nebula_markdown_editor
+.\build-lite\apps\markdown_editor\Release\nebula_markdown_editor.exe
+```
+
+lite 版本使用 md4c + Qt 作为 Markdown 预览，保留基础 HTML/文本显示、
+编辑、标签页、知识库、AI、HTML 和 SVG 导出；PDF 导出、PDF 查看、
+视频播放、CodeMirror 实时编辑以及 WebEngine/QML 关系图谱视图需要完整版。
+
+默认完整版不会在主程序中直接链接 QtWebEngine。WebEngine Markdown 预览、
+CodeMirror Live Editor 和 HTML/PDF 导出统一由可选的
+`webengine-suite` 插件提供，首次使用相关功能时才加载：
+
+```text
+plugins/webengine_suite/
+    nebula_webengine_suite_plugin.dll
+    plugin.json
+```
+
+插件缺失或被 `NEBULA_DISABLE_WEBENGINE_SUITE_PLUGIN=1` 禁用时，Markdown
+预览回退到 Qt，HTML 导出使用内置轻量实现，PDF 和 Live Editor 会提示需要插件。
+可以通过 `NEBULA_WEBENGINE_SUITE_PLUGIN_PATH` 或
+`NEBULA_WEBENGINE_SUITE_PLUGIN_DIR` 覆盖插件位置。
 
 也可以直接指定主题或启动布局：
 
@@ -369,6 +415,18 @@ cmake --build build --config Debug --target nebula_markdown_editor
 .\build\apps\markdown_editor\Debug\nebula_markdown_editor.exe `
   --open-ai-extensions --open-skill-market
 ```
+
+启动阶段默认先显示窗口，再异步初始化 AI 会话、知识库、Skills 和 MCP；
+知识库文件树在工作线程扫描后再回到主线程更新界面。WebEngine 预览与开发者
+工具也在首次使用时才创建。需要诊断启动耗时时可运行：
+
+```powershell
+.\build\apps\markdown_editor\Release\nebula_markdown_editor.exe `
+  --startup-trace
+```
+
+追踪默认写入系统临时目录的 `nebula-markdown-startup-trace.log`，也可以通过
+环境变量 `NEBULA_STARTUP_TRACE_FILE` 指定路径。
 
 布局快捷键：
 

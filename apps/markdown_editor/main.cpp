@@ -1,6 +1,8 @@
 #include "MarkdownEditorWindow.h"
 
+#include "HeadingTreeWidget.h"
 #include "app/SingleInstanceController.h"
+#include "app/StartupTrace.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentTypes.h"
 
@@ -12,10 +14,14 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QImageWriter>
+#include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
+#include <QSplashScreen>
 #include <QTimer>
 #include <QTabBar>
 #include <QTabWidget>
@@ -100,7 +106,9 @@ bool requiresIsolatedProcess(const QStringList& arguments)
 
 QTreeWidgetItem* headingItemAt(QTreeWidgetItem* root, int* index)
 {
-    if (!root || !root->data(0, Qt::UserRole + 1).isValid()) {
+    if (!root
+        || !root->data(
+                0, MarkdownHeadingItem::IndexRole).isValid()) {
         return nullptr;
     }
     if ((*index)-- == 0) {
@@ -125,10 +133,82 @@ QTreeWidgetItem* headingItem(QTreeWidget* tree, int index)
     }
     return nullptr;
 }
+
+QPixmap startupSplashPixmap()
+{
+    QPixmap pixmap(560, 300);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+
+    const QRectF card(12, 12, 536, 276);
+    QLinearGradient background(card.topLeft(), card.bottomRight());
+    background.setColorAt(0.0, QColor(QStringLiteral("#142033")));
+    background.setColorAt(1.0, QColor(QStringLiteral("#0A111C")));
+    painter.setPen(QPen(QColor(QStringLiteral("#355278")), 1));
+    painter.setBrush(background);
+    painter.drawRoundedRect(card, 18, 18);
+
+    const QRectF icon(42, 54, 64, 64);
+    QLinearGradient iconGradient(icon.topLeft(), icon.bottomRight());
+    iconGradient.setColorAt(0.0, QColor(QStringLiteral("#5AA9FF")));
+    iconGradient.setColorAt(1.0, QColor(QStringLiteral("#245DB5")));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(iconGradient);
+    painter.drawRoundedRect(icon, 16, 16);
+    painter.setPen(Qt::white);
+    QFont markFont = painter.font();
+    markFont.setPointSize(28);
+    markFont.setBold(true);
+    painter.setFont(markFont);
+    painter.drawText(icon, Qt::AlignCenter, QStringLiteral("N"));
+
+    painter.setPen(QColor(QStringLiteral("#F0F5FC")));
+    QFont titleFont = painter.font();
+    titleFont.setPointSize(18);
+    titleFont.setBold(true);
+    painter.setFont(titleFont);
+    painter.drawText(
+        QRectF(126, 48, 360, 36),
+        Qt::AlignLeft | Qt::AlignVCenter,
+        QStringLiteral("NEBULA Markdown Editor"));
+
+    painter.setPen(QColor(QStringLiteral("#94A8C2")));
+    QFont subtitleFont = painter.font();
+    subtitleFont.setPointSize(10);
+    subtitleFont.setBold(false);
+    painter.setFont(subtitleFont);
+    painter.drawText(
+        QRectF(127, 88, 360, 28),
+        Qt::AlignLeft | Qt::AlignVCenter,
+        QObject::tr("正在恢复工作区..."));
+
+    painter.setPen(QColor(QStringLiteral("#40536B")));
+    painter.drawLine(QPointF(42, 158), QPointF(518, 158));
+    painter.setPen(QColor(QStringLiteral("#6E849F")));
+    painter.drawText(
+        QRectF(42, 172, 476, 68),
+        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+        QObject::tr(
+            "轻量界面即将显示，文档内容会在窗口出现后继续加载。"));
+    return pixmap;
+}
 }
 
 int main(int argc, char* argv[])
 {
+    bool startupTrace = !qEnvironmentVariableIsEmpty(
+        "NEBULA_STARTUP_TRACE");
+    for (int index = 1; index < argc; ++index) {
+        if (QString::fromLocal8Bit(argv[index])
+            == QStringLiteral("--startup-trace")) {
+            startupTrace = true;
+            break;
+        }
+    }
+    StartupTrace::setEnabled(startupTrace);
+    StartupTrace::mark(QStringLiteral("main.enter"));
+
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
@@ -143,6 +223,7 @@ int main(int argc, char* argv[])
 #endif
 
     QApplication app(argc, argv);
+    StartupTrace::mark(QStringLiteral("qapplication.ready"));
     QCoreApplication::setApplicationName(QStringLiteral("Nebula Markdown Editor"));
     QCoreApplication::setApplicationVersion(QStringLiteral(NEBULA_VERSION));
     QCoreApplication::setOrganizationName(QStringLiteral("Nebula"));
@@ -154,6 +235,7 @@ int main(int argc, char* argv[])
 
     const QStringList startupFiles =
         documentPathsFromArguments(app.arguments());
+    StartupTrace::mark(QStringLiteral("arguments.parsed"));
     app.setProperty(
         "nebula.markdownEditor.hasStartupDocuments",
         !startupFiles.isEmpty());
@@ -169,6 +251,7 @@ int main(int argc, char* argv[])
             singleInstance.start(startupFiles);
         if (instanceResult
             == SingleInstanceController::StartResult::Forwarded) {
+            StartupTrace::mark(QStringLiteral("single_instance.forwarded"));
             return 0;
         }
         if (instanceResult
@@ -183,8 +266,14 @@ int main(int argc, char* argv[])
         }
     }
 
+    QSplashScreen splash(startupSplashPixmap());
+    splash.show();
+    app.processEvents(QEventLoop::ExcludeUserInputEvents);
+
     Nebula::Icons::initialize();
+    StartupTrace::mark(QStringLiteral("icons.ready"));
     DesignThemeManager::instance()->initialize();
+    StartupTrace::mark(QStringLiteral("theme.ready"));
     const QString requestedTheme = argumentValue(
         app.arguments(), QStringLiteral("--theme"));
     if (!requestedTheme.isEmpty()) {
@@ -193,7 +282,9 @@ int main(int argc, char* argv[])
         DesignThemeManager::instance()->selectTheme(requestedTheme);
     }
 
+    StartupTrace::mark(QStringLiteral("window.construct.begin"));
     MarkdownEditorWindow window;
+    StartupTrace::mark(QStringLiteral("window.construct.end"));
     window.resize(1280, 820);
     for (const QString& filePath : startupFiles) {
         window.openMarkdownFile(filePath);
@@ -216,6 +307,13 @@ int main(int argc, char* argv[])
             });
     }
     window.show();
+    StartupTrace::mark(QStringLiteral("window.show"));
+    splash.finish(&window);
+    StartupTrace::mark(QStringLiteral("splash.finished"));
+    QTimer::singleShot(0, &window, [&window] {
+        StartupTrace::mark(QStringLiteral("event_loop.first_turn"));
+        window.finishStartupPresentation();
+    });
 
     const QString applicationIconPath = argumentValue(
         app.arguments(), QStringLiteral("--write-app-icon"));

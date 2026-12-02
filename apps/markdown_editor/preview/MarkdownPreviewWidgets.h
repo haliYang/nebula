@@ -1,44 +1,25 @@
 #pragma once
 
 #include <QTextBrowser>
-#include <QWebEnginePage>
 
 class MarkdownPreviewBrowser final : public QTextBrowser
 {
 public:
-    using QTextBrowser::QTextBrowser;
+    explicit MarkdownPreviewBrowser(QWidget* parent = nullptr);
+
+    void setContentLayout(
+        int maximumWidth,
+        int horizontalPadding,
+        int topPadding);
 
 protected:
     QVariant loadResource(int type, const QUrl& name) override;
-};
-
-enum class PreviewNavigationMode {
-    Markdown,
-    HtmlDocument,
-    PdfDocument
-};
-
-class SafeMarkdownWebPage final : public QWebEnginePage
-{
-    Q_OBJECT
-
-public:
-    using QWebEnginePage::QWebEnginePage;
-
-    void setNavigationMode(PreviewNavigationMode mode);
-    void setAllowedRoot(const QUrl& root);
-
-signals:
-    void linkActivated(const QUrl& url);
-
-protected:
-    bool acceptNavigationRequest(
-        const QUrl& url,
-        NavigationType type,
-        bool isMainFrame) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
-    PreviewNavigationMode m_mode =
-        PreviewNavigationMode::Markdown;
-    QUrl m_allowedRoot;
+    void updateContentMargins();
+
+    int m_maximumContentWidth = 960;
+    int m_horizontalPadding = 48;
+    int m_topPadding = 28;
 };

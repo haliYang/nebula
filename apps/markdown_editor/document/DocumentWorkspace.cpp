@@ -205,6 +205,43 @@ int DocumentWorkspace::indexOf(const Tab* tab) const
     return m_tabs.indexOf(const_cast<Tab*>(tab));
 }
 
+int DocumentWorkspace::indexOfId(quint64 id) const
+{
+    if (id == 0) {
+        return -1;
+    }
+    for (int index = 0; index < m_tabs.size(); ++index) {
+        if (m_tabs.at(index)->id == id) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+int DocumentWorkspace::indexOfType(Type type) const
+{
+    for (int index = 0; index < m_tabs.size(); ++index) {
+        if (m_tabs.at(index)->type == type) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+int DocumentWorkspace::indexOfDocument(
+    const QTextDocument* document) const
+{
+    if (!document) {
+        return -1;
+    }
+    for (int index = 0; index < m_tabs.size(); ++index) {
+        if (m_tabs.at(index)->document == document) {
+            return index;
+        }
+    }
+    return -1;
+}
+
 DocumentWorkspace::Tab* DocumentWorkspace::findByLoadSerial(
     quint64 serial)
 {

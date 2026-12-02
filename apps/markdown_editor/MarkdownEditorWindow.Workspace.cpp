@@ -1,0 +1,740 @@
+#include "MarkdownEditorWindow.h"
+
+#include "MarkdownTextEdit.h"
+#include "app/StartupTrace.h"
+#include "ai/AiExtensionsPage.h"
+#include "ai/AiTranscriptBuilder.h"
+#include "ai/ConversationController.h"
+#include "ai/ConversationPanel.h"
+#include "ai/DocumentSkillPanel.h"
+#include "ai/McpToolBridge.h"
+#include "ai/SharedAiConfig.h"
+#include "document/DocumentDropTarget.h"
+#include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
+#include "graph/RelationshipGraphPageController.h"
+#include "notebooks/NotebookPanel.h"
+#include "preview/PreviewCoordinator.h"
+
+#include <nebula/markdown/MarkdownRuntime.h>
+#include <nebula/mcp/McpRuntime.h>
+#include <nebula/skills/SkillRuntime.h>
+#include <nebula/settings/widget/SettingsDialog.h>
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QGridLayout>
+#include <QMessageBox>
+#include <QStatusBar>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTimer>
+#include <QUrl>
+
+void MarkdownEditorWindow::startBackgroundInitialization()
+{
+    initializeDeferredServices();
+}
+
+void MarkdownEditorWindow::finishStartupPresentation()
+{
+    m_startupPresentationComplete = true;
+    if (m_startupWebEngineUpgradePending) {
+        m_startupWebEngineUpgradePending = false;
+        QTimer::singleShot(0, this, [this] {
+            if (m_previewCoordinator->backend()
+                    == MarkdownRenderer::Backend::WebEngine
+                && isPreviewVisible()) {
+                renderPreview();
+            }
+        });
+    }
+    QTimer::singleShot(0, this, [this] {
+        startBackgroundInitialization();
+    });
+}
+
+void MarkdownEditorWindow::initializeDeferredServices()
+{
+    if (m_deferredServicesInitialized) {
+        return;
+    }
+    m_deferredServicesInitialized = true;
+    StartupTrace::mark(QStringLiteral("deferred.begin"));
+    if (m_skillRuntime) {
+        m_skillRuntime->refresh();
+    }
+    StartupTrace::mark(QStringLiteral("deferred.skills"));
+    if (m_mcpRuntime) {
+        m_mcpRuntime->load();
+    }
+    StartupTrace::mark(QStringLiteral("deferred.mcp"));
+    loadAiConversations();
+    StartupTrace::mark(QStringLiteral("deferred.conversations"));
+    loadNotebooks();
+    StartupTrace::mark(QStringLiteral("deferred.notebooks"));
+    if (m_aiExtensionsPage && m_aiExtensionsPage->isVisible()) {
+        refreshAiExtensions();
+        StartupTrace::mark(QStringLiteral("deferred.ai_extensions"));
+    }
+    StartupTrace::mark(QStringLiteral("deferred.end"));
+}
+
+void MarkdownEditorWindow::loadAiConversations()
+{
+    QString error;
+    if (!m_conversationController->load(&error)) {
+        statusBar()->showMessage(
+            tr("AI 会话加载失败：%1").arg(error), 5000);
+    }
+}
+
+void MarkdownEditorWindow::saveAiConversations()
+{
+    QString error;
+    if (!m_conversationController->save(&error)) {
+        statusBar()->showMessage(
+            tr("AI 会话保存失败：%1").arg(error), 5000);
+    }
+}
+
+void MarkdownEditorWindow::deleteAiConversation(int index)
+{
+    const QVector<Conversation>& conversations =
+        m_conversationController->conversations();
+    if (m_conversationController->isBusy()
+        || index < 0 || index >= conversations.size()) {
+        return;
+    }
+    const Conversation conversation = conversations.at(index);
+    const QString title = conversation.title.trimmed().isEmpty()
+        ? tr("新对话") : conversation.title;
+    if (QMessageBox::question(
+            this,
+            tr("删除对话"),
+            tr("确定删除“%1”吗？此操作无法撤销。").arg(title),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    for (int documentIndex = m_documentWorkspace->count() - 1;
+         documentIndex >= 0; --documentIndex) {
+        const DocumentTab* tab = m_documentWorkspace->at(documentIndex);
+        if (tab->type == DocumentTabType::AiConversation
+            && tab->conversationId == conversation.id) {
+            closeDocumentTab(documentIndex);
+        }
+    }
+
+    m_conversationController->removeConversation(index);
+    statusBar()->showMessage(tr("已删除对话：%1").arg(title), 2500);
+}
+
+int MarkdownEditorWindow::ensureAiConversationTab(
+    bool activate, const QString& conversationId)
+{
+    if (m_conversationController->conversations().isEmpty()) {
+        loadAiConversations();
+    }
+    if (m_conversationController->currentIndex() < 0
+        && !m_conversationController->conversations().isEmpty()) {
+        m_conversationController->selectConversation(0);
+    }
+    int aiTabIndex = m_documentWorkspace->indexOfType(
+        DocumentTabType::AiConversation);
+    QString targetId = conversationId;
+    if (targetId.isEmpty() && aiTabIndex >= 0) {
+        targetId = m_documentWorkspace->at(aiTabIndex)->conversationId;
+    }
+    if (targetId.isEmpty()) {
+        if (const Conversation* current =
+                m_conversationController->current()) {
+            targetId = current->id;
+        }
+    }
+    if (!targetId.isEmpty()) {
+        m_conversationController->selectConversation(targetId);
+    }
+    if (aiTabIndex < 0) {
+        const Conversation* conversation =
+            m_conversationController->current();
+        const QString transcript = conversation
+            ? buildAiTranscript(*conversation)
+            : QStringLiteral("# NEBULA\n\n");
+        aiTabIndex = addDocumentTab(
+            transcript, QString(), tr("NEBULA"), false,
+            DocumentTabType::AiConversation, targetId);
+    } else if (!targetId.isEmpty()) {
+        m_documentWorkspace->at(aiTabIndex)->conversationId = targetId;
+    }
+
+    if (activate) {
+        m_documentTabsController->selectTab(aiTabIndex);
+        refreshAiTranscript(true);
+    }
+    return aiTabIndex;
+}
+
+int MarkdownEditorWindow::ensureSettingsTab(bool activate)
+{
+    int settingsIndex = m_documentWorkspace->indexOfType(
+        DocumentTabType::Settings);
+
+    if (!m_settingsPage && m_workspaceLayout) {
+        m_aiConfig = SharedAiConfig::load();
+        m_settingsPage = new SettingsDialog(
+            m_aiConfig, m_workspaceLayout->parentWidget());
+        m_settingsPage->setObjectName(QStringLiteral("InlineSettingsPage"));
+        m_settingsPage->setEmbeddedMode(true);
+        m_settingsPage->hide();
+        m_workspaceLayout->addWidget(m_settingsPage, 0, 0, 2, 1);
+
+        auto closeSettingsTab = [this] {
+            const int index = m_documentWorkspace->indexOfType(
+                DocumentTabType::Settings);
+            if (index < 0) {
+                return;
+            }
+            if (index != m_documentWorkspace->currentIndex()) {
+                m_documentTabsController->selectTab(index);
+            }
+            closeDocumentTab(index);
+        };
+        connect(m_settingsPage, &SettingsDialog::embeddedCanceled,
+                this, [closeSettingsTab] {
+                    closeSettingsTab();
+                });
+        connect(m_settingsPage, &SettingsDialog::embeddedAccepted,
+                this, [this, closeSettingsTab] {
+                    const AppConfig config = m_settingsPage->config();
+                    SharedAiConfig::save(config);
+                    m_aiConfig = SharedAiConfig::load();
+                    m_conversationController->setConfig(m_aiConfig);
+                    closeSettingsTab();
+                    applyTheme();
+                    refreshThemeChoices();
+                    applyRenderBackend(
+                        MarkdownRenderer::backendFromId(
+                            m_aiConfig.markdownRenderer));
+                    statusBar()->showMessage(
+                        tr("设置已保存"), 2500);
+                });
+    }
+
+    if (settingsIndex < 0) {
+        settingsIndex = addDocumentTab(
+            QString(), QString(), tr("设置"), false,
+            DocumentTabType::Settings);
+    }
+    if (activate) {
+        m_documentTabsController->selectTab(settingsIndex);
+    }
+    return settingsIndex;
+}
+
+int MarkdownEditorWindow::ensureRelationshipGraphTab(bool activate)
+{
+    if (!m_deferredServicesInitialized) {
+        initializeDeferredServices();
+    }
+    int graphIndex = m_documentWorkspace->indexOfType(
+        DocumentTabType::RelationshipGraph);
+
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (activeTab
+        && activeTab->type != DocumentTabType::RelationshipGraph
+        && !activeTab->filePath.isEmpty()) {
+        m_relationshipGraphSourcePath = activeTab->filePath;
+    }
+
+    if (graphIndex < 0) {
+        graphIndex = addDocumentTab(
+            QString(), QString(), tr("关系图谱"), false,
+            DocumentTabType::RelationshipGraph);
+    }
+    if (activate) {
+        m_documentTabsController->selectTab(graphIndex);
+    }
+    return graphIndex;
+}
+
+int MarkdownEditorWindow::ensureAiExtensionsTab(bool activate)
+{
+    if (!m_deferredServicesInitialized) {
+        initializeDeferredServices();
+    }
+    int extensionsIndex = m_documentWorkspace->indexOfType(
+        DocumentTabType::AiExtensions);
+    if (extensionsIndex < 0) {
+        extensionsIndex = addDocumentTab(
+            QString(), QString(), tr("AI 扩展"), false,
+            DocumentTabType::AiExtensions);
+    }
+    if (activate) {
+        m_documentTabsController->selectTab(extensionsIndex);
+    }
+    return extensionsIndex;
+}
+
+QStringList MarkdownEditorWindow::notebookRootPaths() const
+{
+    QStringList roots;
+    for (const NotebookInfo& notebook :
+         m_notebookRepository.notebooks()) {
+        if (!notebook.rootPath.isEmpty()
+            && !roots.contains(notebook.rootPath)) {
+            roots.append(notebook.rootPath);
+        }
+    }
+    return roots;
+}
+
+QStringList MarkdownEditorWindow::workspaceSkillDirectories() const
+{
+    QStringList directories;
+    for (const QString& root : notebookRootPaths()) {
+        const QString directory =
+            QDir(root).filePath(QStringLiteral(".nebula/skills"));
+        if (!directories.contains(directory)) {
+            directories.append(directory);
+        }
+    }
+    return directories;
+}
+
+void MarkdownEditorWindow::refreshRelationshipGraph()
+{
+    if (!m_relationshipGraphPage) {
+        return;
+    }
+    m_relationshipGraphPage->refresh(
+        notebookRootPaths(),
+        m_relationshipGraphSourcePath,
+        m_darkTheme);
+    updateDocumentStatus();
+}
+
+void MarkdownEditorWindow::setRelationshipGraphViewMode(int mode)
+{
+    if (m_relationshipGraphPage) {
+        m_relationshipGraphPage->setViewMode(mode);
+    }
+}
+
+void MarkdownEditorWindow::refreshAiExtensions()
+{
+    if (!m_skillRuntime || !m_aiExtensionsPage) {
+        return;
+    }
+    const QStringList directories = workspaceSkillDirectories();
+    m_aiExtensionsPage->setWorkspaceSkillDirectories(directories);
+    m_aiExtensionsPage->refresh();
+}
+
+void MarkdownEditorWindow::applyAiExtensionContext()
+{
+    if (!m_skillRuntime || !m_conversationController) {
+        return;
+    }
+    m_skillRuntime->refresh(workspaceSkillDirectories());
+    QString skillContext =
+        m_skillRuntime->contextForEnabledSkills();
+    const QString resourceCatalog =
+        m_skillRuntime->resourceCatalogForEnabledSkills();
+    if (!resourceCatalog.isEmpty()) {
+        skillContext +=
+            tr("\n\n## Available Skill References\n\n"
+               "When the selected Skill points to detailed reference "
+               "material, call the `nebula_skill_read` tool with one of "
+               "these skill/path pairs:\n\n%1")
+                .arg(resourceCatalog);
+    }
+    m_conversationController->setSkillContext(skillContext);
+    m_mcpToolBridge->refresh();
+    m_conversationController->setMcpTools(
+        m_mcpToolBridge->toolSpecs());
+}
+
+void MarkdownEditorWindow::applySkillToCurrentDocument()
+{
+    const int tabIndex = m_documentWorkspace->currentIndex();
+    if (tabIndex < 0
+        || tabIndex >= m_documentWorkspace->count()) {
+        return;
+    }
+    DocumentTab* tab = m_documentWorkspace->at(tabIndex);
+    if (!tab || tab->type != DocumentTabType::Markdown
+        || !tab->document) {
+        QMessageBox::information(
+            this, tr("AI 处理"),
+            tr("请先打开一个 Markdown 文档。"));
+        return;
+    }
+    if (m_layoutMode != LayoutMode::Edit) {
+        applyLayoutMode(LayoutMode::Edit);
+    }
+
+    m_skillRuntime->refresh(workspaceSkillDirectories());
+    QVector<Nebula::Skills::Skill> skills;
+    for (const Nebula::Skills::Skill& skill :
+         m_skillRuntime->enabledSkills()) {
+        if (!skill.editorActions.isEmpty()) {
+            Nebula::Skills::Skill prepared = skill;
+            prepared.instructions =
+                m_skillRuntime->instructionsWithReferences(
+                    skill.id, 48000);
+            skills.append(prepared);
+        }
+    }
+    if (skills.isEmpty()) {
+        QMessageBox::information(
+            this, tr("没有可用的文档 Skill"),
+            tr("请先在“AI 扩展 > Skills”中启用支持文档处理的 Skill。"));
+        return;
+    }
+
+    const QString documentText = tab->document->toPlainText();
+    const QTextCursor sourceCursor = m_editor->textCursor();
+    const int selectionStart =
+        qMin(sourceCursor.anchor(), sourceCursor.position());
+    const int selectionEnd =
+        qMax(sourceCursor.anchor(), sourceCursor.position());
+    const QString selection =
+        sourceCursor.hasSelection()
+        ? sourceCursor.selectedText().replace(
+              QChar::ParagraphSeparator, QLatin1Char('\n'))
+        : QString();
+    m_documentSkillTabId = tab->id;
+    m_documentSkillSnapshotHash = QCryptographicHash::hash(
+        documentText.toUtf8(), QCryptographicHash::Sha256);
+    m_documentSkillSelectionText = selection;
+    m_documentSkillSelectionStart = selectionStart;
+    m_documentSkillSelectionEnd = selectionEnd;
+
+    m_documentSkillPanel->configure(
+        m_conversationController->config(),
+        skills,
+        tab->title,
+        documentText,
+        selection,
+        tab->filePath.isEmpty()
+            ? QUrl::fromLocalFile(
+                  QCoreApplication::applicationDirPath()
+                  + QLatin1Char('/'))
+            : QUrl::fromLocalFile(
+                  QFileInfo(tab->filePath).absolutePath()
+                  + QLatin1Char('/')));
+    m_documentSkillDock->show();
+    m_documentSkillDock->raise();
+    statusBar()->showMessage(
+        tr("已在右侧打开润色停靠窗。"), 2500);
+}
+
+void MarkdownEditorWindow::applyDocumentSkillOutput(
+    const QString& scope, const QString& markdown)
+{
+    if (markdown.trimmed().isEmpty()) {
+        return;
+    }
+
+    DocumentTab* targetTab = m_documentWorkspace->at(
+        m_documentWorkspace->indexOfId(m_documentSkillTabId));
+    if (!targetTab || !targetTab->document) {
+        QMessageBox::warning(
+            this, tr("无法应用结果"),
+            tr("原文档标签页已经关闭。"));
+        return;
+    }
+    const QByteArray currentHash = QCryptographicHash::hash(
+        targetTab->document->toPlainText().toUtf8(),
+        QCryptographicHash::Sha256);
+    if (currentHash != m_documentSkillSnapshotHash) {
+        QMessageBox::warning(
+            this, tr("文档已经变化"),
+            tr("处理期间文档内容发生了变化，结果未应用。"
+               "请重新执行 AI 处理。"));
+        return;
+    }
+
+    QTextCursor target(targetTab->document);
+    if (scope == QStringLiteral("selection")) {
+        if (m_documentSkillSelectionStart < 0
+            || m_documentSkillSelectionEnd
+                > targetTab->document->characterCount()) {
+            QMessageBox::warning(
+                this, tr("选区已经失效"),
+                tr("原选区无法恢复，结果未应用。"));
+            return;
+        }
+        target.setPosition(m_documentSkillSelectionStart);
+        target.setPosition(
+            m_documentSkillSelectionEnd, QTextCursor::KeepAnchor);
+        if (target.selectedText().replace(
+                QChar::ParagraphSeparator, QLatin1Char('\n'))
+            != m_documentSkillSelectionText) {
+            QMessageBox::warning(
+                this, tr("选区已经变化"),
+                tr("原选区内容与处理时不一致，结果未应用。"));
+            return;
+        }
+    } else {
+        target.select(QTextCursor::Document);
+    }
+    target.beginEditBlock();
+    target.insertText(markdown);
+    target.endEditBlock();
+    m_documentSkillPanel->markApplied();
+    if (m_documentWorkspace->currentIndex() >= 0
+        && m_documentWorkspace->at(
+               m_documentWorkspace->currentIndex())->id
+            == m_documentSkillTabId) {
+        m_editor->setTextCursor(target);
+        m_editor->setFocus();
+    }
+    schedulePreview();
+    statusBar()->showMessage(
+        tr("Skill 结果已应用到编辑器。"), 3000);
+}
+
+void MarkdownEditorWindow::createAiConversation()
+{
+    if (m_conversationController->isBusy()
+        || !m_conversationController->createConversation()) {
+        return;
+    }
+    if (const Conversation* current =
+            m_conversationController->current()) {
+        ensureAiConversationTab(true, current->id);
+    }
+}
+
+void MarkdownEditorWindow::showAiConversationInTab(
+    const QString& conversationId)
+{
+    if (!m_conversationController->findById(conversationId)
+        || !m_conversationController->selectConversation(
+            conversationId)) {
+        return;
+    }
+    const int tabIndex =
+        ensureAiConversationTab(true, conversationId);
+    if (tabIndex >= 0) {
+        m_documentWorkspace->at(tabIndex)->conversationId = conversationId;
+        refreshAiTranscript(true);
+    }
+}
+
+QString MarkdownEditorWindow::buildAiTranscript(
+    const Conversation& conversation) const
+{
+    return AiTranscriptBuilder::build(conversation);
+}
+
+void MarkdownEditorWindow::refreshAiTranscript(bool follow)
+{
+    const Conversation* conversation = currentAiConversation();
+    if (!conversation) {
+        return;
+    }
+    const QString transcript = buildAiTranscript(*conversation);
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        DocumentTab* tab = m_documentWorkspace->at(index);
+        if (tab->type != DocumentTabType::AiConversation) {
+            continue;
+        }
+        tab->conversationId = conversation->id;
+        m_switchingDocument = true;
+        tab->document->setPlainText(transcript);
+        m_switchingDocument = false;
+        tab->savedContent = transcript;
+        tab->dirty = false;
+        m_documentTabsController->updateTab(index);
+        if (index == m_documentWorkspace->currentIndex()) {
+            m_documentWorkspace->setCurrentSavedContent(transcript);
+            m_documentWorkspace->setCurrentDirty(false);
+            if (follow) {
+                QTextCursor cursor(tab->document);
+                cursor.movePosition(QTextCursor::End);
+                m_editor->setTextCursor(cursor);
+                m_editor->ensureCursorVisible();
+                tab->cursorPosition = cursor.position();
+            }
+            updateDocumentStatus();
+            renderPreview();
+        }
+    }
+}
+
+Conversation* MarkdownEditorWindow::currentAiConversation()
+{
+    return m_conversationController->current();
+}
+
+bool MarkdownEditorWindow::ensureAiRequestConfig()
+{
+    m_aiConfig = SharedAiConfig::load();
+    const QUrl endpoint =
+        normalizedChatEndpoint(m_aiConfig.endpoint);
+    if (!endpoint.isValid() || endpoint.host().isEmpty()
+        || (endpoint.scheme() != QStringLiteral("http")
+            && endpoint.scheme() != QStringLiteral("https"))) {
+        QMessageBox::warning(
+            this, tr("AI 接口未配置"),
+            tr("请先在主程序的“设置与模型”中填写有效的接口地址。"));
+        return false;
+    }
+    m_aiConfig.endpoint = endpoint;
+    m_conversationController->setConfig(m_aiConfig);
+    if (m_aiConfig.provider == QStringLiteral("deepseek")
+        && effectiveApiKey(m_aiConfig).isEmpty()) {
+        QMessageBox::warning(
+            this, tr("需要 API Key"),
+            tr("DeepSeek 请求需要 API Key。请先在主程序中配置，"
+               "或设置 DEEPSEEK_API_KEY 环境变量后重启。"));
+        return false;
+    }
+    return true;
+}
+
+void MarkdownEditorWindow::sendAiMessage()
+{
+    if (m_conversationController->isBusy()) {
+        return;
+    }
+    const QString text =
+        m_conversationPanel->inputText().trimmed();
+    if (text.isEmpty() || !ensureAiRequestConfig()) {
+        return;
+    }
+    applyAiExtensionContext();
+    ConversationSendError sendError = ConversationSendError::None;
+    const bool started =
+        m_conversationController->send(text, &sendError);
+    if (!started && sendError != ConversationSendError::StartFailed) {
+        return;
+    }
+    m_conversationPanel->clearInput();
+    if (const Conversation* conversation =
+            m_conversationController->current()) {
+        ensureAiConversationTab(true, conversation->id);
+    }
+    refreshAiTranscript(true);
+}
+
+void MarkdownEditorWindow::loadNotebooks()
+{
+    StartupTrace::mark(QStringLiteral("notebooks.load.begin"));
+    QString error;
+    if (!m_notebookRepository.load(tr("我的笔记"), &error)
+        && !error.isEmpty()) {
+        statusBar()->showMessage(
+            tr("知识库加载失败：%1").arg(error), 5000);
+    }
+    StartupTrace::mark(QStringLiteral("notebooks.repository.loaded"));
+    refreshNotebookTree();
+    StartupTrace::mark(
+        QStringLiteral("notebooks.tree.refresh_scheduled"));
+}
+
+void MarkdownEditorWindow::saveNotebooks()
+{
+    QString error;
+    if (!m_notebookRepository.save(&error) && !error.isEmpty()) {
+        statusBar()->showMessage(
+            tr("知识库保存失败：%1").arg(error), 5000);
+    }
+}
+
+void MarkdownEditorWindow::refreshNotebookTree()
+{
+    if (m_notebookPanel) {
+        m_notebookPanel->refreshAsync(
+            m_notebookRepository.notebooks());
+    }
+    const DocumentTab* current =
+        m_documentWorkspace
+            ? m_documentWorkspace->at(
+                  m_documentWorkspace->currentIndex())
+            : nullptr;
+    if (current
+        && current->type == DocumentTabType::RelationshipGraph) {
+        refreshRelationshipGraph();
+    }
+    if (current
+        && current->type == DocumentTabType::AiExtensions) {
+        refreshAiExtensions();
+    }
+}
+
+void MarkdownEditorWindow::updateDocumentPathsAfterRename(
+    const QString& oldPath, const QString& newPath, bool directory)
+{
+    if (!m_documentWorkspace->updatePaths(
+            oldPath, newPath, directory)) {
+        return;
+    }
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        m_documentTabsController->updateTab(index);
+    }
+    if (DocumentTab* current =
+            m_documentWorkspace->at(
+                m_documentWorkspace->currentIndex())) {
+        m_documentWorkspace->setCurrentFilePath(current->filePath);
+        configureDocumentHighlighter(current);
+        m_highlighter = current->highlighter;
+        m_htmlHighlighter = current->htmlHighlighter;
+        applyHighlighterTheme();
+    }
+    updateWindowTitle();
+    m_documentTabsController->refreshOpenDocuments();
+    schedulePreview();
+}
+
+void MarkdownEditorWindow::detachDocumentsUnderPath(
+    const QString& path, bool directory)
+{
+    const bool detached =
+        m_documentWorkspace->detachPath(path, directory);
+    if (!detached) {
+        return;
+    }
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        m_documentTabsController->updateTab(index);
+    }
+    if (const DocumentTab* current =
+            m_documentWorkspace->at(
+                m_documentWorkspace->currentIndex())) {
+        m_documentWorkspace->setCurrentFilePath(current->filePath);
+        m_documentWorkspace->setCurrentSavedContent(QString());
+        m_documentWorkspace->setCurrentDirty(true);
+    }
+    updateWindowTitle();
+    m_documentTabsController->refreshOpenDocuments();
+    schedulePreview();
+    statusBar()->showMessage(
+        tr("相关标签页仍保留在编辑器中，但已解除原文件路径。"),
+        4000);
+}
+
+void MarkdownEditorWindow::openDroppedMarkdownFiles(
+    const QMimeData* mimeData)
+{
+    const QStringList filePaths =
+        DocumentDropTarget::supportedFilePaths(mimeData);
+    int openedCount = 0;
+    for (const QString& filePath : filePaths) {
+        if (openMarkdownFile(filePath)) {
+            ++openedCount;
+        }
+    }
+    if (openedCount > 1) {
+        statusBar()->showMessage(
+            tr("已打开 %1 个文档").arg(openedCount), 3000);
+    }
+}

@@ -46,6 +46,7 @@ public:
         QPointer<QToolButton> closeButton;
         int cursorPosition = 0;
         int scrollValue = 0;
+        qreal previewScrollRatio = 0.0;
         bool dirty = false;
         bool loading = false;
         quint64 loadSerial = 0;
@@ -73,6 +74,9 @@ public:
     Tab* at(int index);
     const Tab* at(int index) const;
     int indexOf(const Tab* tab) const;
+    int indexOfId(quint64 id) const;
+    int indexOfType(Type type) const;
+    int indexOfDocument(const QTextDocument* document) const;
     Tab* findByLoadSerial(quint64 serial);
 
     int currentIndex() const;

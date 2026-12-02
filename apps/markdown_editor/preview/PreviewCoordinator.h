@@ -11,6 +11,7 @@
 class MarkdownRuntime;
 class QLabel;
 class QLineEdit;
+class QVBoxLayout;
 class QQuickView;
 class QQuickWidget;
 class QSplitter;
@@ -22,12 +23,17 @@ class QWidget;
 class WebPreviewController;
 class PreviewBackgroundImageProvider;
 
+namespace Nebula::WebEngineSuite {
+class PreviewBackend;
+}
+
 struct PreviewStyle {
     QColor surface;
     QColor background;
     QColor backgroundBase;
     QImage backgroundImage;
     QString backgroundImageSource;
+    QString backgroundImagePath;
     qreal backgroundImageOpacity = 1.0;
     QColor text;
     QColor muted;
@@ -70,6 +76,12 @@ public:
     QWidget* widget() const;
     void setBackend(MarkdownRenderer::Backend backend);
     MarkdownRenderer::Backend backend() const;
+    qreal scrollRatio() const;
+    void renderRichTextFallback(
+        const QString& markdown,
+        const MarkdownRenderer::RenderOptions& options,
+        const PreviewStyle& style,
+        qreal scrollRatio);
 
     void render(
         const QString& markdown,
@@ -120,6 +132,7 @@ public:
 
 signals:
     void currentHeadingChanged(int headingIndex);
+    void scrollRatioChanged(qreal ratio);
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
@@ -127,13 +140,31 @@ signals:
     void wikiLinkActivated(const QString& target);
     void documentLinkActivated(const QString& target);
 private:
+    bool ensureWebPreview();
+    void updateScrollRatio(qreal ratio);
+    void connectWebPreview();
     void ensureQmlPreview();
+    void ensureImageViewer();
+    void ensureVideoViewer();
     void detachQmlPreview();
     void applyImageViewerStyle(const PreviewStyle& style);
     void applyVideoViewerStyle(const PreviewStyle& style);
     void navigateAddress();
     void syncBrowserControls();
 private slots:
+    void handleQmlScrollRatio(qreal ratio);
+    void handleWebReady();
+    void handleWebUrlChanged(const QUrl& url);
+    void handleWebLoadFinished(bool ok);
+    void handleWebShellLoading();
+    void handleWebScrollRatio(qreal ratio);
+    void handleWebCurrentHeading(int headingIndex);
+    void handleWebTaskToggle(int taskIndex);
+    void handleWebMermaidExport(
+        const QString& svg, const QString& suggestedName);
+    void handleWebLink(const QUrl& url);
+    void handleWebWikiLink(const QString& target);
+    void handleWebDocumentLink(const QString& target);
     void setVideoFullscreen(bool fullscreen);
 
 private:
@@ -145,7 +176,9 @@ private:
     QLineEdit* m_addressEdit = nullptr;
     QToolButton* m_backButton = nullptr;
     QToolButton* m_forwardButton = nullptr;
+    QToolButton* m_reloadButton = nullptr;
     QToolButton* m_sourceButton = nullptr;
+    QVBoxLayout* m_webLayout = nullptr;
     QWidget* m_qmlHost = nullptr;
     QQuickWidget* m_qmlPreview = nullptr;
     QQuickWidget* m_imagePreview = nullptr;
@@ -153,7 +186,7 @@ private:
     QWidget* m_videoHost = nullptr;
     QWidget* m_noticePage = nullptr;
     QLabel* m_noticeLabel = nullptr;
-    WebPreviewController* m_web = nullptr;
+    Nebula::WebEngineSuite::PreviewBackend* m_web = nullptr;
     MarkdownRuntime* m_runtime = nullptr;
     PreviewBackgroundImageProvider* m_backgroundProvider = nullptr;
     QObject* m_qmlContext = nullptr;
@@ -164,5 +197,9 @@ private:
     PreviewContentType m_contentType =
         PreviewContentType::Markdown;
     int m_qmlScrollSerial = 0;
+    qreal m_currentScrollRatio = 0.0;
+    bool m_qmlScrollConnected = false;
+    QMetaObject::Connection m_qmlScrollConnection;
     bool m_videoWindowWasMaximized = false;
+    bool m_webFallbackActive = false;
 };

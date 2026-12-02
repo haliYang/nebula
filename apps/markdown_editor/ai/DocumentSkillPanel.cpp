@@ -2,7 +2,10 @@
 
 #include "DocumentSkillController.h"
 
+#include "../webengine_suite/WebEngineSuiteLoader.h"
+#ifdef NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
 #include "../preview/WebPreviewController.h"
+#endif
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/markdown/MarkdownRuntime.h>
@@ -20,7 +23,6 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <QWebEngineView>
 #include <QApplication>
 #include <QClipboard>
 
@@ -387,8 +389,19 @@ void DocumentSkillPanel::ensureWebPreview()
     if (m_webPreview) {
         return;
     }
+#ifdef NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
     m_webPreview = new WebPreviewController(
         m_markdownRuntime, m_webResultPage, this);
+#else
+    m_webPreview =
+        Nebula::WebEngineSuite::webEngineSuiteLoader().createPreview(
+            m_markdownRuntime, m_webResultPage, this);
+#endif
+    if (!m_webPreview) {
+        m_status->setText(
+            tr("WebEngine 套件插件不可用，无法显示渲染结果。"));
+        return;
+    }
     m_webPreview->setBackground(Qt::transparent);
     m_webPreview->setDocumentCss(QStringLiteral(
         "html,body{background:transparent!important;}"
@@ -407,6 +420,9 @@ void DocumentSkillPanel::ensureWebPreview()
 void DocumentSkillPanel::renderWebResult()
 {
     ensureWebPreview();
+    if (!m_webPreview) {
+        return;
+    }
     MarkdownRenderer::RenderOptions options;
     options.imagePolicy =
         MarkdownRenderer::ImagePolicy::AllowLocalFiles;

@@ -1700,6 +1700,18 @@ if (typeof Object.hasOwn !== "function") {
                 !== "function") {
             return;
         }
+        var scrollMaximum = Math.max(
+            0,
+            Math.max(
+                document.documentElement.scrollHeight,
+                document.body.scrollHeight)
+                - window.innerHeight);
+        if (typeof window.nebulaPreview.reportScrollRatio === "function") {
+            window.nebulaPreview.reportScrollRatio(
+                scrollMaximum > 0
+                    ? Math.max(0, Math.min(1, window.scrollY / scrollMaximum))
+                    : 0);
+        }
         var headings = document.querySelectorAll(
             "h1[id^='md-heading-'],h2[id^='md-heading-'],"
             + "h3[id^='md-heading-'],h4[id^='md-heading-'],"

@@ -82,6 +82,11 @@ bool DocumentSessionStore::load(
             object.value(QStringLiteral("cursor")).toInt();
         tab.scroll =
             object.value(QStringLiteral("scroll")).toInt();
+        tab.previewScrollRatio = qBound(
+            0.0,
+            object.value(
+                QStringLiteral("previewScrollRatio")).toDouble(),
+            1.0);
         tab.dirty =
             object.value(QStringLiteral("dirty")).toBool();
         parsed.tabs.append(tab);
@@ -108,6 +113,9 @@ bool DocumentSessionStore::save(
         }
         object.insert(QStringLiteral("cursor"), tab.cursor);
         object.insert(QStringLiteral("scroll"), tab.scroll);
+        object.insert(
+            QStringLiteral("previewScrollRatio"),
+            qBound(0.0, tab.previewScrollRatio, 1.0));
         object.insert(QStringLiteral("dirty"), tab.dirty);
         tabs.append(object);
     }

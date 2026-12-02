@@ -1,0 +1,474 @@
+#include "MarkdownEditorWindow.h"
+
+#include "HeadingTreeWidget.h"
+#include "MarkdownTextEdit.h"
+#include "document/DocumentTabsController.h"
+#include "document/DocumentTypes.h"
+#include "document/StructuredSourceFormatter.h"
+#include "editor/LiveEditorController.h"
+#include "preview/PreviewCoordinator.h"
+#include "preview/PreviewThemeStyle.h"
+#include "ui/EditorThemeStyle.h"
+#include "ui/EditorViewActions.h"
+
+#include <nebula/relationship_graph/RelationshipGraph.h>
+
+#include <QAction>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
+#include <QScrollBar>
+#include <QDockWidget>
+#include <QSignalBlocker>
+#include <QStatusBar>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QUrl>
+
+void MarkdownEditorWindow::updateHeadingOutline()
+{
+    m_largeOutlinePlaceholderShown = false;
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const QVector<MarkdownOutline::Entry> entries =
+        activeTab && activeTab->type == DocumentTabType::Markdown
+        ? MarkdownOutline::parse(
+              m_editor->toPlainText(), tr("未命名标题"))
+        : QVector<MarkdownOutline::Entry>();
+
+    bool unchanged = entries.size() == m_outlineEntries.size();
+    for (int index = 0; unchanged && index < entries.size(); ++index) {
+        unchanged = entries.at(index) == m_outlineEntries.at(index);
+    }
+    if (unchanged && !m_outlineNeedsRefresh) {
+        return;
+    }
+    m_outlineNeedsRefresh = false;
+    m_outlineEntries = entries;
+    if (!m_outlineTree) {
+        return;
+    }
+
+    const QSignalBlocker blocker(m_outlineTree);
+    m_outlineTree->clear();
+    QVector<QPair<int, QTreeWidgetItem*>> parents;
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
+        while (!parents.isEmpty()
+               && parents.last().first >= entry.level) {
+            parents.removeLast();
+        }
+        auto* item = new QTreeWidgetItem;
+        item->setText(0, entry.text);
+        item->setData(
+            0, MarkdownHeadingItem::LineRole, entry.line);
+        item->setData(
+            0, MarkdownHeadingItem::IndexRole, entry.index);
+        item->setData(
+            0, MarkdownHeadingItem::LevelRole, entry.level);
+        item->setToolTip(
+            0, tr("%1\n第 %2 行").arg(entry.text).arg(entry.line + 1));
+        if (parents.isEmpty()) {
+            m_outlineTree->addTopLevelItem(item);
+        } else {
+            parents.last().second->addChild(item);
+        }
+        item->setExpanded(true);
+        parents.append({entry.level, item});
+    }
+    if (m_outlineEntries.isEmpty()) {
+        auto* empty = new QTreeWidgetItem(m_outlineTree);
+        empty->setText(
+            0,
+            activeTab && activeTab->type == DocumentTabType::Markdown
+                ? tr("当前文档没有标题")
+                : tr("当前文档类型不提供 Markdown 大纲"));
+        empty->setFlags(Qt::NoItemFlags);
+    }
+    m_outlineTree->expandAll();
+}
+
+void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
+{
+    if (!item
+        || !item->data(
+                0, MarkdownHeadingItem::IndexRole).isValid()) {
+        return;
+    }
+    const int line = item->data(
+        0, MarkdownHeadingItem::LineRole).toInt();
+    const int headingIndex = item->data(
+        0, MarkdownHeadingItem::IndexRole).toInt();
+    const QString heading = item->text(0);
+
+    const QTextBlock block =
+        m_editor->document()->findBlockByNumber(line);
+    if (block.isValid()) {
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        m_editor->setTextCursor(cursor);
+        m_editor->centerCursor();
+        m_editor->setFocus();
+    }
+    jumpPreviewToHeading(headingIndex, heading);
+    statusBar()->showMessage(
+        tr("已定位到：%1").arg(heading), 1800);
+}
+
+void MarkdownEditorWindow::jumpPreviewToHeading(
+    int headingIndex, const QString& title)
+{
+    QStringList headings;
+    headings.reserve(m_outlineEntries.size());
+    for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
+        headings.append(entry.text);
+    }
+    m_previewCoordinator->scrollToHeading(
+        headingIndex, title, headings);
+}
+
+void MarkdownEditorWindow::syncPreviewScrollFromEditor()
+{
+    if (!m_editor) {
+        return;
+    }
+    QScrollBar* editorScrollBar = m_editor->verticalScrollBar();
+    const int maximum = editorScrollBar->maximum();
+    const qreal ratio = maximum > 0
+        ? qBound(
+              0.0,
+              static_cast<qreal>(editorScrollBar->value()) / maximum,
+              1.0)
+        : 0.0;
+    if (m_documentWorkspace->currentIndex() >= 0) {
+        if (DocumentTab* tab = m_documentWorkspace->at(
+                m_documentWorkspace->currentIndex())) {
+            tab->previewScrollRatio = ratio;
+        }
+    }
+    m_previewCoordinator->setScrollRatio(ratio);
+}
+
+void MarkdownEditorWindow::syncLiveEditorFromSource()
+{
+    if (!m_liveEditor) {
+        return;
+    }
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (!activeTab
+        || activeTab->type != DocumentTabType::Markdown) {
+        return;
+    }
+    m_liveEditor->setDocument(
+        QString::number(activeTab->id),
+        m_editor->toPlainText(),
+        renderOptions().baseUrl,
+        EditorThemeStyle::loadPalette().liveEditorTheme());
+    if (m_liveEditor->isReady()) {
+        m_liveEditor->focus();
+    }
+}
+
+void MarkdownEditorWindow::handleLiveEditorText(
+    const QString& stateId, const QString& text)
+{
+    if (m_switchingDocument) {
+        return;
+    }
+    int tabIndex = -1;
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        if (QString::number(
+                m_documentWorkspace->at(index)->id) == stateId) {
+            tabIndex = index;
+            break;
+        }
+    }
+    DocumentTab* tab = m_documentWorkspace->at(tabIndex);
+    if (!tab || tab->type != DocumentTabType::Markdown
+        || !tab->document
+        || tab->document->toPlainText() == text) {
+        return;
+    }
+
+    const QSignalBlocker editorBlocker(m_editor);
+    const QSignalBlocker documentBlocker(tab->document);
+    tab->document->setPlainText(text);
+    tab->dirty = true;
+    tab->cursorPosition = text.size();
+    if (tabIndex == m_documentWorkspace->currentIndex()) {
+        m_documentWorkspace->setCurrentDirty(true);
+        m_previewStale = true;
+        m_outlineNeedsRefresh = true;
+        updateWindowTitle();
+        updateDocumentStatus();
+    }
+    m_documentTabsController->updateTab(tabIndex);
+    if (tabIndex == m_documentWorkspace->currentIndex()
+        && m_outlineDock && m_outlineDock->isVisible()
+        && m_outlineTimer) {
+        m_outlineTimer->start(350);
+    }
+}
+
+void MarkdownEditorWindow::renderPreview()
+{
+    m_renderTimer->stop();
+    m_largePreviewPlaceholderShown = false;
+    if (m_outlineNeedsRefresh && m_outlineDock
+        && m_outlineDock->isVisible()) {
+        m_outlineTimer->start(0);
+    }
+    if (!isPreviewVisible()) {
+        m_previewStale = true;
+        return;
+    }
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (!activeTab) {
+        m_previewStale = true;
+        return;
+    }
+    const QString markdown = activeTab->document
+        ? activeTab->document->toPlainText()
+        : m_editor->toPlainText();
+    const DocumentTabType activeType =
+        activeTab ? activeTab->type : DocumentTabType::Markdown;
+    PreviewContentType previewType =
+        PreviewContentType::Markdown;
+    if (activeType == DocumentTabType::Html) {
+        previewType = PreviewContentType::Html;
+    } else if (activeType == DocumentTabType::Pdf) {
+        previewType = PreviewContentType::Pdf;
+    } else if (activeType == DocumentTabType::Image) {
+        previewType = PreviewContentType::Image;
+    } else if (activeType == DocumentTabType::Video) {
+        previewType = PreviewContentType::Video;
+    } else if (DocumentTypes::isStructuredSource(activeType)) {
+        previewType = PreviewContentType::StructuredSource;
+    } else if (activeType == DocumentTabType::Text) {
+        previewType = PreviewContentType::Text;
+    }
+    if (DocumentTypes::isStructuredSource(activeType)) {
+        const StructuredSourceAnalysis analysis =
+            StructuredSourceFormatter::analyze(
+                activeType, markdown);
+        const bool json = DocumentTypes::isJson(activeType);
+        m_previewCoordinator->renderStructuredSource(
+            analysis.preview,
+            json ? QStringLiteral("json")
+                 : QStringLiteral("xml"),
+            analysis.diagnostic,
+            analysis.valid,
+            PreviewThemeStyle::load(m_darkTheme));
+        m_previewStale = false;
+        setRendererStatus(
+            tr("%1 · %2")
+                .arg(
+                    json ? QStringLiteral("JSON")
+                         : QStringLiteral("XML"),
+                    analysis.valid ? tr("有效")
+                                   : tr("语法错误")),
+            analysis.diagnostic);
+        return;
+    }
+    if (activeType == DocumentTabType::Pdf) {
+        m_previewCoordinator->renderPdf(
+            QUrl::fromLocalFile(activeTab->filePath),
+            PreviewThemeStyle::load(m_darkTheme));
+        m_previewStale = false;
+        setRendererStatus(
+            tr("PDF + WebEngine"),
+            tr("当前后端：WebEngine 内置 PDF 查看器"));
+        return;
+    }
+    if (activeType == DocumentTabType::Image) {
+        m_previewCoordinator->renderImage(
+            QUrl::fromLocalFile(activeTab->filePath),
+            QFileInfo(activeTab->filePath).fileName(),
+            PreviewThemeStyle::load(m_darkTheme));
+        m_previewStale = false;
+        setRendererStatus(
+            tr("图片查看器"),
+            tr("当前后端：QML 图片查看器"));
+        return;
+    }
+    if (activeType == DocumentTabType::Video) {
+        m_previewCoordinator->renderVideo(
+            QUrl::fromLocalFile(activeTab->filePath),
+            QFileInfo(activeTab->filePath).fileName(),
+            PreviewThemeStyle::load(m_darkTheme));
+        m_previewStale = false;
+        setRendererStatus(
+            tr("视频播放器"),
+            tr("当前后端：Qt Multimedia"));
+        return;
+    }
+    const qreal scrollRatio = activeTab
+        ? qBound<qreal>(
+              0.0, activeTab->previewScrollRatio, 1.0)
+        : 0.0;
+    const QString previewMarkdown =
+        previewType == PreviewContentType::Markdown
+        ? Nebula::RelationshipGraph::WikiLink::
+              renderAsMarkdownLinks(markdown)
+        : markdown;
+    const PreviewStyle previewStyle =
+        PreviewThemeStyle::load(m_darkTheme);
+    if (!m_startupPresentationComplete
+        && m_startupWebEngineFallback
+        && previewType == PreviewContentType::Markdown
+        && m_previewCoordinator->backend()
+            == MarkdownRenderer::Backend::WebEngine) {
+        m_startupWebEngineUpgradePending = true;
+        m_previewCoordinator->renderRichTextFallback(
+            previewMarkdown, renderOptions(),
+            previewStyle, scrollRatio);
+        m_previewStale = false;
+        setRendererStatus(
+            tr("md4c + Qt · 正在准备 WebEngine"),
+            tr("已先显示轻量预览，WebEngine 随后完成切换"));
+        return;
+    }
+    m_previewCoordinator->render(
+        previewMarkdown, renderOptions(),
+        previewStyle, scrollRatio,
+        previewType);
+    m_previewStale = false;
+
+    QString backendName;
+    if (activeType == DocumentTabType::Html) {
+        backendName = tr("HTML + WebEngine");
+    } else if (activeType == DocumentTabType::Text) {
+        backendName = tr("纯文本");
+    } else {
+        switch (m_previewCoordinator->backend()) {
+        case MarkdownRenderer::Backend::QtMarkdown:
+            backendName = tr("Qt 原生");
+            break;
+        case MarkdownRenderer::Backend::WebEngine:
+            backendName =
+                m_previewCoordinator->isFastMode()
+                ? tr("md4c + WebEngine（快速）")
+                : tr("md4c + WebEngine");
+            break;
+        case MarkdownRenderer::Backend::QmlNative:
+            backendName = tr("QML 增强");
+            break;
+        case MarkdownRenderer::Backend::Md4c:
+        default:
+            backendName = tr("md4c + Qt");
+            break;
+        }
+    }
+    setRendererStatus(
+        activeType == DocumentTabType::Markdown
+            ? tr("Markdown: %1").arg(backendName)
+            : backendName,
+        tr("当前后端：%1").arg(backendName));
+}
+
+void MarkdownEditorWindow::applyRenderBackend(
+    MarkdownRenderer::Backend backend)
+{
+#ifdef NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+    if (backend == MarkdownRenderer::Backend::WebEngine
+        || backend == MarkdownRenderer::Backend::QmlNative) {
+        backend = MarkdownRenderer::Backend::Md4c;
+    }
+#endif
+    const QString backendId =
+        MarkdownRenderer::backendId(backend);
+    if (m_aiConfig.markdownRenderer != backendId) {
+        m_aiConfig.markdownRenderer = backendId;
+        QSettings settings(
+            QStringLiteral("Nebula"),
+            QStringLiteral("Nebula Chat"));
+        settings.beginGroup(QStringLiteral("api"));
+        settings.setValue(
+            QStringLiteral("markdownRenderer"), backendId);
+        settings.endGroup();
+        settings.sync();
+    }
+
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const bool webDocument =
+        activeTab
+        && DocumentTypes::usesWebEngineBrowser(activeTab->type);
+    m_previewCoordinator->setBackend(backend);
+    MarkdownRenderer::setActiveBackend(backend);
+    if (backend != MarkdownRenderer::Backend::WebEngine
+        && !webDocument) {
+        m_previewCoordinator->showDevTools(false);
+        if (m_devToolsAction) {
+            const QSignalBlocker blocker(m_devToolsAction);
+            m_devToolsAction->setChecked(false);
+        }
+    }
+
+    m_viewActions->setRenderBackend(static_cast<int>(backend));
+    m_previewStale = true;
+    if (isPreviewVisible()) {
+        renderPreview();
+    }
+}
+
+void MarkdownEditorWindow::toggleWebEngineDevTools()
+{
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    const bool webDocument =
+        activeTab
+        && DocumentTypes::usesWebEngineBrowser(activeTab->type);
+    const bool markdownWebDocument =
+        activeTab && activeTab->type == DocumentTabType::Markdown
+        && m_previewCoordinator->backend()
+            == MarkdownRenderer::Backend::WebEngine;
+    if (!webDocument && !markdownWebDocument) {
+        if (m_devToolsAction) {
+            const QSignalBlocker blocker(m_devToolsAction);
+            m_devToolsAction->setChecked(false);
+        }
+        statusBar()->showMessage(
+            activeTab && activeTab->type == DocumentTabType::Markdown
+                ? tr("请先切换到“md4c + WebEngine”渲染模式，"
+                     "再按 F12 打开开发者工具。")
+                : tr("当前文档类型不支持 WebEngine 开发者工具。"),
+            3000);
+        return;
+    }
+    const bool show =
+        m_devToolsAction && m_devToolsAction->isChecked();
+    m_previewCoordinator->showDevTools(show);
+    if (show) {
+        statusBar()->showMessage(
+            tr("已在预览区下方显示 WebEngine 开发者工具"), 2500);
+    } else {
+        statusBar()->showMessage(
+            tr("已隐藏 WebEngine 开发者工具"), 2000);
+    }
+}
+
+MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
+{
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy = MarkdownRenderer::ImagePolicy::AllowLocalFiles;
+    const QFileInfo sourceFile(m_documentWorkspace->currentFilePath());
+    const QString baseDirectory = sourceFile.absolutePath().isEmpty()
+        ? QCoreApplication::applicationDirPath()
+        : sourceFile.absolutePath();
+    options.baseUrl = QUrl::fromLocalFile(
+        QDir(baseDirectory).absolutePath() + QLatin1Char('/'));
+    return options;
+}

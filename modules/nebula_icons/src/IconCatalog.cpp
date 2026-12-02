@@ -4,8 +4,11 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QStringView>
@@ -362,6 +365,23 @@ QIcon icon(
     int pixelSize,
     const QColor& color)
 {
+    static QMutex cacheMutex;
+    static QHash<QString, QIcon> cache;
+    const QString cacheKey =
+        QStringLiteral("%1|%2|%3")
+            .arg(glyphOrName)
+            .arg(pixelSize)
+            .arg(
+                color.rgba(), 8, 16,
+                QLatin1Char('0'));
+    {
+        const QMutexLocker locker(&cacheMutex);
+        const auto cached = cache.constFind(cacheKey);
+        if (cached != cache.cend()) {
+            return cached.value();
+        }
+    }
+
     QIcon result;
     const int size = qMax(1, pixelSize);
     for (qreal ratio : {1.0, 1.25, 1.5, 2.0}) {
@@ -375,6 +395,8 @@ QIcon icon(
     result.addPixmap(
         pixmap(glyphOrName, size, disabled, 1.0),
         QIcon::Disabled);
+    const QMutexLocker locker(&cacheMutex);
+    cache.insert(cacheKey, result);
     return result;
 }
 

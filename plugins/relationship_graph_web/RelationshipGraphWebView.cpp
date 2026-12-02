@@ -1,5 +1,7 @@
 #include "RelationshipGraphWebView.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QFile>
 #include <QHideEvent>
@@ -21,6 +23,30 @@
 #include <utility>
 
 namespace {
+
+QString relationshipGraphResourceRoot()
+{
+    const QString overrideDirectory =
+        qEnvironmentVariable(
+            "NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR").trimmed();
+    if (!overrideDirectory.isEmpty()) {
+        return QDir(overrideDirectory).absolutePath();
+    }
+    const QString applicationDirectory =
+        QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir(applicationDirectory).filePath(
+            QStringLiteral("plugins/relationship_graph/resources")),
+        QDir(applicationDirectory).filePath(
+            QStringLiteral("../plugins/relationship_graph/resources"))
+    };
+    for (const QString& candidate : candidates) {
+        if (QDir(candidate).exists()) {
+            return QDir(candidate).absolutePath();
+        }
+    }
+    return QString();
+}
 
 class RelationshipGraphPage final : public QWebEnginePage
 {
@@ -79,7 +105,7 @@ QString safeJsonForScript(const QByteArray& json)
 
 RelationshipGraphWebView::RelationshipGraphWebView(
     QWidget* parent)
-    : QWidget(parent)
+    : Nebula::RelationshipGraph::ViewWidget(parent)
 {
     setObjectName(QStringLiteral("RelationshipGraphWebView"));
     setAutoFillBackground(false);
@@ -138,7 +164,7 @@ RelationshipGraphWebView::RelationshipGraphWebView(
     m_web->settings()->setAttribute(
         QWebEngineSettings::JavascriptCanOpenWindows, false);
     m_web->settings()->setAttribute(
-        QWebEngineSettings::LocalContentCanAccessFileUrls, false);
+        QWebEngineSettings::LocalContentCanAccessFileUrls, true);
     m_web->settings()->setAttribute(
         QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
     layout->addWidget(m_web, 1);
@@ -157,14 +183,14 @@ RelationshipGraphWebView::RelationshipGraphWebView(
                     applyGraphData();
                 }
             });
-    QFile canvasFile(QStringLiteral(
-        ":/markdown-editor/resources/relationship-graph/"
-        "relationship-graph.html"));
+    const QString resourceRoot = relationshipGraphResourceRoot();
+    QFile canvasFile(QDir(resourceRoot).filePath(
+        QStringLiteral(
+            "relationship-graph/relationship-graph.html")));
     if (canvasFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
         m_canvasTemplate =
             QString::fromUtf8(canvasFile.readAll());
     }
-    loadNeuralPage();
 }
 
 void RelationshipGraphWebView::setViewMode(int mode)
@@ -228,6 +254,14 @@ void RelationshipGraphWebView::render(
             .arg(snapshot.edges.size()));
     m_pendingGraph = payload;
     m_pendingTheme = theme;
+    if (!m_pageLoaded && isVisible()) {
+        if (m_viewMode == 1) {
+            loadCanvasPage();
+        } else {
+            loadNeuralPage();
+        }
+        return;
+    }
     if (m_viewMode == 1) {
         loadCanvasPage();
     } else {
@@ -286,8 +320,9 @@ void RelationshipGraphWebView::loadCanvasPage()
                 QJsonDocument::Compact)));
     m_web->setHtml(
         document,
-        QUrl(QStringLiteral(
-            "qrc:/markdown-editor/resources/relationship-graph/")));
+        QUrl::fromLocalFile(QDir(
+            relationshipGraphResourceRoot()).filePath(
+                QStringLiteral("relationship-graph/"))));
 }
 
 void RelationshipGraphWebView::loadNeuralPage()
@@ -295,8 +330,9 @@ void RelationshipGraphWebView::loadNeuralPage()
     m_pageLoaded = false;
     m_applyAttempt = 0;
     if (m_web) {
-        m_web->setUrl(QUrl(QStringLiteral(
-            "qrc:/markdown-editor/resources/neural-dashboard/index.html")));
+        m_web->setUrl(QUrl::fromLocalFile(QDir(
+            relationshipGraphResourceRoot()).filePath(
+                QStringLiteral("neural-dashboard/index.html"))));
     }
 }
 
@@ -304,6 +340,13 @@ void RelationshipGraphWebView::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     setAttribute(Qt::WA_DontShowOnScreen, false);
+    if (!m_pageLoaded) {
+        if (m_viewMode == 1) {
+            loadCanvasPage();
+        } else {
+            loadNeuralPage();
+        }
+    }
     QTimer::singleShot(0, this, [this] {
         if (!m_web) {
             return;

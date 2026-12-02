@@ -15,12 +15,23 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS
-    Core Gui Widgets Network Sql Svg WebEngineWidgets Multimedia Qml Quick
-    QuickControls2 QuickWidgets)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
-    Core Gui Widgets Network Sql Svg WebEngineWidgets Multimedia Qml Quick
-    QuickControls2 QuickWidgets)
+option(
+    NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+    "Build without WebEngine and QML preview dependencies"
+    OFF)
+
+set(NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS
+    Core Gui Widgets Network Concurrent Sql Svg)
+if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
+    list(APPEND NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS
+        Multimedia Qml Quick QuickControls2 QuickWidgets)
+endif()
+find_package(
+    QT NAMES Qt6 Qt5 REQUIRED
+    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS})
+find_package(
+    Qt${QT_VERSION_MAJOR} REQUIRED
+    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS})
 
 option(NEBULA_USE_INSTALLED_PACKAGES
     "Consume installed Nebula packages instead of source directories" OFF)
@@ -59,7 +70,8 @@ if(NOT TARGET Nebula::ThemeWidget)
     endif()
 endif()
 
-if(NOT TARGET Nebula::QmlMarkdown)
+if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+   AND NOT TARGET Nebula::QmlMarkdown)
     if(NEBULA_USE_INSTALLED_PACKAGES)
         find_package(NebulaQmlMarkdown CONFIG REQUIRED)
     else()
@@ -194,8 +206,14 @@ endif()
 add_executable(nebula_markdown_editor
     app/SingleInstanceController.cpp
     app/SingleInstanceController.h
+    app/StartupTrace.cpp
+    app/StartupTrace.h
     main.cpp
     MarkdownEditorWindow.cpp
+    MarkdownEditorWindow.Documents.cpp
+    MarkdownEditorWindow.EditorWorkspace.cpp
+    MarkdownEditorWindow.Window.cpp
+    MarkdownEditorWindow.Workspace.cpp
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
@@ -209,6 +227,8 @@ add_executable(nebula_markdown_editor
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    ai/AiTranscriptBuilder.cpp
+    ai/AiTranscriptBuilder.h
     ai/ConversationController.cpp
     ai/ConversationController.h
     ai/DocumentSkillController.cpp
@@ -231,6 +251,9 @@ add_executable(nebula_markdown_editor
     ai/SharedAiConfig.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
+    document/DocumentDropTarget.cpp
+    document/DocumentDropTarget.h
+    document/DocumentLimits.h
     document/DocumentTabsController.cpp
     document/DocumentTabsController.h
     document/DocumentWorkspace.cpp
@@ -241,12 +264,11 @@ add_executable(nebula_markdown_editor
     document/StructuredSourceFormatter.h
     editor/MarkdownEditorCommands.cpp
     editor/MarkdownEditorCommands.h
-    editor/LivePreviewBridge.cpp
-    editor/LivePreviewBridge.h
-    editor/WebEngineMarkdownEditor.cpp
-    editor/WebEngineMarkdownEditor.h
-    export/MarkdownExportService.cpp
+    editor/LiveEditorController.cpp
+    editor/LiveEditorController.h
     export/MarkdownExportService.h
+    graph/RelationshipGraphPageController.cpp
+    graph/RelationshipGraphPageController.h
     notebooks/NotebookRepository.cpp
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp
@@ -255,22 +277,24 @@ add_executable(nebula_markdown_editor
     notebooks/NotebookWorkflow.h
     notebooks/NewNoteDialog.cpp
     notebooks/NewNoteDialog.h
-    preview/MarkdownPreviewBridge.cpp
-    preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp
     preview/MarkdownPreviewWidgets.h
     preview/OutlineParser.cpp
     preview/OutlineParser.h
-    preview/PreviewCoordinator.cpp
     preview/PreviewCoordinator.h
     preview/PreviewDocumentBuilder.cpp
     preview/PreviewDocumentBuilder.h
-    preview/RelationshipGraphWebView.cpp
-    preview/RelationshipGraphWebView.h
-    preview/WebPreviewController.cpp
-    preview/WebPreviewController.h
+    preview/PreviewThemeStyle.cpp
+    preview/PreviewThemeStyle.h
+    preview/PreviewWebTheme.cpp
+    preview/PreviewWebTheme.h
+    webengine_suite/WebEngineSuiteApi.h
+    webengine_suite/WebEngineSuiteLoader.cpp
+    webengine_suite/WebEngineSuiteLoader.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/EditorThemeStyle.cpp
+    ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp
     ui/EditorViewActions.h
     ui/FormattingToolBar.cpp
@@ -279,12 +303,30 @@ add_executable(nebula_markdown_editor
     ui/WindowChrome.h
     ui/WindowChromeController.cpp
     ui/WindowChromeController.h
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/web_assets.qrc"
     qml.qrc
     qml/ImageViewer.qml
     qml/MarkdownPreview.qml
     qml/VideoViewer.qml
 )
+
+if(NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
+    target_sources(nebula_markdown_editor PRIVATE
+        editor/WebEngineMarkdownEditorLite.cpp
+        editor/WebEngineMarkdownEditor.h
+        export/MarkdownExportServiceLite.cpp
+        preview/PreviewCoordinatorLite.cpp
+        preview/WebPreviewControllerLite.cpp
+        preview/WebPreviewController.h
+    )
+    target_compile_definitions(
+        nebula_markdown_editor
+        PRIVATE NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW=1)
+else()
+    target_sources(nebula_markdown_editor PRIVATE
+        export/MarkdownExportServiceHost.cpp
+        preview/PreviewCoordinator.cpp
+    )
+endif()
 
 if(WIN32)
     target_sources(nebula_markdown_editor PRIVATE
@@ -308,7 +350,6 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::SettingsWidget
     Nebula::Icons
     Nebula::ThemeWidget
-    Nebula::QmlMarkdown
     Nebula::RelationshipGraph
     Nebula::SkillRuntime
     Nebula::McpRuntime
@@ -317,15 +358,39 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Network
+    Qt${QT_VERSION_MAJOR}::Concurrent
     Qt${QT_VERSION_MAJOR}::Sql
     Qt${QT_VERSION_MAJOR}::Svg
-    Qt${QT_VERSION_MAJOR}::WebEngineWidgets
-    Qt${QT_VERSION_MAJOR}::Multimedia
-    Qt${QT_VERSION_MAJOR}::Qml
-    Qt${QT_VERSION_MAJOR}::Quick
-    Qt${QT_VERSION_MAJOR}::QuickControls2
-    Qt${QT_VERSION_MAJOR}::QuickWidgets
 )
+
+if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
+    target_link_libraries(nebula_markdown_editor PRIVATE
+        Nebula::QmlMarkdown
+        Qt${QT_VERSION_MAJOR}::Multimedia
+        Qt${QT_VERSION_MAJOR}::Qml
+        Qt${QT_VERSION_MAJOR}::Quick
+        Qt${QT_VERSION_MAJOR}::QuickControls2
+        Qt${QT_VERSION_MAJOR}::QuickWidgets
+    )
+endif()
+
+if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+   AND TARGET nebula_webengine_suite_plugin)
+    add_dependencies(
+        nebula_markdown_editor
+        nebula_webengine_suite_plugin)
+    add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/webengine_suite"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:nebula_webengine_suite_plugin>"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/webengine_suite/$<TARGET_FILE_NAME:nebula_webengine_suite_plugin>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/webengine_suite/plugin.json"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/webengine_suite/plugin.json"
+        COMMENT "Bundling the optional WebEngine suite plugin"
+    )
+endif()
 
 if(WIN32)
     target_link_libraries(nebula_markdown_editor PRIVATE crypt32 dwmapi)
@@ -368,11 +433,42 @@ if(TARGET nebula_markdown_md4c_plugin)
     )
 endif()
 
+if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+   AND TARGET nebula_relationship_graph_web_plugin)
+    add_dependencies(
+        nebula_markdown_editor
+        nebula_relationship_graph_web_plugin)
+    add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:nebula_relationship_graph_web_plugin>"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/$<TARGET_FILE_NAME:nebula_relationship_graph_web_plugin>"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/relationship-graph"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/relationship-graph"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/relationship-graph"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/neural-dashboard"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/neural-dashboard"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/neural-dashboard"
+        COMMENT "Bundling the optional relationship graph web views plugin"
+    )
+endif()
+
 source_group("Markdown Editor" FILES
     app/SingleInstanceController.cpp
     app/SingleInstanceController.h
+    app/StartupTrace.cpp
+    app/StartupTrace.h
     main.cpp
     MarkdownEditorWindow.cpp
+    MarkdownEditorWindow.Documents.cpp
+    MarkdownEditorWindow.EditorWorkspace.cpp
+    MarkdownEditorWindow.Window.cpp
+    MarkdownEditorWindow.Workspace.cpp
     MarkdownEditorWindow.h
     MarkdownHighlighter.cpp
     MarkdownHighlighter.h
@@ -386,6 +482,8 @@ source_group("Markdown Editor" FILES
     MarkdownTextEdit.h
     ThemeBackgroundWidget.cpp
     ThemeBackgroundWidget.h
+    ai/AiTranscriptBuilder.cpp
+    ai/AiTranscriptBuilder.h
     ai/ConversationController.cpp
     ai/ConversationController.h
     ai/DocumentSkillController.cpp
@@ -406,8 +504,13 @@ source_group("Markdown Editor" FILES
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp
     ai/SharedAiConfig.h
+    graph/RelationshipGraphPageController.cpp
+    graph/RelationshipGraphPageController.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
+    document/DocumentDropTarget.cpp
+    document/DocumentDropTarget.h
+    document/DocumentLimits.h
     document/DocumentTabsController.cpp
     document/DocumentTabsController.h
     document/DocumentWorkspace.cpp
@@ -422,8 +525,10 @@ source_group("Markdown Editor" FILES
     editor/LivePreviewBridge.h
     editor/WebEngineMarkdownEditor.cpp
     editor/WebEngineMarkdownEditor.h
+    editor/WebEngineMarkdownEditorLite.cpp
     export/MarkdownExportService.cpp
     export/MarkdownExportService.h
+    export/MarkdownExportServiceLite.cpp
     notebooks/NotebookRepository.cpp
     notebooks/NotebookRepository.h
     notebooks/NotebookPanel.cpp
@@ -440,12 +545,22 @@ source_group("Markdown Editor" FILES
     preview/OutlineParser.h
     preview/PreviewCoordinator.cpp
     preview/PreviewCoordinator.h
+    preview/PreviewCoordinatorLite.cpp
     preview/PreviewDocumentBuilder.cpp
     preview/PreviewDocumentBuilder.h
+    preview/PreviewThemeStyle.cpp
+    preview/PreviewThemeStyle.h
+    preview/PreviewWebTheme.cpp
+    preview/PreviewWebTheme.h
+    preview/SafeMarkdownWebPage.cpp
+    preview/SafeMarkdownWebPage.h
     preview/WebPreviewController.cpp
     preview/WebPreviewController.h
+    preview/WebPreviewControllerLite.cpp
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/EditorThemeStyle.cpp
+    ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp
     ui/EditorViewActions.h
     ui/FormattingToolBar.cpp

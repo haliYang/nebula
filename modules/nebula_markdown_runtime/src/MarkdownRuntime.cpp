@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QLibrary>
+#include <QMutexLocker>
 #include <QPluginLoader>
 
 #include <algorithm>
@@ -13,8 +14,8 @@
 MarkdownRuntime::MarkdownRuntime(
     const QString& applicationDirectory, QObject* parent)
     : QObject(parent)
+    , m_applicationDirectory(applicationDirectory)
 {
-    discoverPlugin(applicationDirectory);
     MarkdownRenderer::setHtmlHook(this, [this](const QString& markdown) {
         return renderHtml(markdown);
     });
@@ -29,7 +30,18 @@ MarkdownRuntime::~MarkdownRuntime()
     }
 }
 
-void MarkdownRuntime::discoverPlugin(const QString& applicationDirectory)
+void MarkdownRuntime::ensurePluginDiscovered() const
+{
+    const QMutexLocker locker(&m_pluginDiscoveryMutex);
+    if (m_pluginDiscoveryAttempted) {
+        return;
+    }
+    m_pluginDiscoveryAttempted = true;
+    discoverPlugin(m_applicationDirectory);
+}
+
+void MarkdownRuntime::discoverPlugin(
+    const QString& applicationDirectory) const
 {
     if (qEnvironmentVariableIsSet("NEBULA_DISABLE_MARKDOWN_PLUGINS")) {
         return;
@@ -74,7 +86,9 @@ void MarkdownRuntime::discoverPlugin(const QString& applicationDirectory)
             if (!QLibrary::isLibrary(file.absoluteFilePath())) {
                 continue;
             }
-            auto* loader = new QPluginLoader(file.absoluteFilePath(), this);
+            auto* loader = new QPluginLoader(
+                file.absoluteFilePath(),
+                const_cast<MarkdownRuntime*>(this));
             loader->setLoadHints(QLibrary::PreventUnloadHint);
             const QJsonObject root = loader->metaData();
             const QJsonObject metadata =
@@ -107,22 +121,26 @@ void MarkdownRuntime::discoverPlugin(const QString& applicationDirectory)
 
 bool MarkdownRuntime::usesPlugin() const
 {
+    ensurePluginDiscovered();
     return m_plugin != nullptr;
 }
 
 QString MarkdownRuntime::activeRendererId() const
 {
+    ensurePluginDiscovered();
     return m_activeRendererId;
 }
 
 QString MarkdownRuntime::activeBackendName() const
 {
+    ensurePluginDiscovered();
     return m_plugin
         ? QStringLiteral("动态 Markdown 插件") : QStringLiteral("内置 md4c");
 }
 
 QString MarkdownRuntime::renderHtml(const QString& markdown) const
 {
+    ensurePluginDiscovered();
     return m_plugin
         ? m_plugin->renderHtml(markdown)
         : MarkdownRenderer::toHtmlBuiltin(markdown);
@@ -132,6 +150,7 @@ QString MarkdownRuntime::renderHtml(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options) const
 {
+    ensurePluginDiscovered();
     if (options.imagePolicy == MarkdownRenderer::ImagePolicy::Strip
         && m_plugin) {
         return m_plugin->renderHtml(markdown);

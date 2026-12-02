@@ -6,9 +6,14 @@
 #include <QObject>
 #include <QUrl>
 
+#include <functional>
+
 class MarkdownRuntime;
 class QWebEnginePage;
 class QWidget;
+namespace Nebula::WebEngineSuite {
+class ExportBackend;
+}
 
 class MarkdownExportService final : public QObject
 {
@@ -41,6 +46,7 @@ signals:
     void failed(const QString& path, const QString& message);
 
 private:
+    bool ensureExportBackend();
     void renderPage(
         const QString& document,
         const QUrl& baseUrl,
@@ -49,4 +55,6 @@ private:
 
     MarkdownRuntime* m_runtime = nullptr;
     QWidget* m_uiParent = nullptr;
+    Nebula::WebEngineSuite::ExportBackend* m_exportBackend = nullptr;
+    bool m_exportBackendResolved = false;
 };

@@ -85,10 +85,30 @@
         }
         new QWebChannel(window.qt.webChannelTransport, function (channel) {
             window.nebulaPreview = channel.objects.nebulaPreview;
+            if (window.nebulaPreview
+                && typeof window.nebulaPreview.reportScrollRatio
+                    === "function") {
+                var maximum = Math.max(
+                    0,
+                    document.documentElement.scrollHeight
+                        - window.innerHeight);
+                window.nebulaPreview.reportScrollRatio(
+                    maximum > 0
+                        ? Math.max(0, Math.min(1, window.scrollY / maximum))
+                        : 0);
+            }
         });
         window.addEventListener("scroll", function () {
             var maximum = Math.max(
                 0, document.documentElement.scrollHeight - window.innerHeight);
+            if (window.nebulaPreview
+                && typeof window.nebulaPreview.reportScrollRatio
+                    === "function") {
+                window.nebulaPreview.reportScrollRatio(
+                    maximum > 0
+                        ? Math.max(0, Math.min(1, window.scrollY / maximum))
+                        : 0);
+            }
             if (maximum - window.scrollY < 900) {
                 requestMoreContent();
             }

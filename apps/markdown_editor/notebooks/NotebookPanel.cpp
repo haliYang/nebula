@@ -9,6 +9,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QMenu>
 #include <QSet>
 #include <QSettings>
@@ -19,6 +20,7 @@
 #include <QTreeWidgetItem>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrent>
 
 #include <algorithm>
 #include <functional>
@@ -173,32 +175,12 @@ void NotebookPanel::setActions(
         true);
 }
 
-void NotebookPanel::refresh(
+QVector<NotebookPanel::TreeEntry> NotebookPanel::scanNotebooks(
     const QVector<NotebookInfo>& notebooks)
 {
-    if (m_tree->topLevelItemCount() > 0) {
-        captureExpansionState();
-        m_hasSavedExpansionState = true;
-    }
-    const QString selectedPath = m_tree->currentItem()
-        ? m_tree->currentItem()->data(0, kPathRole).toString()
-        : QString();
-
-    const QSignalBlocker blocker(m_tree);
-    m_tree->clear();
-    const QIcon notebookIcon = themedIcon(
-        QStringLiteral("ic_fluent_notebook_20_regular"), 14);
-    const QIcon folderIcon = themedIcon(
-        QStringLiteral("ic_fluent_folder_20_regular"), 14);
-    const QIcon markdownIcon = themedIcon(
-        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
-    const QIcon documentIcon = themedIcon(
-        QStringLiteral("ic_fluent_document_20_regular"), 14);
-    const QIcon imageIcon = themedIcon(
-        QStringLiteral("ic_fluent_image_20_regular"), 14);
-
-    std::function<void(QTreeWidgetItem*, const QDir&)> addDirectory =
-        [&](QTreeWidgetItem* parent, const QDir& directory) {
+    std::function<QVector<TreeEntry>(const QDir&)> scanDirectory =
+        [&](const QDir& directory) {
+            QVector<TreeEntry> result;
             QFileInfoList entries = directory.entryInfoList(
                 QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot,
                 QDir::Name | QDir::IgnoreCase);
@@ -217,64 +199,98 @@ void NotebookPanel::refresh(
                     continue;
                 }
                 if (entry.isDir()) {
-                    auto* folder = new QTreeWidgetItem(parent);
-                    folder->setText(0, entry.fileName());
-                    folder->setIcon(0, folderIcon);
-                    folder->setData(
-                        0, kNodeTypeRole,
-                        static_cast<int>(NodeType::Folder));
-                    folder->setData(
-                        0, kPathRole, entry.absoluteFilePath());
-                    folder->setToolTip(
-                        0,
-                        QDir::toNativeSeparators(
-                            entry.absoluteFilePath()));
-                    addDirectory(
-                        folder, QDir(entry.absoluteFilePath()));
+                    TreeEntry folder;
+                    folder.name = entry.fileName();
+                    folder.path = entry.absoluteFilePath();
+                    folder.type = NodeType::Folder;
+                    folder.children = scanDirectory(
+                        QDir(entry.absoluteFilePath()));
+                    result.append(folder);
                     continue;
                 }
                 if (!DocumentTypes::isSupportedPath(
                         entry.absoluteFilePath())) {
                     continue;
                 }
-                auto* note = new QTreeWidgetItem(parent);
-                note->setText(0, entry.fileName());
-                const DocumentWorkspace::Type noteType =
-                    DocumentTypes::fromPath(
-                        entry.absoluteFilePath());
-                note->setIcon(
-                    0,
-                    DocumentTypes::isMarkdown(noteType)
-                        ? markdownIcon
-                        : (DocumentTypes::isImage(noteType)
-                               ? imageIcon : documentIcon));
-                note->setData(
-                    0, kNodeTypeRole,
-                    static_cast<int>(NodeType::Note));
-                note->setData(
-                    0, kPathRole, entry.absoluteFilePath());
-                note->setToolTip(
-                    0,
-                    tr("%1\n%2")
-                        .arg(
-                            QDir::toNativeSeparators(
-                                entry.absoluteFilePath()),
-                            DocumentTypes::label(noteType)));
+                TreeEntry note;
+                note.name = entry.fileName();
+                note.path = entry.absoluteFilePath();
+                note.type = NodeType::Note;
+                result.append(note);
             }
+            return result;
         };
 
+    QVector<TreeEntry> result;
     for (const NotebookInfo& notebook : notebooks) {
-        auto* notebookItem = new QTreeWidgetItem(m_tree);
-        notebookItem->setText(0, notebook.name);
-        notebookItem->setIcon(0, notebookIcon);
-        notebookItem->setData(
-            0, kNodeTypeRole,
-            static_cast<int>(NodeType::Notebook));
-        notebookItem->setData(0, kPathRole, notebook.rootPath);
-        notebookItem->setToolTip(
-            0, QDir::toNativeSeparators(notebook.rootPath));
-        addDirectory(notebookItem, QDir(notebook.rootPath));
+        TreeEntry notebookEntry;
+        notebookEntry.name = notebook.name;
+        notebookEntry.path = notebook.rootPath;
+        notebookEntry.type = NodeType::Notebook;
+        notebookEntry.children =
+            scanDirectory(QDir(notebook.rootPath));
+        result.append(notebookEntry);
     }
+    return result;
+}
+
+void NotebookPanel::applyTreeEntries(
+    const QVector<TreeEntry>& entries,
+    const QString& selectedPath)
+{
+    const QSignalBlocker blocker(m_tree);
+    m_tree->clear();
+    const QIcon notebookIcon = themedIcon(
+        QStringLiteral("ic_fluent_notebook_20_regular"), 14);
+    const QIcon folderIcon = themedIcon(
+        QStringLiteral("ic_fluent_folder_20_regular"), 14);
+    const QIcon markdownIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
+    const QIcon documentIcon = themedIcon(
+        QStringLiteral("ic_fluent_document_20_regular"), 14);
+    const QIcon imageIcon = themedIcon(
+        QStringLiteral("ic_fluent_image_20_regular"), 14);
+
+    std::function<void(QTreeWidgetItem*, const QVector<TreeEntry>&)>
+        addEntries = [&](QTreeWidgetItem* parent,
+                         const QVector<TreeEntry>& children) {
+            for (const TreeEntry& entry : children) {
+                auto* item = parent
+                    ? new QTreeWidgetItem(parent)
+                    : new QTreeWidgetItem(m_tree);
+                item->setText(0, entry.name);
+                QIcon icon = documentIcon;
+                DocumentWorkspace::Type noteType =
+                    DocumentWorkspace::Type::Markdown;
+                if (entry.type == NodeType::Notebook) {
+                    icon = notebookIcon;
+                } else if (entry.type == NodeType::Folder) {
+                    icon = folderIcon;
+                } else {
+                    noteType =
+                        DocumentTypes::fromPath(entry.path);
+                    icon = DocumentTypes::isMarkdown(noteType)
+                        ? markdownIcon
+                        : (DocumentTypes::isImage(noteType)
+                               ? imageIcon : documentIcon);
+                }
+                item->setIcon(0, icon);
+                item->setData(
+                    0, kNodeTypeRole,
+                    static_cast<int>(entry.type));
+                item->setData(0, kPathRole, entry.path);
+                item->setToolTip(
+                    0,
+                    entry.type == NodeType::Note
+                        ? tr("%1\n%2")
+                              .arg(
+                                  QDir::toNativeSeparators(entry.path),
+                                  DocumentTypes::label(noteType))
+                        : QDir::toNativeSeparators(entry.path));
+                addEntries(item, entry.children);
+            }
+        };
+    addEntries(nullptr, entries);
 
     std::function<void(QTreeWidgetItem*)> restoreState =
         [&](QTreeWidgetItem* item) {
@@ -299,6 +315,49 @@ void NotebookPanel::refresh(
     captureExpansionState();
     m_hasSavedExpansionState = true;
     saveExpansionState();
+}
+
+void NotebookPanel::refresh(
+    const QVector<NotebookInfo>& notebooks)
+{
+    ++m_refreshSerial;
+    if (m_tree->topLevelItemCount() > 0) {
+        captureExpansionState();
+        m_hasSavedExpansionState = true;
+    }
+    const QString selectedPath = m_tree->currentItem()
+        ? m_tree->currentItem()->data(0, kPathRole).toString()
+        : QString();
+    applyTreeEntries(scanNotebooks(notebooks), selectedPath);
+}
+
+void NotebookPanel::refreshAsync(
+    const QVector<NotebookInfo>& notebooks)
+{
+    if (m_tree->topLevelItemCount() > 0) {
+        captureExpansionState();
+        m_hasSavedExpansionState = true;
+    }
+    const QString selectedPath = m_tree->currentItem()
+        ? m_tree->currentItem()->data(0, kPathRole).toString()
+        : QString();
+
+    const quint64 serial = ++m_refreshSerial;
+    auto* watcher = new QFutureWatcher<QVector<TreeEntry>>(this);
+    m_refreshWatcher = watcher;
+    connect(
+        watcher, &QFutureWatcher<QVector<TreeEntry>>::finished,
+        this, [this, watcher, serial, selectedPath] {
+            if (serial == m_refreshSerial && !watcher->isCanceled()) {
+                applyTreeEntries(watcher->result(), selectedPath);
+            }
+            if (m_refreshWatcher == watcher) {
+                m_refreshWatcher = nullptr;
+            }
+            watcher->deleteLater();
+        });
+    watcher->setFuture(QtConcurrent::run(
+        [notebooks] { return scanNotebooks(notebooks); }));
 }
 
 QString NotebookPanel::selectedDirectory(

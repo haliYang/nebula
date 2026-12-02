@@ -2,7 +2,8 @@
 
 #include "MarkdownPreviewBridge.h"
 #include "PreviewDocumentBuilder.h"
-#include "MarkdownPreviewWidgets.h"
+#include "SafeMarkdownWebPage.h"
+#include "../document/DocumentLimits.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
 
@@ -17,10 +18,6 @@
 #include <QWebEngineView>
 
 namespace {
-constexpr int kAutomaticPreviewCharacterLimit = 1500000;
-constexpr int kFastPreviewCharacterLimit = 128000;
-constexpr int kFastPreviewChunkCharacters = 65536;
-
 bool isAtxHeading(const QString& line)
 {
     int index = 0;
@@ -104,8 +101,8 @@ WebPreviewController::WebPreviewController(
     QObject* parent)
     : QObject(parent)
     , m_runtime(runtime)
+    , m_viewParent(viewParent)
     , m_view(new QWebEngineView(viewParent))
-    , m_devTools(new QWebEngineView(viewParent))
     , m_bridge(new MarkdownPreviewBridge(this))
 {
     m_view->setObjectName(QStringLiteral("WebMarkdownPreview"));
@@ -136,12 +133,10 @@ WebPreviewController::WebPreviewController(
     m_view->settings()->setAttribute(
         QWebEngineSettings::PdfViewerEnabled, true);
 
-    m_devTools->setObjectName(QStringLiteral("WebEngineDevTools"));
-    m_devTools->setWindowTitle(tr("WebEngine 开发者工具"));
-    m_devTools->hide();
-
     connect(m_bridge, &MarkdownPreviewBridge::currentHeadingChanged,
             this, &WebPreviewController::currentHeadingChanged);
+    connect(m_bridge, &MarkdownPreviewBridge::scrollRatioChanged,
+            this, &WebPreviewController::scrollRatioChanged);
     connect(m_bridge, &MarkdownPreviewBridge::taskToggleRequested,
             this, &WebPreviewController::taskToggleRequested);
     connect(m_bridge, &MarkdownPreviewBridge::mermaidExportRequested,
@@ -159,6 +154,7 @@ WebPreviewController::WebPreviewController(
             });
     connect(m_view, &QWebEngineView::loadFinished, this,
             [this](bool ok) {
+                emit loadFinished(ok);
                 m_ready = ok;
                 if (!ok) {
                     return;
@@ -175,14 +171,21 @@ WebPreviewController::WebPreviewController(
                     setScrollRatio(m_scrollRatio);
                 }
             });
+    connect(m_view, &QWebEngineView::urlChanged,
+            this, &WebPreviewController::urlChanged);
 }
 
-QWebEngineView* WebPreviewController::view() const
+QObject* WebPreviewController::object()
+{
+    return this;
+}
+
+QWidget* WebPreviewController::view() const
 {
     return m_view;
 }
 
-QWebEngineView* WebPreviewController::devToolsView() const
+QWidget* WebPreviewController::devToolsView() const
 {
     return m_devTools;
 }
@@ -195,6 +198,11 @@ MarkdownPreviewBridge* WebPreviewController::bridge() const
 QUrl WebPreviewController::pdfSource() const
 {
     return m_pdfSource;
+}
+
+qreal WebPreviewController::scrollRatio() const
+{
+    return m_scrollRatio;
 }
 
 void WebPreviewController::setBackground(const QColor& color)
@@ -252,7 +260,7 @@ void WebPreviewController::renderMarkdown(
     m_view->settings()->setAttribute(
         QWebEngineSettings::PluginsEnabled, false);
     m_renderOptions = options;
-    if (markdown.size() <= kFastPreviewCharacterLimit) {
+    if (markdown.size() <= DocumentLimits::FastPreviewCharacters) {
         resetFastState();
         renderHtml(
             m_runtime->renderHtml(markdown, options),
@@ -261,10 +269,11 @@ void WebPreviewController::renderMarkdown(
     }
 
     m_fastAutoAppend =
-        markdown.size() <= kAutomaticPreviewCharacterLimit;
+        markdown.size() <= DocumentLimits::AutomaticPreviewCharacters;
     m_fastAppendBatchRemaining = 0;
     QStringList chunks =
-        splitMarkdown(markdown, kFastPreviewChunkCharacters);
+        splitMarkdown(
+            markdown, DocumentLimits::InitialLoadChunkCharacters);
     if (chunks.isEmpty()) {
         return;
     }
@@ -416,11 +425,12 @@ void WebPreviewController::startFastPreviewFromSource(
     bool autoAppend,
     const MarkdownRenderer::RenderOptions& options)
 {
-    if (markdown.size() <= kFastPreviewCharacterLimit) {
+    if (markdown.size() <= DocumentLimits::FastPreviewCharacters) {
         return;
     }
     QStringList chunks =
-        splitMarkdown(markdown, kFastPreviewChunkCharacters);
+        splitMarkdown(
+            markdown, DocumentLimits::InitialLoadChunkCharacters);
     if (chunks.isEmpty()) {
         return;
     }
@@ -476,10 +486,17 @@ void WebPreviewController::scrollToHeading(int headingIndex)
 
 void WebPreviewController::showDevTools(bool visible)
 {
-    if (!m_devTools || !m_view || !m_view->page()) {
+    if (!m_view || !m_view->page()) {
         return;
     }
     if (visible) {
+        if (!m_devTools) {
+            m_devTools = new QWebEngineView(m_viewParent);
+            m_devTools->setObjectName(
+                QStringLiteral("WebEngineDevTools"));
+            m_devTools->setWindowTitle(
+                tr("WebEngine 开发者工具"));
+        }
         if (m_view->page()->devToolsPage()
             != m_devTools->page()) {
             m_view->page()->setDevToolsPage(
@@ -488,7 +505,9 @@ void WebPreviewController::showDevTools(bool visible)
         m_devTools->show();
         return;
     }
-    m_devTools->hide();
+    if (m_devTools) {
+        m_devTools->hide();
+    }
     // Detaching the inspector disables Chromium overlay HUDs such as
     // the viewport-size badge that otherwise survives after the
     // developer tools panel is hidden.
@@ -512,7 +531,8 @@ bool WebPreviewController::renderHtml(
     int* nextHeadingIndex)
 {
     const bool fastMode =
-        forceFastMode || html.size() > kFastPreviewCharacterLimit;
+        forceFastMode
+        || html.size() > DocumentLimits::FastPreviewCharacters;
     const QString anchored = fastMode
         ? html
         : PreviewDocumentBuilder::injectHeadingAnchors(

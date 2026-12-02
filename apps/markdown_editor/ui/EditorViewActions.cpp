@@ -78,7 +78,14 @@ EditorViewActions::EditorViewActions(QObject* parent)
     m_renderWebEngineAction =
         addRenderAction(tr("md4c + WebEngine"), 2);
     m_renderQmlAction = addRenderAction(tr("QML 增强"), 3);
+#ifdef NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+    m_liveModeAction->setVisible(false);
+    m_renderWebEngineAction->setVisible(false);
+    m_renderQmlAction->setVisible(false);
+    m_renderMd4cAction->setChecked(true);
+#else
     m_renderWebEngineAction->setChecked(true);
+#endif
 
     m_navigationBarAction = addIconAction(
         tr("显示或隐藏左侧导航栏"),

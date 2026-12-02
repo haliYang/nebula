@@ -27,6 +27,8 @@ Item {
     property real scrollRatio: 0
     property int scrollSerial: 0
 
+    signal scrollRatioChanged(real ratio)
+
     readonly property var themeMap: ({
         appText: foregroundColor,
         appTextMuted: mutedColor,
@@ -48,6 +50,15 @@ Item {
             0, viewport.contentHeight - viewport.height)
         viewport.contentY =
             maximum * Math.max(0, Math.min(1, scrollRatio))
+    }
+
+    function reportScrollPosition() {
+        var maximum = Math.max(
+            0, viewport.contentHeight - viewport.height)
+        if (maximum > 0) {
+            root.scrollRatioChanged(
+                Math.max(0, Math.min(1, viewport.contentY / maximum)))
+        }
     }
 
     Rectangle {
@@ -79,6 +90,12 @@ Item {
         contentWidth: width
         contentHeight: contentBody.height
         boundsBehavior: Flickable.StopAtBounds
+
+        onContentYChanged: {
+            if (moving || flicking || verticalScrollBar.pressed) {
+                root.reportScrollPosition()
+            }
+        }
 
         ScrollBar.vertical: ScrollBar {
             id: verticalScrollBar
@@ -112,6 +129,7 @@ Item {
                 y: 0
                 width: Math.min(parent.width - 36, 1100)
                 blocks: root.blocks
+                progressiveBlockLoading: true
                 themeColors: root.themeMap
                 sansFamily: root.sansFamily
                 monoFamily: root.monoFamily
@@ -124,6 +142,8 @@ Item {
                     markdownEditor.copyPreviewText(text)
                 onTaskToggleRequested:
                     markdownEditor.togglePreviewTask(taskIndex)
+                onBlockLoadingFinished:
+                    Qt.callLater(root.syncScrollPosition)
             }
         }
     }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../webengine_suite/WebEngineSuiteApi.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -8,10 +10,13 @@
 #include <QVariant>
 
 class LivePreviewBridge;
+class QPlainTextEdit;
 class QWebEngineView;
 class QWidget;
 
-class WebEngineMarkdownEditor final : public QObject
+class WebEngineMarkdownEditor final
+    : public QObject
+    , public Nebula::WebEngineSuite::LiveEditorBackend
 {
     Q_OBJECT
 
@@ -19,22 +24,23 @@ public:
     explicit WebEngineMarkdownEditor(
         QWidget* viewParent, QObject* parent = nullptr);
 
-    QWidget* widget() const;
+    QObject* object() override;
+    QWidget* widget() const override;
     QWebEngineView* view() const;
-    bool isReady() const;
+    bool isReady() const override;
 
     void setDocument(
         const QString& stateId,
         const QString& text,
         const QUrl& baseUrl,
-        const QJsonObject& theme);
-    void setTheme(const QJsonObject& theme);
-    void focus();
+        const QJsonObject& theme) override;
+    void setTheme(const QJsonObject& theme) override;
+    void focus() override;
     void applyCommand(
         const QString& command,
-        const QVariant& argument = QVariant());
-    void flush();
-    void removeState(const QString& stateId);
+        const QVariant& argument = QVariant()) override;
+    void flush() override;
+    void removeState(const QString& stateId) override;
 
 signals:
     void ready();
@@ -50,8 +56,12 @@ private:
         const QString& function,
         const QJsonArray& arguments);
 
+#ifdef NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
+    QPlainTextEdit* m_liteEditor = nullptr;
+#else
     QWebEngineView* m_view = nullptr;
     LivePreviewBridge* m_bridge = nullptr;
+#endif
     QString m_pendingText;
     QString m_pendingStateId;
     QUrl m_pendingBaseUrl;

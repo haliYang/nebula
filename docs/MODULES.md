@@ -95,6 +95,8 @@ PluginManager，也不需要接受 Nebula 的动态插件 ABI；只有需要动�
 ```text
 plugins/provider_openai_compatible/
 plugins/markdown_md4c/
+plugins/relationship_graph_web/
+plugins/webengine_suite/
 plugins/tools/echo_tool/
 plugins/themes/ember-noir/
 ```
@@ -110,6 +112,26 @@ Widget 和 QML 前端现在都通过 `ProviderRuntime` 发送请求。运行时�
 Markdown 通过 `MarkdownRuntime` 加载 `md4c-html` 渲染插件。插件只输出安全
 HTML，Qt/QML/WebEngine 显示层保持不变。设置
 `NEBULA_DISABLE_MARKDOWN_PLUGINS` 可强制使用内置 md4c。
+
+关系图谱的 Canvas 与神经网络 Web 视图通过 `relationship-graph-web` 插件按需
+加载；原生 Qt 图谱和关系扫描仍由 `Nebula::RelationshipGraph` 提供。插件不
+存在、加载失败或设置 `NEBULA_DISABLE_RELATIONSHIP_GRAPH_PLUGINS` 时自动回退
+原生视图。Web 页面与视频位于插件资源目录，不嵌入主程序 EXE。
+
+WebEngine Markdown 预览、Live Editor 和 HTML/PDF 导出统一由
+`webengine-suite` 插件提供。主程序不再直接导入 QtWebEngine；插件在首次使用
+相应功能时加载。插件缺失时预览回退 Qt，HTML 导出仍可用，PDF 和 Live Editor
+会明确提示需要插件。设置 `NEBULA_DISABLE_WEBENGINE_SUITE_PLUGIN` 可禁用插件。
+
+Markdown 编辑器宿主内部也按职责分层：主题解析、预览样式和 AI 会话文稿转换
+是可独立测试的适配模块；预览与大纲同步、文档保存导出、知识库、设置、
+关系图谱、AI 工作页以及窗口事件使用单独的窗口实现单元。`DocumentWorkspace` 统一提供
+标签页类型、ID 和文本文档索引，`DocumentDropTarget` 统一过滤拖入的本地文档，
+避免界面层重复实现相同规则。
+
+应用提供 `NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW=ON` 构建档位。该档位不链接
+QtWebEngine、QML、Quick 或 Multimedia，使用 Qt Widgets 预览和 md4c
+渲染实现；完整版后端继续作为默认构建，两者共享窗口、文档、AI 和插件接口。
 
 ThemePack 是数据型资源插件，目录说明见
 [ThemePack](THEME_PACKS.md)。进程隔离 Tool 插件协议见

@@ -43,8 +43,14 @@ public slots:
         emit currentHeadingChanged(headingIndex);
     }
 
+    void reportScrollRatio(qreal ratio)
+    {
+        emit scrollRatioChanged(ratio);
+    }
+
 signals:
     void currentHeadingChanged(int headingIndex);
+    void scrollRatioChanged(qreal ratio);
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);

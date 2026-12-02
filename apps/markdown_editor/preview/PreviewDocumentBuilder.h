@@ -11,7 +11,9 @@ public:
         const QString& html, bool embedBackgroundImage = true);
     static QString fastWebDocument(
         const QString& html, bool embedBackgroundImage = false);
-    static QString qtDocument(const QString& html);
+    static QString qtDocument(
+        const QString& html,
+        bool enhanceForRichText = true);
     static QString structuredSourceDocument(
         const QString& source,
         const QString& language,

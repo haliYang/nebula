@@ -4,6 +4,7 @@
 #include <QWidget>
 
 #include <nebula/relationship_graph/RelationshipGraph.h>
+#include <nebula/relationship_graph/RelationshipGraphViewPlugin.h>
 
 class QLabel;
 class QHideEvent;
@@ -11,25 +12,20 @@ class QShowEvent;
 class QToolButton;
 class QWebEngineView;
 
-class RelationshipGraphWebView final : public QWidget
+class RelationshipGraphWebView final
+    : public Nebula::RelationshipGraph::ViewWidget
 {
     Q_OBJECT
 
 public:
     explicit RelationshipGraphWebView(QWidget* parent = nullptr);
 
-    void setViewMode(int mode);
-    int viewMode() const;
+    void setViewMode(int mode) override;
+    int viewMode() const override;
     void render(
         const Nebula::RelationshipGraph::Snapshot& snapshot,
         const QString& currentPath,
-        const QJsonObject& theme);
-
-signals:
-    void noteActivated(const QString& path);
-    void nativeViewRequested();
-    void canvasViewRequested();
-    void neuralViewRequested();
+        const QJsonObject& theme) override;
 
 protected:
     void hideEvent(QHideEvent* event) override;

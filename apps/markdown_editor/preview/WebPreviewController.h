@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../webengine_suite/WebEngineSuiteApi.h"
+
 #include <nebula/markdown/MarkdownRenderer.h>
 
 #include <QColor>
@@ -10,9 +12,13 @@
 
 class MarkdownPreviewBridge;
 class MarkdownRuntime;
+class QTextBrowser;
 class QWebEngineView;
+class QWidget;
 
-class WebPreviewController final : public QObject
+class WebPreviewController final
+    : public QObject
+    , public Nebula::WebEngineSuite::PreviewBackend
 {
     Q_OBJECT
 
@@ -22,43 +28,48 @@ public:
         QWidget* viewParent,
         QObject* parent = nullptr);
 
-    QWebEngineView* view() const;
-    QWebEngineView* devToolsView() const;
+    QObject* object() override;
+    QWidget* view() const;
+    QWidget* devToolsView() const;
     MarkdownPreviewBridge* bridge() const;
-    QUrl pdfSource() const;
+    QUrl pdfSource() const override;
+    qreal scrollRatio() const override;
 
-    void setBackground(const QColor& color);
-    void setDocumentCss(const QString& css);
-    void setScrollRatio(qreal ratio);
-    void invalidateShell();
+    void setBackground(const QColor& color) override;
+    void setDocumentCss(const QString& css) override;
+    void setScrollRatio(qreal ratio) override;
+    void invalidateShell() override;
     void renderMarkdown(
         const QString& markdown,
-        const MarkdownRenderer::RenderOptions& options);
+        const MarkdownRenderer::RenderOptions& options) override;
     void renderHtmlDocument(
         const QString& html,
-        const QUrl& baseUrl);
-    void renderPdfDocument(const QUrl& source);
-    void goBack();
-    bool canGoBack() const;
-    void goForward();
-    bool canGoForward() const;
-    void reload();
-    void reloadSource();
-    void navigateTo(const QUrl& url);
+        const QUrl& baseUrl) override;
+    void renderPdfDocument(const QUrl& source) override;
+    void goBack() override;
+    bool canGoBack() const override;
+    void goForward() override;
+    bool canGoForward() const override;
+    void reload() override;
+    void reloadSource() override;
+    void navigateTo(const QUrl& url) override;
     void startFastPreviewFromSource(
         const QString& markdown,
         bool autoAppend,
-        const MarkdownRenderer::RenderOptions& options);
-    void scrollToHeading(int headingIndex);
-    void showDevTools(bool visible);
+        const MarkdownRenderer::RenderOptions& options) override;
+    void scrollToHeading(int headingIndex) override;
+    void showDevTools(bool visible) override;
 
-    bool isFastMode() const;
-    int fastRenderedCount() const;
+    bool isFastMode() const override;
+    int fastRenderedCount() const override;
 
 signals:
     void ready();
+    void urlChanged(const QUrl& url);
+    void loadFinished(bool ok);
     void shellLoading();
     void currentHeadingChanged(int headingIndex);
+    void scrollRatioChanged(qreal ratio);
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
@@ -80,6 +91,8 @@ private:
     void resetFastState();
 
     MarkdownRuntime* m_runtime = nullptr;
+    QWidget* m_viewParent = nullptr;
+    QTextBrowser* m_liteBrowser = nullptr;
     QWebEngineView* m_view = nullptr;
     QWebEngineView* m_devTools = nullptr;
     MarkdownPreviewBridge* m_bridge = nullptr;
@@ -104,4 +117,5 @@ private:
     QUrl m_htmlSourceBaseUrl;
     QUrl m_pdfSource;
     QString m_documentCss;
+    QColor m_background;
 };

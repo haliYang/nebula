@@ -17,7 +17,9 @@ class QTabWidget;
 class QTextBrowser;
 class QTimer;
 class QVBoxLayout;
-class WebPreviewController;
+namespace Nebula::WebEngineSuite {
+class PreviewBackend;
+}
 
 class DocumentSkillPanel final : public QWidget
 {
@@ -77,7 +79,7 @@ private:
     QPlainTextEdit* m_resultEdit = nullptr;
     QTextBrowser* m_diff = nullptr;
     MarkdownRuntime* m_markdownRuntime = nullptr;
-    WebPreviewController* m_webPreview = nullptr;
+    Nebula::WebEngineSuite::PreviewBackend* m_webPreview = nullptr;
     QTimer* m_webRenderTimer = nullptr;
     QUrl m_baseUrl;
     QPushButton* m_startButton = nullptr;

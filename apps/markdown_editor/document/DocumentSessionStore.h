@@ -13,6 +13,7 @@ struct DocumentSessionTab {
     QString savedContent;
     int cursor = 0;
     int scroll = 0;
+    qreal previewScrollRatio = 0.0;
     bool dirty = false;
 };
 

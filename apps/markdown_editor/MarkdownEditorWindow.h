@@ -2,7 +2,6 @@
 
 #include <QByteArray>
 #include <QHash>
-#include <QJsonObject>
 #include <QMainWindow>
 #include <QPair>
 #include <QPixmap>
@@ -47,7 +46,6 @@ class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
 class WebPreviewController;
 class PreviewCoordinator;
-class RelationshipGraphWebView;
 class MarkdownRuntime;
 class MarkdownTextEdit;
 class QMenu;
@@ -76,10 +74,8 @@ class StructuredDataHighlighter;
 class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
-class WebEngineMarkdownEditor;
-namespace Nebula::RelationshipGraph {
-class GraphWidget;
-}
+class LiveEditorController;
+class RelationshipGraphPageController;
 namespace Nebula::Skills {
 class Runtime;
 }
@@ -101,6 +97,8 @@ public:
     Q_INVOKABLE void openPreviewLink(const QUrl& url);
     Q_INVOKABLE void copyPreviewText(const QString& text);
     Q_INVOKABLE void togglePreviewTask(int taskIndex);
+    void startBackgroundInitialization();
+    void finishStartupPresentation();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -133,6 +131,7 @@ private:
     void setupDocumentTabs();
     void updateDocumentTabAlignment();
     void initializeInitialWorkspace(bool sessionRestored);
+    void initializeDeferredServices();
     void showEmptyWorkspace();
     void openPathLocation(const QString& path);
     void openWikiLink(
@@ -182,7 +181,6 @@ private:
     int ensureAiExtensionsTab(bool activate);
     void refreshRelationshipGraph();
     void setRelationshipGraphViewMode(int mode);
-    QJsonObject relationshipGraphTheme() const;
     void refreshAiExtensions();
     void applyAiExtensionContext();
     void applySkillToCurrentDocument();
@@ -197,7 +195,7 @@ private:
     void sendAiMessage();
     bool ensureAiRequestConfig();
     Conversation* currentAiConversation();
-    void applyTheme();
+    void applyTheme(bool renderContent = true);
     void updateWindowTitle();
     void updateDocumentStatus();
     void updateCursorStatus();
@@ -232,16 +230,17 @@ private:
     void jumpToHeading(QTreeWidgetItem* item);
     void jumpPreviewToHeading(int headingIndex, const QString& title);
     void syncPreviewScrollFromEditor();
+    bool ensureLiveEditor();
     void syncLiveEditorFromSource();
     void handleLiveEditorText(
         const QString& stateId, const QString& text);
-    QJsonObject liveEditorTheme() const;
 
     void newDocument();
     bool saveDocument();
     bool saveDocumentAs();
     bool writeDocument(const QString& filePath);
     bool maybeSave();
+    void activateRelativeTab(int offset);
 
     MarkdownRuntime* m_runtime = nullptr;
     ConversationController* m_conversationController = nullptr;
@@ -258,7 +257,7 @@ private:
     QStackedWidget* m_editorStack = nullptr;
     QSplitter* m_splitter = nullptr;
     PreviewCoordinator* m_previewCoordinator = nullptr;
-    WebEngineMarkdownEditor* m_liveEditor = nullptr;
+    LiveEditorController* m_liveEditor = nullptr;
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
     QMenu* m_renderModeMenu = nullptr;
@@ -281,6 +280,8 @@ private:
     QAction* m_exportHtmlAction = nullptr;
     QAction* m_exportPdfAction = nullptr;
     QAction* m_closeTabAction = nullptr;
+    QAction* m_nextTabAction = nullptr;
+    QAction* m_previousTabAction = nullptr;
     QAction* m_newNotebookAction = nullptr;
     QAction* m_addNotebookAction = nullptr;
     QAction* m_newNotebookFolderAction = nullptr;
@@ -303,11 +304,7 @@ private:
     QGridLayout* m_workspaceLayout = nullptr;
     QWidget* m_emptyWorkspacePage = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
-    Nebula::RelationshipGraph::GraphWidget*
-        m_relationshipGraphWidget = nullptr;
-    RelationshipGraphWebView* m_relationshipGraphWebView = nullptr;
-    bool m_relationshipGraphWebActive = true;
-    int m_relationshipGraphWebMode = 2;
+    RelationshipGraphPageController* m_relationshipGraphPage = nullptr;
     QString m_relationshipGraphSourcePath;
     Nebula::Skills::Runtime* m_skillRuntime = nullptr;
     Nebula::Mcp::Runtime* m_mcpRuntime = nullptr;
@@ -337,8 +334,12 @@ private:
     QVector<MarkdownOutline::Entry> m_outlineEntries;
     bool m_outlineNeedsRefresh = true;
     bool m_previewStale = true;
+    bool m_startupWebEngineFallback = false;
+    bool m_startupWebEngineUpgradePending = false;
+    bool m_startupPresentationComplete = false;
     bool m_largePreviewPlaceholderShown = false;
     bool m_largeOutlinePlaceholderShown = false;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
+    bool m_deferredServicesInitialized = false;
 };

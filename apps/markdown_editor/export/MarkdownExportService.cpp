@@ -1,6 +1,6 @@
 #include "MarkdownExportService.h"
 
-#include "../preview/MarkdownPreviewWidgets.h"
+#include "../preview/SafeMarkdownWebPage.h"
 #include "../preview/PreviewDocumentBuilder.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
