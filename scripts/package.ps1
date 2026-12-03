@@ -15,6 +15,8 @@ $buildExe = Join-Path $projectRoot "build\apps\nebula-widget\$Configuration\nebu
 $buildQmlExe = Join-Path $projectRoot "build\apps\nebula-qml\$Configuration\nebula-qml.exe"
 $buildMarkdownEditorExe = Join-Path $projectRoot `
     "build\apps\markdown_editor\$Configuration\nebula_markdown_editor.exe"
+$buildUpdaterExe = Join-Path $projectRoot `
+    "build\apps\nebula_updater\$Configuration\nebula_updater.exe"
 
 if (-not (Test-Path -LiteralPath $buildExe -PathType Leaf)) {
     throw "Cannot find $buildExe. Build the $Configuration configuration first."
@@ -24,6 +26,9 @@ if (-not (Test-Path -LiteralPath $buildQmlExe -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $buildMarkdownEditorExe -PathType Leaf)) {
     throw "Cannot find $buildMarkdownEditorExe. Build the $Configuration configuration first."
+}
+if (-not (Test-Path -LiteralPath $buildUpdaterExe -PathType Leaf)) {
+    throw "Cannot find $buildUpdaterExe. Build the $Configuration configuration first."
 }
 if (-not (Test-Path -LiteralPath $releaseNotes -PathType Leaf)) {
     throw "Cannot find release notes for version $version at $releaseNotes."
@@ -43,10 +48,36 @@ if (-not (Test-Path -LiteralPath $windeployqt -PathType Leaf)) {
 }
 
 $dist = Join-Path $projectRoot "dist\nebula-$Configuration"
+if (Test-Path -LiteralPath $dist -PathType Container) {
+    $resolvedDist = (Resolve-Path -LiteralPath $dist).Path
+    $distRoot = [System.IO.Path]::GetFullPath(
+        (Join-Path $projectRoot "dist"))
+    if (-not $resolvedDist.StartsWith(
+            $distRoot + [System.IO.Path]::DirectorySeparatorChar,
+            [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to clear an unexpected package directory: $resolvedDist"
+    }
+    Remove-Item -LiteralPath $resolvedDist -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item -LiteralPath $buildExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
+Copy-Item -LiteralPath $buildUpdaterExe -Destination $dist -Force
+$markdownRuntimeDir = Split-Path -Parent $buildMarkdownEditorExe
+$tlsDlls = @()
+foreach ($pattern in @("libssl-*.dll", "libcrypto-*.dll")) {
+    $matches = @(Get-ChildItem -LiteralPath $markdownRuntimeDir `
+        -Filter $pattern -File)
+    if ($matches.Count -eq 0) {
+        throw "Cannot find OpenSSL runtime $pattern in $markdownRuntimeDir."
+    }
+    $tlsDlls += $matches
+}
+foreach ($tlsDll in $tlsDlls) {
+    Copy-Item -LiteralPath $tlsDll.FullName `
+        -Destination $dist -Force
+}
 Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "VERSION") -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "CHANGELOG.md") -Destination $dist -Force
@@ -161,6 +192,67 @@ if (Test-Path -LiteralPath $webEnginePlugin -PathType Leaf) {
     }
 }
 
+$manifestPath = Join-Path $dist ".nebula-install.json"
+$manifestFiles = @(
+    Get-ChildItem -LiteralPath $dist -Recurse -File |
+        Where-Object { $_.FullName -ne $manifestPath } |
+        Sort-Object FullName |
+        ForEach-Object {
+            $relativePath = $_.FullName.Substring($dist.Length)
+            $relativePath = $relativePath.TrimStart(
+                [char[]]@('\', '/')).Replace('\', '/')
+            [ordered]@{
+                path = $relativePath
+                size = $_.Length
+                sha256 = (Get-FileHash -Algorithm SHA256 `
+                    -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            }
+        }
+)
+$manifest = [ordered]@{
+    schema = 1
+    product = "nebula"
+    version = $version
+    platform = "windows-x64"
+    entrypoint = "nebula_markdown_editor.exe"
+    files = $manifestFiles
+}
+$manifestJson = $manifest | ConvertTo-Json -Depth 6
+[System.IO.File]::WriteAllText(
+    $manifestPath,
+    $manifestJson,
+    (New-Object System.Text.UTF8Encoding($false))
+)
+
+$archivePath = Join-Path `
+    (Split-Path -Parent $dist) `
+    "Nebula-$version-Windows-x64.zip"
+if (Test-Path -LiteralPath $archivePath -PathType Leaf) {
+    Remove-Item -LiteralPath $archivePath -Force
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $dist,
+    $archivePath,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false
+)
+
+$sdkArchivePath = Join-Path `
+    (Split-Path -Parent $dist) `
+    "Nebula-SDK-$version-Windows-x64.zip"
+if (Test-Path -LiteralPath $sdkArchivePath -PathType Leaf) {
+    Remove-Item -LiteralPath $sdkArchivePath -Force
+}
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $sdkDist,
+    $sdkArchivePath,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false
+)
+
 Write-Host "Application package created: $dist"
+Write-Host "Release archive created: $archivePath"
+Write-Host "SDK release archive created: $sdkArchivePath"
 Write-Host "Reusable module SDK created: $sdkDist"
 

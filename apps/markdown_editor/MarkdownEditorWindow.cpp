@@ -35,6 +35,8 @@
 #include "ui/WindowChrome.h"
 #include "ui/WindowChromeController.h"
 #include "ui/FormattingToolBar.h"
+#include "update/UpdateService.h"
+#include "update/VersionManagerDialog.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/mcp/McpRuntime.h>
@@ -88,6 +90,7 @@
 #include <QPlainTextEdit>
 #include <QPlainTextDocumentLayout>
 #include <QPixmap>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QJsonArray>
@@ -169,6 +172,32 @@ QString fileDisplayName(const QString& filePath)
     return filePath.isEmpty()
         ? QStringLiteral("未命名.md")
         : QFileInfo(filePath).fileName();
+}
+
+QString formatDocumentSize(qint64 byteCount)
+{
+    constexpr qint64 kKiB = 1024;
+    constexpr qint64 kMiB = kKiB * 1024;
+    constexpr qint64 kGiB = kMiB * 1024;
+    byteCount = qMax<qint64>(0, byteCount);
+    if (byteCount < kKiB) {
+        return QStringLiteral("%1 B").arg(byteCount);
+    }
+
+    qint64 divisor = kKiB;
+    const char* unit = "KB";
+    if (byteCount >= kGiB) {
+        divisor = kGiB;
+        unit = "GB";
+    } else if (byteCount >= kMiB) {
+        divisor = kMiB;
+        unit = "MB";
+    }
+    const qreal value = static_cast<qreal>(byteCount) / divisor;
+    const int precision = value >= 100.0 ? 0 : 1;
+    return QStringLiteral("%1 %2")
+        .arg(QString::number(value, 'f', precision),
+             QString::fromLatin1(unit));
 }
 
 QColor themeColor(const QString& token, const char* fallback)
@@ -342,6 +371,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         m_formatToolBar, &FormattingToolBar::aiDocumentRequested,
         this, &MarkdownEditorWindow::applySkillToCurrentDocument);
     m_viewActions = new EditorViewActions(this);
+    setupUpdateService();
     connect(m_viewActions, &EditorViewActions::layoutModeRequested,
             this, [this](int mode) {
                 applyLayoutMode(static_cast<LayoutMode>(mode));
@@ -530,14 +560,11 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             schedulePreview();
         }
     });
-    connect(m_editor, &QPlainTextEdit::cursorPositionChanged,
-            this, &MarkdownEditorWindow::updateCursorStatus);
 
     applyTheme(false);
     refreshThemeChoices();
     updateWindowTitle();
     updateDocumentStatus();
-    updateCursorStatus();
     if (qApp->property(
             "nebula.markdownEditor.hasStartupDocuments").toBool()) {
         initializeInitialWorkspace(restoreSession());
@@ -546,6 +573,13 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             initializeInitialWorkspace(restoreSession());
         });
     }
+    QTimer::singleShot(2500, this, [this] {
+        if (qApp->arguments().contains(
+                QStringLiteral("--no-update-check"))) {
+            return;
+        }
+        m_updateService->checkForUpdates(false, false);
+    });
     StartupTrace::mark(QStringLiteral("window.ctor.end"));
 }
 
@@ -887,6 +921,56 @@ void MarkdownEditorWindow::createToolBars()
         button->setToolTip(button->text());
         m_navigationActivityBar->addWidget(button);
     }
+
+    m_updateButtonHost = new QWidget(m_navigationActivityBar);
+    m_updateButtonHost->setObjectName(
+        QStringLiteral("NavigationUpdateHost"));
+    m_updateButtonHost->setFixedSize(34, 34);
+    m_updateButton = new QToolButton(m_updateButtonHost);
+    m_updateButton->setObjectName(
+        QStringLiteral("NavigationUpdateButton"));
+    m_updateButton->setAutoRaise(true);
+    m_updateButton->setGeometry(0, 0, 34, 34);
+    m_updateButton->setIconSize(QSize(18, 18));
+    m_updateButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    connect(m_updateButton, &QToolButton::clicked,
+            this, &MarkdownEditorWindow::handleUpdateButtonClicked);
+    m_updateBadge = new QLabel(m_updateButtonHost);
+    m_updateBadge->setObjectName(
+        QStringLiteral("UpdateBadge"));
+    m_updateBadge->setFixedSize(8, 8);
+    m_updateBadge->move(23, 3);
+    m_updateBadge->raise();
+    m_updateBadge->hide();
+    m_navigationActivityBar->addWidget(m_updateButtonHost);
+
+    m_updateProgress = new QProgressBar(
+        m_navigationActivityBar);
+    m_updateProgress->setObjectName(
+        QStringLiteral("UpdateProgress"));
+    m_updateProgress->setRange(0, 100);
+    m_updateProgress->setTextVisible(false);
+    m_updateProgress->setFixedSize(34, 4);
+    m_updateProgress->hide();
+    m_navigationActivityBar->addWidget(m_updateProgress);
+
+    m_versionButton = new QToolButton(m_navigationActivityBar);
+    m_versionButton->setObjectName(
+        QStringLiteral("NavigationVersionButton"));
+    m_versionButton->setAutoRaise(true);
+    m_versionButton->setFixedSize(34, 34);
+    m_versionButton->setIconSize(QSize(18, 18));
+    m_versionButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_versionButton->setAccessibleName(
+        tr("版本管理与回退"));
+    m_versionButton->setToolTip(
+        tr("选择版本、重新安装或回退到指定版本"));
+    connect(m_versionButton, &QToolButton::clicked,
+            this, &MarkdownEditorWindow::showVersionManager);
+    m_navigationActivityBar->addWidget(m_versionButton);
+
     auto* settingsButton = new QToolButton(m_navigationActivityBar);
     settingsButton->setObjectName(
         QStringLiteral("NavigationSettingsButton"));
@@ -898,6 +982,7 @@ void MarkdownEditorWindow::createToolBars()
     settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     settingsButton->setToolTip(tr("打开程序设置"));
     m_navigationActivityBar->addWidget(settingsButton);
+    refreshUpdateButton();
 
     m_documentTabsLeftSpacer = new QWidget(fileToolBar);
     m_documentTabsLeftSpacer->setObjectName(
@@ -1675,15 +1760,6 @@ bool MarkdownEditorWindow::ensureLiveEditor()
         QStringLiteral("LiveMarkdownEditor"));
     connect(m_liveEditor, &LiveEditorController::textChanged,
             this, &MarkdownEditorWindow::handleLiveEditorText);
-    connect(m_liveEditor, &LiveEditorController::cursorMoved,
-            this, [this](int line, int column) {
-                if (m_layoutMode == LayoutMode::Live) {
-                    m_cursorLabel->setText(
-                        tr("第 %1 行，第 %2 列")
-                            .arg(line)
-                            .arg(column));
-                }
-            });
     connect(
         m_liveEditor,
         &LiveEditorController::wikiLinkActivated,
@@ -1770,15 +1846,363 @@ void MarkdownEditorWindow::createStatusBar()
 
     m_documentLabel = new QLabel(this);
     m_documentLabel->setObjectName(QStringLiteral("StatusLabel"));
-    m_cursorLabel = new QLabel(this);
-    m_cursorLabel->setObjectName(QStringLiteral("StatusLabel"));
-    m_cursorLabel->setVisible(
-        m_layoutMode == LayoutMode::Edit);
+    m_documentLabel->setAlignment(
+        Qt::AlignVCenter | Qt::AlignRight);
 
     statusBar()->addPermanentWidget(m_renderModeMenuButton);
     statusBar()->addPermanentWidget(devToolsButton);
     statusBar()->addPermanentWidget(m_documentLabel);
-    statusBar()->addPermanentWidget(m_cursorLabel);
+}
+
+void MarkdownEditorWindow::setupUpdateService()
+{
+    m_updateService = new UpdateService(this);
+    connect(m_updateService, &UpdateService::stateChanged,
+            this, [this](UpdateService::State) {
+                refreshUpdateButton();
+            });
+    connect(m_updateService, &UpdateService::checkStarted,
+            this, [this](bool userInitiated) {
+                if (userInitiated) {
+                    statusBar()->showMessage(
+                        tr("正在检查更新..."), 0);
+                }
+                refreshUpdateButton();
+            });
+    connect(m_updateService, &UpdateService::upToDate,
+            this, [this](const QString& current,
+                         const QString& latest,
+                         bool userInitiated) {
+                if (!userInitiated) {
+                    return;
+                }
+                QMessageBox::information(
+                    this, tr("检查更新"),
+                    tr("当前已是最新版本。\n\n当前版本：%1\n最新版本：%2")
+                        .arg(current, latest));
+            });
+    connect(m_updateService, &UpdateService::updateAvailable,
+            this, [this](const QString& version, qint64 size,
+                         const QString& releaseUrl,
+                         bool userInitiated) {
+                if (!userInitiated) {
+                    statusBar()->showMessage(
+                        tr("发现新版本 %1，点击左侧更新按钮查看。")
+                            .arg(version),
+                        5000);
+                    return;
+                }
+                QMessageBox dialog(this);
+                dialog.setIcon(QMessageBox::Information);
+                dialog.setWindowTitle(tr("发现新版本"));
+                dialog.setText(
+                    tr("Nebula %1 可用。").arg(version));
+                dialog.setInformativeText(
+                    tr("安装包大小：%1\n\n下载完成后会校验 SHA-256，并询问是否重启安装。")
+                        .arg(formatDocumentSize(size)));
+                if (!releaseUrl.isEmpty()) {
+                    dialog.setDetailedText(releaseUrl);
+                }
+                QPushButton* downloadButton =
+                    dialog.addButton(
+                        tr("下载更新"), QMessageBox::AcceptRole);
+                dialog.addButton(
+                    tr("稍后"), QMessageBox::RejectRole);
+                dialog.exec();
+                if (dialog.clickedButton() == downloadButton) {
+                    QString error;
+                    if (!m_updateService
+                             ->installDirectoryWritable(&error)) {
+                        QMessageBox::warning(
+                            this, tr("无法安装更新"), error);
+                        return;
+                    }
+                    m_updateService->downloadUpdate(true);
+                }
+            });
+    connect(m_updateService, &UpdateService::downloadStarted,
+            this, [this](const QString& version, qint64) {
+                if (m_updateProgress) {
+                    m_updateProgress->setValue(0);
+                    m_updateProgress->show();
+                }
+                statusBar()->showMessage(
+                    tr("正在下载 Nebula %1...").arg(version), 0);
+            });
+    connect(m_updateService, &UpdateService::downloadProgress,
+            this, [this](qint64 received, qint64 total) {
+                const int percentage =
+                    total > 0
+                    ? qBound(
+                          0,
+                          static_cast<int>(
+                              received * 100 / total),
+                          100)
+                    : 0;
+                if (m_updateProgress) {
+                    m_updateProgress->setValue(percentage);
+                }
+                if (m_updateButton) {
+                    m_updateButton->setToolTip(
+                        tr("正在下载更新：%1%").arg(percentage));
+                }
+                statusBar()->showMessage(
+                    tr("正在下载 Nebula %1：%2 / %3")
+                        .arg(m_updateService->targetVersion(),
+                             formatDocumentSize(received),
+                             formatDocumentSize(total)),
+                    0);
+            });
+    connect(m_updateService, &UpdateService::downloadReady,
+            this, [this](const QString& version, bool) {
+                refreshUpdateButton();
+                const bool downgrade =
+                    m_updateService->targetIsDowngrade();
+                const bool reinstall =
+                    m_updateService->targetIsReinstall();
+                const QString title =
+                    downgrade
+                    ? tr("回退包已就绪")
+                    : (reinstall
+                           ? tr("重新安装包已就绪")
+                           : tr("更新已就绪"));
+                QString prompt;
+                if (downgrade) {
+                    prompt =
+                        tr("Nebula %1 回退包已下载并通过校验。\n\n"
+                           "文档、设置、Skills 和 MCP 配置不会被删除。"
+                           "较新版本写入的数据字段可能不被旧版本识别。\n\n"
+                           "是否立即保存文档并重启回退？")
+                            .arg(version);
+                } else if (reinstall) {
+                    prompt =
+                        tr("Nebula %1 安装包已下载并通过校验。\n\n"
+                           "是否立即保存文档并重启重新安装？")
+                            .arg(version);
+                } else {
+                    prompt =
+                        tr("Nebula %1 已下载并通过校验。\n\n"
+                           "是否立即保存文档并重启安装？")
+                            .arg(version);
+                }
+                const QMessageBox::StandardButton choice =
+                    QMessageBox::question(
+                        this, title, prompt,
+                        QMessageBox::Yes | QMessageBox::No,
+                        QMessageBox::Yes);
+                if (choice == QMessageBox::Yes) {
+                    installPreparedUpdate();
+                } else {
+                    statusBar()->showMessage(
+                        tr("版本包已下载，点击左侧更新按钮即可重启切换。"),
+                        5000);
+                }
+            });
+    connect(m_updateService, &UpdateService::downloadCancelled,
+            this, [this] {
+                statusBar()->showMessage(
+                    tr("已取消更新下载。"), 2500);
+                refreshUpdateButton();
+            });
+    connect(m_updateService, &UpdateService::errorOccurred,
+            this, [this](const QString& message,
+                         bool userInitiated) {
+                refreshUpdateButton();
+                if (userInitiated) {
+                    QMessageBox::warning(
+                        this, tr("更新失败"), message);
+                } else {
+                    statusBar()->showMessage(message, 5000);
+                }
+            });
+}
+
+void MarkdownEditorWindow::handleUpdateButtonClicked()
+{
+    if (!m_updateService) {
+        return;
+    }
+    switch (m_updateService->state()) {
+    case UpdateService::State::Checking:
+    case UpdateService::State::Installing:
+        return;
+    case UpdateService::State::UpdateAvailable: {
+        QString error;
+        if (!m_updateService->installDirectoryWritable(&error)) {
+            QMessageBox::warning(
+                this, tr("无法安装更新"), error);
+            return;
+        }
+        m_updateService->downloadUpdate(true);
+        return;
+    }
+    case UpdateService::State::Downloading:
+        m_updateService->cancelDownload();
+        return;
+    case UpdateService::State::ReadyToInstall:
+        installPreparedUpdate();
+        return;
+    case UpdateService::State::Idle:
+    case UpdateService::State::UpToDate:
+    case UpdateService::State::Error:
+        m_updateService->checkForUpdates(true, true);
+        return;
+    }
+}
+
+void MarkdownEditorWindow::refreshUpdateButton()
+{
+    if (!m_updateButton || !m_updateService) {
+        return;
+    }
+
+    const UpdateService::State state =
+        m_updateService->state();
+    QString iconName =
+        QStringLiteral("ic_fluent_arrow_sync_20_regular");
+    QString tooltip = tr("检查更新");
+    QString accessible = tr("检查更新");
+    QString badgeColor;
+    bool showBadge = false;
+
+    switch (state) {
+    case UpdateService::State::Idle:
+        tooltip = tr("检查更新");
+        break;
+    case UpdateService::State::Checking:
+        tooltip = tr("正在检查更新...");
+        accessible = tooltip;
+        break;
+    case UpdateService::State::UpToDate:
+        iconName =
+            QStringLiteral("ic_fluent_checkmark_20_regular");
+        tooltip = tr("当前已是最新版本 %1\n点击重新检查")
+                      .arg(m_updateService->currentVersion());
+        accessible = tr("检查更新，当前已是最新版本");
+        break;
+    case UpdateService::State::UpdateAvailable:
+        iconName =
+            QStringLiteral("ic_fluent_arrow_download_20_regular");
+        tooltip = m_updateService->targetIsDowngrade()
+            ? tr("已选择回退版本 %1\n点击下载回退包")
+                  .arg(m_updateService->targetVersion())
+            : (m_updateService->targetIsReinstall()
+                   ? tr("已选择重新安装 %1\n点击下载安装包")
+                         .arg(m_updateService->targetVersion())
+                   : tr("发现新版本 %1\n点击下载更新")
+                         .arg(m_updateService->targetVersion()));
+        accessible = tooltip;
+        showBadge = true;
+        badgeColor = themeColor(
+            QStringLiteral("appAccent"),
+            QStringLiteral("#4197F8")).name();
+        break;
+    case UpdateService::State::Downloading:
+        iconName =
+            QStringLiteral("ic_fluent_arrow_download_20_regular");
+        tooltip = tr("正在下载更新\n点击取消");
+        accessible = tooltip;
+        break;
+    case UpdateService::State::ReadyToInstall:
+        iconName =
+            QStringLiteral("ic_fluent_power_20_regular");
+        tooltip = m_updateService->targetIsDowngrade()
+            ? tr("Nebula %1 已准备回退\n点击重启并回退")
+                  .arg(m_updateService->targetVersion())
+            : (m_updateService->targetIsReinstall()
+                   ? tr("Nebula %1 已准备重新安装\n点击重启并安装")
+                         .arg(m_updateService->targetVersion())
+                   : tr("Nebula %1 已准备安装\n点击重启并安装")
+                         .arg(m_updateService->targetVersion()));
+        accessible = tooltip;
+        showBadge = true;
+        badgeColor = themeColor(
+            QStringLiteral("appSuccess"),
+            QStringLiteral("#76D7B3")).name();
+        break;
+    case UpdateService::State::Installing:
+        iconName =
+            QStringLiteral("ic_fluent_power_20_regular");
+        tooltip = tr("正在重启并安装更新...");
+        accessible = tooltip;
+        break;
+    case UpdateService::State::Error:
+        iconName =
+            QStringLiteral("ic_fluent_warning_20_regular");
+        tooltip = tr("更新检查或下载失败\n点击重试");
+        accessible = tooltip;
+        showBadge = true;
+        badgeColor = themeColor(
+            QStringLiteral("appDanger"),
+            QStringLiteral("#FF7A90")).name();
+        break;
+    }
+
+    m_updateButton->setIcon(themedIcon(iconName, 18));
+    m_updateButton->setToolTip(tooltip);
+    m_updateButton->setAccessibleName(accessible);
+    m_updateButton->setEnabled(
+        state != UpdateService::State::Checking
+        && state != UpdateService::State::Installing);
+    if (m_updateProgress) {
+        m_updateProgress->setVisible(
+            state == UpdateService::State::Downloading);
+    }
+    if (m_updateBadge) {
+        m_updateBadge->setVisible(showBadge);
+        if (showBadge) {
+            m_updateBadge->setStyleSheet(
+                QStringLiteral(
+                    "background:%1;border-radius:4px;")
+                    .arg(badgeColor));
+        }
+    }
+    if (m_versionButton) {
+        m_versionButton->setIcon(themedIcon(
+            QStringLiteral("ic_fluent_history_20_regular"),
+            18));
+    }
+}
+
+void MarkdownEditorWindow::installPreparedUpdate()
+{
+    if (!m_updateService
+        || m_updateService->state()
+            != UpdateService::State::ReadyToInstall) {
+        return;
+    }
+    if (!maybeSaveAll()) {
+        return;
+    }
+    saveSession();
+
+    QString error;
+    if (!m_updateService->launchUpdater(&error)) {
+        QMessageBox::warning(
+            this, tr("无法启动更新"), error);
+        return;
+    }
+    m_updateRestartPending = true;
+    m_updateButton->setEnabled(false);
+    close();
+}
+
+void MarkdownEditorWindow::showVersionManager()
+{
+    if (!m_updateService) {
+        return;
+    }
+    if (m_versionManagerDialog) {
+        m_versionManagerDialog->show();
+        m_versionManagerDialog->raise();
+        m_versionManagerDialog->activateWindow();
+        return;
+    }
+    m_versionManagerDialog =
+        new VersionManagerDialog(m_updateService, this);
+    m_versionManagerDialog->show();
+    m_versionManagerDialog->raise();
+    m_versionManagerDialog->activateWindow();
 }
 
 void MarkdownEditorWindow::setupDocumentTabs()
@@ -1914,7 +2338,6 @@ void MarkdownEditorWindow::initializeInitialWorkspace(
             m_editor->verticalScrollBar()->setValue(0);
             updateWindowTitle();
             updateDocumentStatus();
-            updateCursorStatus();
             m_previewStale = true;
             renderPreview();
             m_editor->setFocus();
@@ -1981,9 +2404,6 @@ void MarkdownEditorWindow::showEmptyWorkspace()
     }
     if (m_renderModeMenuButton) {
         m_renderModeMenuButton->setEnabled(false);
-    }
-    if (m_cursorLabel) {
-        m_cursorLabel->hide();
     }
     if (m_documentLabel) {
         m_documentLabel->setText(
@@ -2180,11 +2600,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         tab->type == DocumentTabType::RelationshipGraph;
     const bool extensionsTab =
         tab->type == DocumentTabType::AiExtensions;
-    if (m_cursorLabel) {
-        m_cursorLabel->setVisible(
-            m_layoutMode == LayoutMode::Edit
-            && !graphTab && !extensionsTab);
-    }
     const bool markdownDocument =
         tab->type == DocumentTabType::Markdown;
     const bool structuredSource =
@@ -2284,7 +2699,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     m_largeOutlinePlaceholderShown = false;
     updateWindowTitle();
     updateDocumentStatus();
-    updateCursorStatus();
     m_documentTabsController->refreshOpenDocuments();
     if (aiConversation) {
         refreshAiTranscript(false);
@@ -2405,7 +2819,6 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     }
     updateWindowTitle();
     updateDocumentStatus();
-    updateCursorStatus();
     m_documentTabsController->refreshOpenDocuments();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
@@ -2962,11 +3375,6 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
         updateActiveDocumentLayout();
         return;
     }
-    if (m_cursorLabel) {
-        m_cursorLabel->setVisible(
-            m_layoutMode == LayoutMode::Edit
-            && !graphTab && !extensionsTab);
-    }
     if (mode == LayoutMode::Live
         && activeTab->type == DocumentTabType::Markdown) {
         if (!ensureLiveEditor()) {
@@ -3044,6 +3452,7 @@ void MarkdownEditorWindow::applyTheme(bool renderContent)
     const EditorThemeStyle style = EditorThemeStyle::load();
     m_darkTheme = style.darkTheme;
     setStyleSheet(style.stylesheet);
+    refreshUpdateButton();
     m_editor->setFont(style.editorFont);
     if (m_highlighter) {
         m_highlighter->setThemePalette(
@@ -3257,36 +3666,13 @@ void MarkdownEditorWindow::updateDocumentStatus()
     }
     const int characterCount =
         qMax(0, m_editor->document()->characterCount() - 1);
+    const int byteCount =
+        m_editor->toPlainText().toUtf8().size();
     m_documentLabel->setText(
-        tr("%1 字符 · %2 行")
+        tr("%1 字符/%2 行 %3")
             .arg(characterCount)
-            .arg(m_editor->blockCount()));
-}
-
-void MarkdownEditorWindow::updateCursorStatus()
-{
-    const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
-    if (!activeTab) {
-        m_cursorLabel->hide();
-        return;
-    }
-    if (activeTab
-        && (activeTab->type == DocumentTabType::RelationshipGraph
-            || activeTab->type == DocumentTabType::AiExtensions)) {
-        m_cursorLabel->setVisible(false);
-        return;
-    }
-    if (activeTab
-        && DocumentTypes::isReadOnlyFile(activeTab->type)) {
-        m_cursorLabel->setText(tr("只读预览"));
-        return;
-    }
-    m_cursorLabel->setText(
-        tr("第 %1 行，第 %2 列")
-            .arg(m_editor->currentLineNumber())
-            .arg(m_editor->currentColumnNumber()));
+            .arg(m_editor->blockCount())
+            .arg(formatDocumentSize(byteCount)));
 }
 
 void MarkdownEditorWindow::setRendererStatus(

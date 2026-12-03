@@ -203,6 +203,23 @@ if(NOT TARGET Nebula::SkillMarket)
     endif()
 endif()
 
+add_library(nebula_update_service STATIC
+    update/UpdateService.cpp
+    update/UpdateService.h
+)
+add_library(Nebula::UpdateService ALIAS nebula_update_service)
+set_target_properties(
+    nebula_update_service PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+)
+target_compile_features(
+    nebula_update_service PUBLIC cxx_std_17)
+target_link_libraries(nebula_update_service
+    PUBLIC
+        Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Network
+)
+
 add_executable(nebula_markdown_editor
     app/SingleInstanceController.cpp
     app/SingleInstanceController.h
@@ -249,6 +266,8 @@ add_executable(nebula_markdown_editor
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp
     ai/SharedAiConfig.h
+    update/VersionManagerDialog.cpp
+    update/VersionManagerDialog.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
     document/DocumentDropTarget.cpp
@@ -343,6 +362,7 @@ target_compile_definitions(
     PRIVATE NEBULA_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(nebula_markdown_editor PRIVATE
+    Nebula::UpdateService
     Nebula::MarkdownRuntime
     Nebula::Conversation
     Nebula::AppSettings
@@ -394,6 +414,16 @@ endif()
 
 if(WIN32)
     target_link_libraries(nebula_markdown_editor PRIVATE crypt32 dwmapi)
+    if(TARGET nebula_updater)
+        add_dependencies(nebula_markdown_editor nebula_updater)
+        add_custom_command(
+            TARGET nebula_markdown_editor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:nebula_updater>"
+                "$<TARGET_FILE_DIR:nebula_markdown_editor>/$<TARGET_FILE_NAME:nebula_updater>"
+            COMMENT "Bundling the Nebula update helper"
+        )
+    endif()
 endif()
 
 set(NEBULA_APP_THEME_PACKS
@@ -504,6 +534,10 @@ source_group("Markdown Editor" FILES
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp
     ai/SharedAiConfig.h
+    update/UpdateService.cpp
+    update/UpdateService.h
+    update/VersionManagerDialog.cpp
+    update/VersionManagerDialog.h
     graph/RelationshipGraphPageController.cpp
     graph/RelationshipGraphPageController.h
     document/DocumentSessionStore.cpp

@@ -28,6 +28,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QWidget>
 
 namespace {
 QString argumentValue(const QStringList& arguments, const QString& name)
@@ -535,6 +536,18 @@ int main(int argc, char* argv[])
         });
     }
 
+    if (app.arguments().contains(
+            QStringLiteral("--open-versions"))) {
+        QTimer::singleShot(650, &window, [&window] {
+            if (auto* button =
+                    window.findChild<QToolButton*>(
+                        QStringLiteral(
+                            "NavigationVersionButton"))) {
+                button->click();
+            }
+        });
+    }
+
     const QString screenshotPath = argumentValue(
         app.arguments(), QStringLiteral("--screenshot"));
     if (!screenshotPath.isEmpty()) {
@@ -543,7 +556,21 @@ int main(int argc, char* argv[])
         delay = qBound(500, delay > 0 ? delay : 2200, 15000);
         QTimer::singleShot(delay, &app,
                            [&app, &window, screenshotPath] {
-            window.grab().save(screenshotPath);
+            QWidget* target = &window;
+            if (app.arguments().contains(
+                    QStringLiteral("--open-versions"))) {
+                for (QWidget* widget :
+                     QApplication::topLevelWidgets()) {
+                    if (widget->objectName()
+                            == QStringLiteral(
+                                "VersionManagerDialog")
+                        && widget->isVisible()) {
+                        target = widget;
+                        break;
+                    }
+                }
+            }
+            target->grab().save(screenshotPath);
             app.quit();
         });
     }

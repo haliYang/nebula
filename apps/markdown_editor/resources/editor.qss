@@ -179,6 +179,13 @@ QSplitter::handle:hover { background: @ACCENT@; }
 QSplitterHandle[nebulaSplitterHover="true"] { background: @ACCENT@; }
 QStatusBar { background: @CHROME_BG@; color: @MUTED@; }
 QWidget#StatusBrand { background: transparent; }
+QWidget#NavigationUpdateHost { background: transparent; }
+QToolButton#NavigationUpdateButton, QToolButton#NavigationVersionButton { background: transparent; border: 0; border-radius: 5px; padding: 0; }
+QToolButton#NavigationUpdateButton:hover, QToolButton#NavigationVersionButton:hover { background: @HOVER@; }
+QToolButton#NavigationUpdateButton:pressed, QToolButton#NavigationVersionButton:pressed { background: @SELECTION@; }
+QToolButton#NavigationUpdateButton:disabled, QToolButton#NavigationVersionButton:disabled { color: @MUTED@; }
+QProgressBar#UpdateProgress { background: @HOVER@; border: 0; border-radius: 2px; }
+QProgressBar#UpdateProgress::chunk { background: @ACCENT@; border-radius: 2px; }
 QLabel#AppBrandName { color: @TEXT@; font-family: @SANS@; font-weight: 700; letter-spacing: 0.04em; }
 QLabel#StatusLabel { color: @MUTED@; padding: 0 7px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }

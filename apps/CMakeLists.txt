@@ -1,3 +1,6 @@
 add_subdirectory(nebula-widget)
 add_subdirectory(nebula-qml)
+if(WIN32)
+    add_subdirectory(nebula_updater)
+endif()
 add_subdirectory(markdown_editor)

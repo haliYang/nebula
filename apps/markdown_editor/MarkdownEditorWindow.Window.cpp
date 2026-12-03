@@ -40,6 +40,13 @@ void MarkdownEditorWindow::closeEvent(QCloseEvent* event)
         m_liveEditor->flush();
         QCoreApplication::processEvents();
     }
+    if (m_updateRestartPending) {
+        m_conversationController->cancel();
+        saveAiConversations();
+        saveSession();
+        event->accept();
+        return;
+    }
     if (maybeSaveAll()) {
         m_conversationController->cancel();
         saveAiConversations();

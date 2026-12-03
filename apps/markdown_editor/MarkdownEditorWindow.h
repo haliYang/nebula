@@ -51,6 +51,7 @@ class MarkdownTextEdit;
 class QMenu;
 class QMimeData;
 class QPlainTextEdit;
+class QProgressBar;
 class ConversationController;
 class MarkdownExportService;
 class QCloseEvent;
@@ -76,6 +77,8 @@ class ThemeBackgroundWidget;
 class ThemeTransition;
 class LiveEditorController;
 class RelationshipGraphPageController;
+class UpdateService;
+class VersionManagerDialog;
 namespace Nebula::Skills {
 class Runtime;
 }
@@ -126,6 +129,11 @@ private:
     void createWorkspace();
     void createOutlineDock();
     void createDocumentSkillDock();
+    void setupUpdateService();
+    void handleUpdateButtonClicked();
+    void refreshUpdateButton();
+    void installPreparedUpdate();
+    void showVersionManager();
     void setLeftNavigationVisible(bool visible);
     void createStatusBar();
     void setupDocumentTabs();
@@ -198,7 +206,6 @@ private:
     void applyTheme(bool renderContent = true);
     void updateWindowTitle();
     void updateDocumentStatus();
-    void updateCursorStatus();
     void setRendererStatus(
         const QString& description,
         const QString& tooltip = QString());
@@ -290,13 +297,19 @@ private:
     QAction* m_devToolsAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
 
-    QLabel* m_cursorLabel = nullptr;
     QLabel* m_documentLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;
     QDockWidget* m_notebookDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
     QFrame* m_dockSeparatorHighlight = nullptr;
     QToolBar* m_navigationActivityBar = nullptr;
+    QWidget* m_updateButtonHost = nullptr;
+    QToolButton* m_updateButton = nullptr;
+    QLabel* m_updateBadge = nullptr;
+    QProgressBar* m_updateProgress = nullptr;
+    QToolButton* m_versionButton = nullptr;
+    UpdateService* m_updateService = nullptr;
+    QPointer<VersionManagerDialog> m_versionManagerDialog;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     NotebookWorkflow* m_notebookWorkflow = nullptr;
@@ -342,4 +355,5 @@ private:
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_deferredServicesInitialized = false;
+    bool m_updateRestartPending = false;
 };

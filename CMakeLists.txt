@@ -107,6 +107,47 @@ if(BUILD_TESTING)
     )
     add_test(NAME nebula_markdown_tests COMMAND nebula_markdown_tests)
 
+    add_executable(nebula_update_tests
+        tests/tst_update_service.cpp
+    )
+    target_include_directories(
+        nebula_update_tests
+        PRIVATE apps/markdown_editor
+    )
+    target_link_libraries(nebula_update_tests
+        PRIVATE
+            nebula_update_service
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_update_tests
+        COMMAND nebula_update_tests
+    )
+
+    add_executable(nebula_version_manager_tests
+        tests/tst_version_manager.cpp
+        apps/markdown_editor/update/VersionManagerDialog.cpp
+        apps/markdown_editor/update/VersionManagerDialog.h
+    )
+    target_include_directories(
+        nebula_version_manager_tests
+        PRIVATE apps/markdown_editor
+    )
+    target_link_libraries(nebula_version_manager_tests
+        PRIVATE
+            nebula_update_service
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_version_manager_tests
+        COMMAND nebula_version_manager_tests
+    )
+    set_tests_properties(
+        nebula_version_manager_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/qml.qrc
@@ -395,7 +436,16 @@ if(BUILD_TESTING)
 
 endif()
 
-install(TARGETS nebula nebula_qml nebula_markdown_editor
+set(NEBULA_APPLICATION_INSTALL_TARGETS
+    nebula
+    nebula_qml
+    nebula_markdown_editor
+)
+if(TARGET nebula_updater)
+    list(APPEND NEBULA_APPLICATION_INSTALL_TARGETS
+        nebula_updater)
+endif()
+install(TARGETS ${NEBULA_APPLICATION_INSTALL_TARGETS}
     RUNTIME DESTINATION bin
 )
 

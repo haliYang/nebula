@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.6.0 - 2026-12-03
+
+### Markdown Editor
+
+- Updated the status bar document statistics to show UTF-8 file size together
+  with character and line counts.
+- Added automatic GitHub Release checks with a daily cache and manual refresh.
+- Added an update button with available, downloading, ready, and error states,
+  including download progress and cancellation.
+- Added SHA-256 verification for downloaded packages and file-level validation
+  through the packaged installation manifest.
+- Added a standalone updater that waits for the editor to exit, preserves user
+  data and custom `app.qss`, backs up replaced files, and rolls back failures.
+- Added a version manager that lists stable Windows x64 releases and supports
+  upgrades, reinstallations, and rollback to a selected older version.
+- Added compatibility manifest generation for legacy release packages that
+  predate the manifest format.
+- Added automatic cleanup for old update runtimes, downloads, and backups.
+- Packaged OpenSSL runtime libraries explicitly so update checks and downloads
+  work from the deployed application, not only from the developer build tree.
+
 ## v1.5.0 - 2026-12-02
 
 ### Markdown Editor
