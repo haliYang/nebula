@@ -19,6 +19,13 @@ if (-not $NotesFile) {
 if (-not (Test-Path -LiteralPath $NotesFile -PathType Leaf)) {
     throw "Release notes not found: $NotesFile"
 }
+$expandedAssets = @()
+foreach ($candidate in $Assets) {
+    $expandedAssets += @($candidate -split ",")
+}
+$Assets = @($expandedAssets |
+    ForEach-Object { $_.Trim() } |
+    Where-Object { $_ })
 if ($Assets.Count -eq 0) {
     throw "At least one release asset is required."
 }
