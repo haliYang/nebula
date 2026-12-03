@@ -72,7 +72,8 @@ $headers = @{
     "X-GitHub-Api-Version" = "2022-11-28"
     "User-Agent" = "Nebula-Release-Script"
 }
-$body = Get-Content -LiteralPath $NotesFile -Raw
+$releaseNotes = [System.IO.File]::ReadAllText(
+    (Resolve-Path -LiteralPath $NotesFile).Path)
 
 $release = $null
 try {
@@ -95,7 +96,7 @@ if (-not $release) {
         tag_name = $tagName
         target_commitish = $TargetBranch
         name = "Nebula $tagName"
-        body = $body
+        body = $releaseNotes
         draft = $false
         prerelease = $false
     } | ConvertTo-Json -Depth 4
@@ -109,7 +110,7 @@ if (-not $release) {
 } else {
     $releaseBody = [ordered]@{
         name = "Nebula $tagName"
-        body = $body
+        body = $releaseNotes
         draft = $false
         prerelease = $false
     } | ConvertTo-Json -Depth 4
