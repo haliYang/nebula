@@ -89,7 +89,7 @@ SHA-256、隔离更新器和失败回滚流程。用户笔记、Settings、Skill
 {
   "schema": 1,
   "product": "nebula",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "platform": "windows-x64",
   "entrypoint": "nebula_markdown_editor.exe",
   "files": [

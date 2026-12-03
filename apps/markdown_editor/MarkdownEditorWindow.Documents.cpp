@@ -20,6 +20,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -236,6 +238,126 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
     statusBar()->showMessage(
         tr("已保存 %1").arg(QFileInfo(filePath).fileName()), 3000);
     return true;
+}
+
+void MarkdownEditorWindow::renameDocumentFile(int index)
+{
+    if (index < 0 || index >= m_documentWorkspace->count()) {
+        return;
+    }
+    activateDocumentTab(index);
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab || tab->filePath.isEmpty()
+        || !QFileInfo::exists(tab->filePath)) {
+        QMessageBox::warning(
+            this, tr("无法重命名"),
+            tr("当前标签页没有可重命名的磁盘文件。"));
+        return;
+    }
+
+    const QFileInfo sourceInfo(tab->filePath);
+    bool accepted = false;
+    const QString requestedName = QInputDialog::getText(
+        this, tr("重命名文件"), tr("新文件名："),
+        QLineEdit::Normal, sourceInfo.fileName(),
+        &accepted).trimmed();
+    if (!accepted || requestedName.isEmpty()) {
+        return;
+    }
+    if (requestedName.contains(QLatin1Char('/'))
+        || requestedName.contains(QLatin1Char('\\'))
+        || requestedName == QStringLiteral(".")
+        || requestedName == QStringLiteral("..")) {
+        QMessageBox::warning(
+            this, tr("文件名无效"),
+            tr("请输入文件名，不要包含目录路径。"));
+        return;
+    }
+
+    const QString targetName =
+        DocumentTypes::normalizedFileName(
+            requestedName, tab->type);
+    const QString oldPath = tab->filePath;
+    const QString newPath =
+        sourceInfo.dir().filePath(targetName);
+    if (sourceInfo.absoluteFilePath()
+        == QFileInfo(newPath).absoluteFilePath()) {
+        return;
+    }
+    if (QFileInfo::exists(newPath)) {
+        QMessageBox::warning(
+            this, tr("无法重命名"),
+            tr("同名文件已存在：\n%1")
+                .arg(QDir::toNativeSeparators(newPath)));
+        return;
+    }
+    QFile sourceFile(oldPath);
+    if (!sourceFile.rename(newPath)) {
+        QMessageBox::warning(
+            this, tr("无法重命名"),
+            tr("文件无法重命名：\n%1\n\n%2")
+                .arg(
+                    QDir::toNativeSeparators(oldPath),
+                    sourceFile.errorString()));
+        return;
+    }
+
+    updateDocumentPathsAfterRename(
+        oldPath, newPath, false);
+    refreshNotebookTree();
+    scheduleLinkRelations();
+    statusBar()->showMessage(
+        tr("已重命名为 %1").arg(targetName), 3000);
+}
+
+void MarkdownEditorWindow::deleteDocumentFile(int index)
+{
+    if (index < 0 || index >= m_documentWorkspace->count()) {
+        return;
+    }
+    activateDocumentTab(index);
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab || tab->filePath.isEmpty()
+        || !QFileInfo::exists(tab->filePath)) {
+        QMessageBox::warning(
+            this, tr("无法删除文件"),
+            tr("当前标签页没有可删除的磁盘文件。"));
+        return;
+    }
+
+    const QString path = tab->filePath;
+    const QString detail =
+        tab->dirty
+        ? tr("文件将从磁盘永久删除。\n"
+             "未保存的内容会保留在一个解除路径的标签页中。\n\n%1")
+              .arg(QDir::toNativeSeparators(path))
+        : tr("文件将从磁盘永久删除，此操作无法撤销。\n\n%1")
+              .arg(QDir::toNativeSeparators(path));
+    const QMessageBox::StandardButton answer =
+        QMessageBox::question(
+            this, tr("删除文件"), detail,
+            QMessageBox::Yes | QMessageBox::Cancel,
+            QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+    QFile file(path);
+    if (!file.remove()) {
+        QMessageBox::warning(
+            this, tr("无法删除文件"),
+            tr("文件无法删除：\n%1\n\n%2")
+                .arg(
+                    QDir::toNativeSeparators(path),
+                    file.errorString()));
+        return;
+    }
+
+    detachDocumentsUnderPath(path, false);
+    refreshNotebookTree();
+    scheduleLinkRelations();
+    statusBar()->showMessage(
+        tr("已删除文件 %1").arg(QFileInfo(path).fileName()),
+        3500);
 }
 
 bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)

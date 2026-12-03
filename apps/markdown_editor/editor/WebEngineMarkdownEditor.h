@@ -36,6 +36,8 @@ public:
         const QJsonObject& theme) override;
     void setTheme(const QJsonObject& theme) override;
     void focus() override;
+    void scrollToSourceLine(
+        int line, int lineCount) override;
     void applyCommand(
         const QString& command,
         const QVariant& argument = QVariant()) override;

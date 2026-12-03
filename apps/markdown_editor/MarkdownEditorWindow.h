@@ -19,6 +19,7 @@
 #include "notebooks/NotebookRepository.h"
 #include "document/DocumentSessionStore.h"
 #include "document/DocumentWorkspace.h"
+#include "document/TabNavigationHistory.h"
 
 class QAction;
 class QActionGroup;
@@ -79,6 +80,9 @@ class LiveEditorController;
 class RelationshipGraphPageController;
 class UpdateService;
 class VersionManagerDialog;
+class LinkRelationsPanel;
+class MarkdownRelationsController;
+struct MarkdownRelationsResult;
 namespace Nebula::Skills {
 class Runtime;
 }
@@ -134,6 +138,18 @@ private:
     void refreshUpdateButton();
     void installPreparedUpdate();
     void showVersionManager();
+    void createRelationDocks();
+    void showBacklinksDock(bool visible);
+    void showOutlinksDock(bool visible);
+    void scheduleLinkRelations();
+    void updateLinkRelationAvailability();
+    void handleLinkRelations(
+        const MarkdownRelationsResult& result);
+    void navigateRelationReference(
+        const QString& path,
+        const QString& fragment,
+        int line,
+        bool backlink);
     void setLeftNavigationVisible(bool visible);
     void createStatusBar();
     void setupDocumentTabs();
@@ -230,6 +246,7 @@ private:
     void applyLayoutMode(LayoutMode mode);
     void updateViewModeMenuButton();
     void updateActiveDocumentLayout();
+    void rebuildMoreOptionsMenu();
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
     MarkdownRenderer::RenderOptions renderOptions() const;
@@ -247,7 +264,14 @@ private:
     bool saveDocumentAs();
     bool writeDocument(const QString& filePath);
     bool maybeSave();
+    void renameDocumentFile(int index);
+    void deleteDocumentFile(int index);
     void activateRelativeTab(int offset);
+    void recordTabHistory(quint64 tabId);
+    void pruneTabHistory();
+    void resetTabHistory();
+    void updateTabHistoryActions();
+    void updateToolbarDocumentName();
 
     MarkdownRuntime* m_runtime = nullptr;
     ConversationController* m_conversationController = nullptr;
@@ -308,8 +332,15 @@ private:
     QLabel* m_updateBadge = nullptr;
     QProgressBar* m_updateProgress = nullptr;
     QToolButton* m_versionButton = nullptr;
+    QToolButton* m_backlinksButton = nullptr;
+    QToolButton* m_outlinksButton = nullptr;
     UpdateService* m_updateService = nullptr;
     QPointer<VersionManagerDialog> m_versionManagerDialog;
+    QDockWidget* m_backlinksDock = nullptr;
+    QDockWidget* m_outlinksDock = nullptr;
+    LinkRelationsPanel* m_backlinksPanel = nullptr;
+    LinkRelationsPanel* m_outlinksPanel = nullptr;
+    MarkdownRelationsController* m_relationsController = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     NotebookWorkflow* m_notebookWorkflow = nullptr;
@@ -331,8 +362,13 @@ private:
     int m_documentSkillSelectionStart = -1;
     int m_documentSkillSelectionEnd = -1;
     QToolBar* m_mainToolBar = nullptr;
+    QWidget* m_workspaceCommandBar = nullptr;
     QWidget* m_documentTabsLeftSpacer = nullptr;
     QToolButton* m_viewModeMenuButton = nullptr;
+    QToolButton* m_devToolsButton = nullptr;
+    QToolButton* m_moreOptionsButton = nullptr;
+    QMenu* m_moreOptionsMenu = nullptr;
+    QLabel* m_toolbarDocumentLabel = nullptr;
     QMenu* m_viewMenu = nullptr;
     QMenu* m_viewModeMenu = nullptr;
     WindowChromeController* m_windowChrome = nullptr;
@@ -340,6 +376,8 @@ private:
     DocumentSessionStore m_sessionStore;
 
     bool m_switchingDocument = false;
+    TabNavigationHistory m_tabHistory;
+    bool m_navigatingTabHistory = false;
     DocumentTabsController* m_documentTabsController = nullptr;
 
     AppConfig m_aiConfig;

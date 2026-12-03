@@ -452,6 +452,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     createStatusBar();
     setupDocumentTabs();
     createDocumentSkillDock();
+    createRelationDocks();
     StartupTrace::mark(QStringLiteral("window.shell_created"));
 
     m_renderTimer->setSingleShot(true);
@@ -556,6 +557,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         }
         updateWindowTitle();
         updateDocumentStatus();
+        scheduleLinkRelations();
         if (needsPreviewRefresh) {
             schedulePreview();
         }
@@ -650,7 +652,7 @@ void MarkdownEditorWindow::createActions()
     });
     addAction(m_closeTabAction);
 
-    m_nextTabAction = new QAction(tr("下一个标签页"), this);
+    m_nextTabAction = new QAction(tr("前进到下一个标签页"), this);
     m_nextTabAction->setObjectName(QStringLiteral("NextTabAction"));
     m_nextTabAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::Key_Tab));
@@ -660,7 +662,7 @@ void MarkdownEditorWindow::createActions()
     });
     addAction(m_nextTabAction);
 
-    m_previousTabAction = new QAction(tr("上一个标签页"), this);
+    m_previousTabAction = new QAction(tr("返回上一个标签页"), this);
     m_previousTabAction->setObjectName(
         QStringLiteral("PreviousTabAction"));
     m_previousTabAction->setShortcut(
@@ -708,6 +710,10 @@ void MarkdownEditorWindow::createActions()
                    QStringLiteral("ic_fluent_print_20_regular"));
     bindActionIcon(m_closeTabAction,
                    QStringLiteral("ic_fluent_dismiss_20_regular"));
+    bindActionIcon(m_previousTabAction,
+                   QStringLiteral("ic_fluent_arrow_left_20_regular"));
+    bindActionIcon(m_nextTabAction,
+                   QStringLiteral("ic_fluent_arrow_right_20_regular"));
     bindActionIcon(m_newNotebookAction,
                    QStringLiteral("ic_fluent_notebook_add_20_regular"));
     bindActionIcon(m_addNotebookAction,
@@ -1015,27 +1021,43 @@ void MarkdownEditorWindow::createToolBars()
     // “新建标签页”仍可通过菜单和快捷键使用；标题栏不再展示独立按钮。
     m_documentTabsController->newTabButton()->hide();
 
-    m_viewModeMenuButton = new QToolButton(fileToolBar);
-    m_viewModeMenuButton->setObjectName(
-        QStringLiteral("ViewModeTitleBarButton"));
-    m_viewModeMenuButton->setAutoRaise(true);
-    m_viewModeMenuButton->setIcon(themedIcon(
-        QStringLiteral(
-            "ic_fluent_layout_column_two_20_regular"),
-        16));
-    m_viewModeMenuButton->setIconSize(QSize(16, 16));
-    m_viewModeMenuButton->setFixedSize(38, 38);
-    m_viewModeMenuButton->setToolButtonStyle(
+    m_backlinksButton = new QToolButton(fileToolBar);
+    m_backlinksButton->setObjectName(
+        QStringLiteral("BacklinksTitleButton"));
+    m_backlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_import_20_regular"), 16));
+    m_backlinksButton->setIconSize(QSize(16, 16));
+    m_backlinksButton->setFixedSize(34, 34);
+    m_backlinksButton->setAutoRaise(true);
+    m_backlinksButton->setCheckable(true);
+    m_backlinksButton->setToolButtonStyle(
         Qt::ToolButtonIconOnly);
-    m_viewModeMenuButton->setPopupMode(
-        QToolButton::InstantPopup);
-    m_viewModeMenuButton->setMenu(m_viewModeMenu);
-    m_viewModeMenuButton->setAccessibleName(
-        tr("查看模式"));
-    m_viewModeMenuButton->setToolTip(
-        tr("选择查看模式"));
-    updateViewModeMenuButton();
-    fileToolBar->addWidget(m_viewModeMenuButton);
+    m_backlinksButton->setToolTip(
+        tr("显示引用当前文档的反链"));
+    m_backlinksButton->setAccessibleName(
+        tr("显示反链停靠窗"));
+    connect(m_backlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showBacklinksDock);
+    fileToolBar->addWidget(m_backlinksButton);
+
+    m_outlinksButton = new QToolButton(fileToolBar);
+    m_outlinksButton->setObjectName(
+        QStringLiteral("OutlinksTitleButton"));
+    m_outlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_export_20_regular"), 16));
+    m_outlinksButton->setIconSize(QSize(16, 16));
+    m_outlinksButton->setFixedSize(34, 34);
+    m_outlinksButton->setAutoRaise(true);
+    m_outlinksButton->setCheckable(true);
+    m_outlinksButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_outlinksButton->setToolTip(
+        tr("显示当前文档指向的其他笔记"));
+    m_outlinksButton->setAccessibleName(
+        tr("显示出链停靠窗"));
+    connect(m_outlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showOutlinksDock);
+    fileToolBar->addWidget(m_outlinksButton);
 
     auto* openDocumentsButton = new QToolButton(fileToolBar);
     openDocumentsButton->setDefaultAction(
@@ -1083,6 +1105,126 @@ void MarkdownEditorWindow::createToolBars()
     m_windowChrome = new WindowChromeController(
         this, minimizeButton, maximizeButton, closeButton, this);
     m_windowChrome->initialize();
+
+    if (!m_workspaceCommandBar) {
+        return;
+    }
+    auto* commandBarLayout =
+        new QHBoxLayout(m_workspaceCommandBar);
+    commandBarLayout->setContentsMargins(8, 2, 8, 2);
+    commandBarLayout->setSpacing(4);
+
+    auto createNavigationButton = [this](
+                                      QAction* action,
+                                      const QString& objectName) {
+        auto* button =
+            new QToolButton(m_workspaceCommandBar);
+        button->setDefaultAction(action);
+        button->setObjectName(objectName);
+        button->setAutoRaise(true);
+        button->setFixedSize(28, 26);
+        button->setIconSize(QSize(16, 16));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        return button;
+    };
+    commandBarLayout->addWidget(createNavigationButton(
+        m_previousTabAction,
+        QStringLiteral("PreviousTabToolbarButton")));
+    commandBarLayout->addWidget(createNavigationButton(
+        m_nextTabAction,
+        QStringLiteral("NextTabToolbarButton")));
+    commandBarLayout->addSpacing(4);
+    m_toolbarDocumentLabel =
+        new QLabel(m_workspaceCommandBar);
+    m_toolbarDocumentLabel->setObjectName(
+        QStringLiteral("ToolbarDocumentName"));
+    m_toolbarDocumentLabel->setSizePolicy(
+        QSizePolicy::Preferred, QSizePolicy::Preferred);
+    m_toolbarDocumentLabel->setMinimumWidth(0);
+    m_toolbarDocumentLabel->setMaximumWidth(300);
+    m_toolbarDocumentLabel->setAlignment(
+        Qt::AlignLeft | Qt::AlignVCenter);
+    commandBarLayout->addWidget(m_toolbarDocumentLabel);
+    updateToolbarDocumentName();
+    commandBarLayout->addStretch();
+
+    m_viewModeMenuButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_viewModeMenuButton->setObjectName(
+        QStringLiteral("ViewModeToolbarButton"));
+    m_viewModeMenuButton->setAutoRaise(true);
+    m_viewModeMenuButton->setIconSize(QSize(16, 16));
+    m_viewModeMenuButton->setFixedSize(28, 26);
+    m_viewModeMenuButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_viewModeMenuButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_viewModeMenuButton->setMenu(m_viewModeMenu);
+    m_viewModeMenuButton->setAccessibleName(
+        tr("查看模式"));
+    m_viewModeMenuButton->setToolTip(
+        tr("选择查看模式"));
+    updateViewModeMenuButton();
+    commandBarLayout->addWidget(m_viewModeMenuButton);
+
+    m_renderModeMenuButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_renderModeMenuButton->setObjectName(
+        QStringLiteral("RenderModeToolbarButton"));
+    m_renderModeMenuButton->setAutoRaise(true);
+    m_renderModeMenuButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_markdown_20_regular"), 16));
+    m_renderModeMenuButton->setIconSize(QSize(16, 16));
+    m_renderModeMenuButton->setFixedSize(28, 26);
+    m_renderModeMenuButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_renderModeMenuButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_renderModeMenuButton->setMenu(m_renderModeMenu);
+    m_renderModeMenuButton->setAccessibleName(
+        tr("渲染模式"));
+    m_renderModeMenuButton->setToolTip(
+        tr("选择渲染模式"));
+    commandBarLayout->addWidget(m_renderModeMenuButton);
+
+    m_devToolsButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_devToolsButton->setDefaultAction(m_devToolsAction);
+    m_devToolsButton->setObjectName(
+        QStringLiteral("DevToolsToolbarButton"));
+    m_devToolsButton->setAutoRaise(true);
+    m_devToolsButton->setFixedSize(28, 26);
+    m_devToolsButton->setIconSize(QSize(16, 16));
+    m_devToolsButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_devToolsButton->setAccessibleName(
+        tr("WebEngine 开发者工具"));
+    m_devToolsButton->setToolTip(
+        tr("显示或隐藏 WebEngine 开发者工具 (F12)"));
+    commandBarLayout->addWidget(m_devToolsButton);
+
+    m_moreOptionsButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_moreOptionsButton->setObjectName(
+        QStringLiteral("MoreOptionsToolbarButton"));
+    m_moreOptionsButton->setAutoRaise(true);
+    m_moreOptionsButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_more_vertical_20_regular"), 16));
+    m_moreOptionsButton->setIconSize(QSize(16, 16));
+    m_moreOptionsButton->setFixedSize(28, 26);
+    m_moreOptionsButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_moreOptionsButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_moreOptionsMenu = new QMenu(m_moreOptionsButton);
+    m_moreOptionsMenu->setObjectName(
+        QStringLiteral("MoreOptionsMenu"));
+    connect(m_moreOptionsMenu, &QMenu::aboutToShow,
+            this, &MarkdownEditorWindow::rebuildMoreOptionsMenu);
+    m_moreOptionsButton->setMenu(m_moreOptionsMenu);
+    m_moreOptionsButton->setAccessibleName(tr("更多选项"));
+    m_moreOptionsButton->setToolTip(tr("更多标签页操作"));
+    commandBarLayout->addWidget(m_moreOptionsButton);
 
     for (QWidget* child : fileToolBar->findChildren<QWidget*>()) {
         child->installEventFilter(fileToolBar);
@@ -1526,7 +1668,22 @@ void MarkdownEditorWindow::createWorkspace()
             statusBar()->showMessage(message, 2500);
         });
 
-    QWidget* workspace = new QWidget(this);
+    auto* workspaceShell = new QWidget(this);
+    workspaceShell->setObjectName(
+        QStringLiteral("WorkspaceShell"));
+    auto* workspaceShellLayout =
+        new QVBoxLayout(workspaceShell);
+    workspaceShellLayout->setContentsMargins(0, 0, 0, 0);
+    workspaceShellLayout->setSpacing(0);
+    m_workspaceCommandBar = new QWidget(workspaceShell);
+    m_workspaceCommandBar->setObjectName(
+        QStringLiteral("WorkspaceCommandToolBar"));
+    m_workspaceCommandBar->setFixedHeight(32);
+    m_workspaceCommandBar->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    workspaceShellLayout->addWidget(m_workspaceCommandBar);
+
+    QWidget* workspace = new QWidget(workspaceShell);
     workspace->setObjectName(QStringLiteral("appRoot"));
     QGridLayout* workspaceLayout = new QGridLayout(workspace);
     m_workspaceLayout = workspaceLayout;
@@ -1631,6 +1788,12 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_documentTabsController,
             &DocumentTabsController::openPathRequested,
             this, &MarkdownEditorWindow::openPathLocation);
+    connect(m_documentTabsController,
+            &DocumentTabsController::renameFileRequested,
+            this, &MarkdownEditorWindow::renameDocumentFile);
+    connect(m_documentTabsController,
+            &DocumentTabsController::deleteFileRequested,
+            this, &MarkdownEditorWindow::deleteDocumentFile);
     connect(m_documentTabsController,
             &DocumentTabsController::visibilityChanged,
             this, [this](bool visible) {
@@ -1739,7 +1902,8 @@ void MarkdownEditorWindow::createWorkspace()
     workspaceLayout->addWidget(
         m_conversationPanel->composerWidget(), 1, 0);
     workspaceLayout->setRowStretch(0, 1);
-    setCentralWidget(workspace);
+    workspaceShellLayout->addWidget(workspace, 1);
+    setCentralWidget(workspaceShell);
 }
 
 bool MarkdownEditorWindow::ensureLiveEditor()
@@ -1812,45 +1976,11 @@ void MarkdownEditorWindow::createStatusBar()
     }
     statusBar()->clearMessage();
 
-    m_renderModeMenuButton = new QToolButton(this);
-    m_renderModeMenuButton->setObjectName(
-        QStringLiteral("RenderModeStatusButton"));
-    m_renderModeMenuButton->setAutoRaise(true);
-    m_renderModeMenuButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_markdown_20_regular"), 16));
-    m_renderModeMenuButton->setIconSize(QSize(16, 16));
-    m_renderModeMenuButton->setFixedSize(26, 20);
-    m_renderModeMenuButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_renderModeMenuButton->setPopupMode(
-        QToolButton::InstantPopup);
-    m_renderModeMenuButton->setMenu(m_renderModeMenu);
-    m_renderModeMenuButton->setAccessibleName(
-        tr("渲染模式"));
-    m_renderModeMenuButton->setToolTip(
-        tr("选择渲染模式"));
-
-    auto* devToolsButton = new QToolButton(this);
-    devToolsButton->setDefaultAction(m_devToolsAction);
-    devToolsButton->setObjectName(
-        QStringLiteral("DevToolsStatusButton"));
-    devToolsButton->setAutoRaise(true);
-    devToolsButton->setFixedSize(26, 20);
-    devToolsButton->setIconSize(QSize(16, 16));
-    devToolsButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    devToolsButton->setAccessibleName(
-        tr("WebEngine 开发者工具"));
-    devToolsButton->setToolTip(
-        tr("显示或隐藏 WebEngine 开发者工具 (F12)"));
-
     m_documentLabel = new QLabel(this);
     m_documentLabel->setObjectName(QStringLiteral("StatusLabel"));
     m_documentLabel->setAlignment(
         Qt::AlignVCenter | Qt::AlignRight);
 
-    statusBar()->addPermanentWidget(m_renderModeMenuButton);
-    statusBar()->addPermanentWidget(devToolsButton);
     statusBar()->addPermanentWidget(m_documentLabel);
 }
 
@@ -2251,7 +2381,8 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
 
     int fixedRightWidth = 0;
     const QStringList fixedRightButtons = {
-        QStringLiteral("ViewModeTitleBarButton"),
+        QStringLiteral("BacklinksTitleButton"),
+        QStringLiteral("OutlinksTitleButton"),
         QStringLiteral("OpenDocumentsTitleBarButton"),
         QStringLiteral("OutlineTitleBarButton"),
         QStringLiteral("windowControlButton"),
@@ -2414,6 +2545,7 @@ void MarkdownEditorWindow::showEmptyWorkspace()
         m_emptyWorkspacePage->show();
         m_emptyWorkspacePage->raise();
     }
+    updateLinkRelationAvailability();
     updateWindowTitle();
     m_documentTabsController->refreshOpenDocuments();
 }
@@ -2560,7 +2692,16 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     if (index < 0 || index >= m_documentWorkspace->count()) {
         return;
     }
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab) {
+        return;
+    }
+    if (!m_navigatingTabHistory && tab->id != 0) {
+        recordTabHistory(tab->id);
+    }
     if (index == m_documentWorkspace->currentIndex()) {
+        updateToolbarDocumentName();
+        updateTabHistoryActions();
         return;
     }
     const DocumentTab* outgoingTab =
@@ -2574,7 +2715,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
 
     storeActiveDocumentState();
-    DocumentTab* tab = m_documentWorkspace->at(index);
     if (m_emptyWorkspacePage) {
         m_emptyWorkspacePage->hide();
     }
@@ -2699,6 +2839,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     m_largeOutlinePlaceholderShown = false;
     updateWindowTitle();
     updateDocumentStatus();
+    scheduleLinkRelations();
     m_documentTabsController->refreshOpenDocuments();
     if (aiConversation) {
         refreshAiTranscript(false);
@@ -2761,23 +2902,121 @@ void MarkdownEditorWindow::activateRelativeTab(int offset)
         || offset == 0) {
         return;
     }
-    const int count = m_documentWorkspace->count();
-    if (count <= 1) {
-        return;
-    }
-    const int current = m_documentWorkspace->currentIndex();
-    int target = 0;
-    if (current < 0) {
-        target = offset > 0 ? 0 : count - 1;
-    } else {
-        target = (current + offset) % count;
-        if (target < 0) {
-            target += count;
+    pruneTabHistory();
+    if (m_tabHistory.entries().isEmpty()) {
+        if (const DocumentTab* current =
+                m_documentWorkspace->at(
+                    m_documentWorkspace->currentIndex())) {
+            recordTabHistory(current->id);
         }
     }
-    if (target != current) {
-        m_documentTabsController->selectTab(target);
+
+    const quint64 targetId =
+        offset > 0
+        ? m_tabHistory.goForward()
+        : m_tabHistory.goBack();
+    if (targetId == 0) {
+        updateTabHistoryActions();
+        return;
     }
+    int targetIndex = -1;
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        if (m_documentWorkspace->at(index)->id == targetId) {
+            targetIndex = index;
+            break;
+        }
+    }
+    if (targetIndex >= 0) {
+        m_navigatingTabHistory = true;
+        m_documentTabsController->selectTab(targetIndex);
+        m_navigatingTabHistory = false;
+        updateToolbarDocumentName();
+    }
+    updateTabHistoryActions();
+}
+
+void MarkdownEditorWindow::recordTabHistory(quint64 tabId)
+{
+    if (m_navigatingTabHistory) {
+        return;
+    }
+    m_tabHistory.record(tabId);
+    updateTabHistoryActions();
+}
+
+void MarkdownEditorWindow::pruneTabHistory()
+{
+    if (!m_documentWorkspace) {
+        resetTabHistory();
+        return;
+    }
+    QSet<quint64> validIds;
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        validIds.insert(m_documentWorkspace->at(index)->id);
+    }
+    const DocumentTab* current =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    m_tabHistory.prune(
+        validIds, current ? current->id : 0);
+    updateTabHistoryActions();
+}
+
+void MarkdownEditorWindow::resetTabHistory()
+{
+    m_tabHistory.reset();
+    updateTabHistoryActions();
+}
+
+void MarkdownEditorWindow::updateTabHistoryActions()
+{
+    if (m_previousTabAction) {
+        m_previousTabAction->setEnabled(
+            m_tabHistory.canGoBack());
+    }
+    if (m_nextTabAction) {
+        m_nextTabAction->setEnabled(
+            m_tabHistory.canGoForward());
+    }
+}
+
+void MarkdownEditorWindow::updateToolbarDocumentName()
+{
+    if (!m_toolbarDocumentLabel) {
+        return;
+    }
+    const DocumentTab* tab =
+        m_documentWorkspace
+        ? m_documentWorkspace->at(
+              m_documentWorkspace->currentIndex())
+        : nullptr;
+    if (!tab) {
+        m_toolbarDocumentLabel->setText(
+            tr("未打开文档"));
+        m_toolbarDocumentLabel->setToolTip(QString());
+        return;
+    }
+
+    QString title = tab->title.trimmed();
+    if (title.isEmpty()) {
+        title = QFileInfo(tab->filePath).fileName();
+    }
+    if (title.isEmpty()) {
+        title = tr("未命名");
+    }
+    const QString fullTitle =
+        tab->dirty ? title + QStringLiteral(" *") : title;
+    m_toolbarDocumentLabel->setText(
+        m_toolbarDocumentLabel->fontMetrics().elidedText(
+            fullTitle, Qt::ElideMiddle, 260));
+    m_toolbarDocumentLabel->setToolTip(
+        tab->filePath.isEmpty()
+            ? fullTitle
+            : QDir::toNativeSeparators(tab->filePath));
+    m_toolbarDocumentLabel->setAccessibleName(
+        tr("当前标签页：%1").arg(fullTitle));
 }
 
 void MarkdownEditorWindow::closeDocumentTab(int index)
@@ -2812,6 +3051,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     activateDocumentTab(nextIndex);
     m_documentWorkspace->removeAt(index);
     m_documentTabsController->refreshTabs();
+    pruneTabHistory();
     if (closingType == DocumentTabType::Settings && m_settingsPage) {
         m_settingsPage->hide();
         m_settingsPage->deleteLater();
@@ -2819,6 +3059,7 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     }
     updateWindowTitle();
     updateDocumentStatus();
+    scheduleLinkRelations();
     m_documentTabsController->refreshOpenDocuments();
     m_previewStale = true;
     m_largePreviewPlaceholderShown = false;
@@ -3058,6 +3299,9 @@ bool MarkdownEditorWindow::restoreSession()
     if (m_mainToolBar) {
         m_mainToolBar->show();
     }
+    if (m_workspaceCommandBar) {
+        m_workspaceCommandBar->show();
+    }
 
     const int activeTab = qBound(
         0, session.activeTab, m_documentWorkspace->count() - 1);
@@ -3073,6 +3317,7 @@ bool MarkdownEditorWindow::restoreSession()
 
 void MarkdownEditorWindow::clearDocumentTabs()
 {
+    resetTabHistory();
     m_switchingDocument = true;
     QTextDocument* blank = new QTextDocument(m_editor);
     blank->setDocumentLayout(new QPlainTextDocumentLayout(blank));
@@ -3097,6 +3342,22 @@ void MarkdownEditorWindow::refreshThemeChoices()
                      manager->usesExternalStyleTemplate()
                          ? tr("使用外部 app.qss")
                          : tr("使用内置样式模板")));
+    }
+    if (m_backlinksButton) {
+        m_backlinksButton->setIcon(themedIcon(
+            QStringLiteral("ic_fluent_arrow_import_20_regular"),
+            16));
+    }
+    if (m_outlinksButton) {
+        m_outlinksButton->setIcon(themedIcon(
+            QStringLiteral("ic_fluent_arrow_export_20_regular"),
+            16));
+    }
+    if (m_moreOptionsButton) {
+        m_moreOptionsButton->setIcon(themedIcon(
+            QStringLiteral(
+                "ic_fluent_more_vertical_20_regular"),
+            16));
     }
 
     if (m_themeGroup) {
@@ -3608,8 +3869,28 @@ void MarkdownEditorWindow::updateViewModeMenuButton()
         tr("%1\n点击切换查看模式").arg(action->text()));
 }
 
+void MarkdownEditorWindow::rebuildMoreOptionsMenu()
+{
+    if (!m_moreOptionsMenu) {
+        return;
+    }
+    m_moreOptionsMenu->clear();
+    if (!m_documentTabsController
+        || !m_documentWorkspace
+        || m_documentWorkspace->currentIndex() < 0) {
+        QAction* emptyAction =
+            m_moreOptionsMenu->addAction(tr("没有打开的标签页"));
+        emptyAction->setEnabled(false);
+        return;
+    }
+    m_documentTabsController->populateTabContextMenu(
+        *m_moreOptionsMenu,
+        m_documentWorkspace->currentIndex());
+}
+
 void MarkdownEditorWindow::updateWindowTitle()
 {
+    updateToolbarDocumentName();
     const int currentIndex =
         m_documentWorkspace->currentIndex();
     if (currentIndex < 0

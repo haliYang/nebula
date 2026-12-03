@@ -20,6 +20,7 @@
 #include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QSplashScreen>
 #include <QTimer>
@@ -544,6 +545,80 @@ int main(int argc, char* argv[])
                         QStringLiteral(
                             "NavigationVersionButton"))) {
                 button->click();
+            }
+        });
+    }
+
+    if (app.arguments().contains(
+            QStringLiteral("--open-backlinks"))) {
+        QTimer::singleShot(650, &window, [&window] {
+            if (auto* button =
+                    window.findChild<QToolButton*>(
+                        QStringLiteral(
+                            "BacklinksTitleButton"))) {
+                button->click();
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--open-outlinks"))) {
+        QTimer::singleShot(650, &window, [&window] {
+            if (auto* button =
+                    window.findChild<QToolButton*>(
+                        QStringLiteral(
+                            "OutlinksTitleButton"))) {
+                button->click();
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--relation-graph"))) {
+        QTimer::singleShot(1200, &window, [&window] {
+            const auto buttons =
+                window.findChildren<QToolButton*>(
+                    QStringLiteral(
+                        "RelationGraphModeButton"));
+            for (QToolButton* button : buttons) {
+                if (button->isVisible()) {
+                    button->click();
+                    break;
+                }
+            }
+        });
+    }
+    if (app.arguments().contains(
+            QStringLiteral("--relation-click-first"))) {
+        QTimer::singleShot(3500, &window, [&window] {
+            const auto trees =
+                window.findChildren<QTreeWidget*>(
+                    QStringLiteral("RelationDrawerTree"));
+            for (QTreeWidget* tree : trees) {
+                if (!tree->isVisible()) {
+                    continue;
+                }
+                QTreeWidgetItem* drawer = tree->topLevelItem(0);
+                if (!drawer || drawer->childCount() == 0) {
+                    continue;
+                }
+                tree->expandAll();
+                QTreeWidgetItem* occurrence = drawer->child(0);
+                const QPoint position =
+                    tree->visualItemRect(occurrence).center();
+                QMouseEvent press(
+                    QEvent::MouseButtonPress, position,
+                    tree->viewport()->mapToGlobal(position),
+                    Qt::LeftButton, Qt::LeftButton,
+                    Qt::NoModifier);
+                QApplication::sendEvent(
+                    tree->viewport(), &press);
+                QMouseEvent release(
+                    QEvent::MouseButtonRelease, position,
+                    tree->viewport()->mapToGlobal(position),
+                    Qt::LeftButton, Qt::NoButton,
+                    Qt::NoModifier);
+                QApplication::sendEvent(
+                    tree->viewport(), &release);
+                break;
             }
         });
     }

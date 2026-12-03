@@ -113,6 +113,7 @@ public:
         bool autoAppend,
         const MarkdownRenderer::RenderOptions& options);
     void setScrollRatio(qreal ratio);
+    void scrollToSourceLine(int line, int lineCount);
     void scrollToHeading(
         int headingIndex,
         const QString& title,

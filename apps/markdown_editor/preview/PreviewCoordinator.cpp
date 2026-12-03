@@ -977,6 +977,21 @@ void PreviewCoordinator::setScrollRatio(qreal ratio)
     bar->setValue(qRound(ratio * bar->maximum()));
 }
 
+void PreviewCoordinator::scrollToSourceLine(
+    int line, int lineCount)
+{
+    if (line <= 0 || lineCount <= 0) {
+        return;
+    }
+    const qreal ratio = lineCount > 1
+        ? static_cast<qreal>(line - 1)
+            / static_cast<qreal>(lineCount - 1)
+        : 0.0;
+    QTimer::singleShot(0, this, [this, ratio] {
+        setScrollRatio(ratio);
+    });
+}
+
 void PreviewCoordinator::updateScrollRatio(qreal ratio)
 {
     const qreal clamped = qBound<qreal>(0.0, ratio, 1.0);

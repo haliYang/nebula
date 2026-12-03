@@ -21,6 +21,7 @@
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QToolButton>
+#include <QWidgetAction>
 
 namespace {
 constexpr int kDefaultTabStripWidth = 640;
@@ -37,6 +38,36 @@ QIcon themedIcon(const QString& name, int size)
         DesignThemeManager::instance()->color(
             QStringLiteral("appTextMuted"),
             QColor(QStringLiteral("#9AA7B8"))));
+}
+
+QWidgetAction* addDangerAction(
+    QMenu& menu, const QString& text,
+    const QString& objectName, const QIcon& icon)
+{
+    auto* action = new QWidgetAction(&menu);
+    action->setObjectName(objectName);
+    action->setText(text);
+    action->setIcon(icon);
+    auto* button = new QToolButton(&menu);
+    button->setObjectName(QStringLiteral("TabDangerMenuItem"));
+    button->setAutoRaise(true);
+    button->setText(text);
+    button->setIcon(icon);
+    button->setIconSize(QSize(16, 16));
+    button->setToolButtonStyle(
+        Qt::ToolButtonTextBesideIcon);
+    button->setMinimumHeight(30);
+    button->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    action->setDefaultWidget(button);
+    menu.addAction(action);
+    QObject::connect(
+        button, &QToolButton::clicked,
+        &menu, [&menu, action] {
+            menu.close();
+            action->trigger();
+        });
+    return action;
 }
 } // namespace
 
@@ -681,12 +712,22 @@ void DocumentTabsController::showTabContextMenu(
         return;
     }
     selectTab(index);
+    QMenu menu(m_tabs);
+    populateTabContextMenu(menu, index);
+    menu.exec(m_tabs->mapToGlobal(position));
+}
+
+void DocumentTabsController::populateTabContextMenu(
+    QMenu& menu, int index)
+{
+    if (index < 0 || index >= m_workspace->count()) {
+        return;
+    }
     const DocumentWorkspace::Tab* tab = m_workspace->at(index);
     const QString path =
         tab && (DocumentTypes::isEditable(tab->type)
                 || DocumentTypes::isReadOnlyFile(tab->type))
         ? tab->filePath : QString();
-    QMenu menu(m_tabs);
     QAction* close = menu.addAction(tr("关闭标签页"));
     QAction* closeAll = menu.addAction(tr("关闭所有标签页"));
     QAction* closeOthers = menu.addAction(tr("关闭其他标签页"));
@@ -724,6 +765,25 @@ void DocumentTabsController::showTabContextMenu(
     copyPath->setEnabled(!path.isEmpty());
     openPath->setEnabled(
         !path.isEmpty() && QFileInfo::exists(path));
+    menu.addSeparator();
+    QAction* rename = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_rename_20_regular"), 16),
+        tr("重命名"));
+    rename->setObjectName(QStringLiteral("TabRenameFileAction"));
+    rename->setEnabled(
+        !path.isEmpty() && QFileInfo::exists(path));
+    menu.addSeparator();
+    QWidgetAction* deleteFile = addDangerAction(
+        menu, tr("删除文件"),
+        QStringLiteral("TabDeleteFileAction"),
+        Nebula::Icons::icon(
+            QStringLiteral("ic_fluent_delete_20_regular"),
+            16, QColor(QStringLiteral("#F05B62"))));
+    deleteFile->setEnabled(
+        !path.isEmpty() && QFileInfo::exists(path));
+    deleteFile->defaultWidget()->setEnabled(
+        deleteFile->isEnabled());
     connect(close, &QAction::triggered, this,
             [this, index] { emit closeRequested(index); });
     connect(closeAll, &QAction::triggered,
@@ -747,7 +807,10 @@ void DocumentTabsController::showTabContextMenu(
             });
     connect(openPath, &QAction::triggered, this,
             [this, path] { emit openPathRequested(path); });
-    menu.exec(m_tabs->mapToGlobal(position));
+    connect(rename, &QAction::triggered, this,
+            [this, index] { emit renameFileRequested(index); });
+    connect(deleteFile, &QAction::triggered, this,
+            [this, index] { emit deleteFileRequested(index); });
 }
 
 void DocumentTabsController::showOpenDocumentsContextMenu(

@@ -1,6 +1,8 @@
 #include "WebEngineMarkdownEditor.h"
 
 #include <QPlainTextEdit>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QTimer>
 
 WebEngineMarkdownEditor::WebEngineMarkdownEditor(
@@ -53,6 +55,19 @@ void WebEngineMarkdownEditor::setTheme(const QJsonObject& theme)
 void WebEngineMarkdownEditor::focus()
 {
     m_liteEditor->setFocus();
+}
+
+void WebEngineMarkdownEditor::scrollToSourceLine(
+    int line, int)
+{
+    const QTextBlock block =
+        m_liteEditor->document()->findBlockByNumber(line - 1);
+    if (block.isValid()) {
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        m_liteEditor->setTextCursor(cursor);
+        m_liteEditor->centerCursor();
+    }
 }
 
 void WebEngineMarkdownEditor::applyCommand(

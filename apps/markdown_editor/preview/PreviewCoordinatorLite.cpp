@@ -13,6 +13,7 @@
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -222,6 +223,21 @@ void PreviewCoordinator::setScrollRatio(qreal ratio)
     } else if (m_stack->currentWidget() == m_webHost) {
         m_web->setScrollRatio(m_currentScrollRatio);
     }
+}
+
+void PreviewCoordinator::scrollToSourceLine(
+    int line, int lineCount)
+{
+    if (line <= 0 || lineCount <= 0) {
+        return;
+    }
+    const qreal ratio = lineCount > 1
+        ? static_cast<qreal>(line - 1)
+            / static_cast<qreal>(lineCount - 1)
+        : 0.0;
+    QTimer::singleShot(0, this, [this, ratio] {
+        setScrollRatio(ratio);
+    });
 }
 
 void PreviewCoordinator::updateScrollRatio(qreal ratio)

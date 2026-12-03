@@ -12,6 +12,7 @@
 #include "document/DocumentWorkspace.h"
 #include "document/DocumentTypes.h"
 #include "document/StructuredSourceFormatter.h"
+#include "document/TabNavigationHistory.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "editor/WebEngineMarkdownEditor.h"
 #include "notebooks/NotebookRepository.h"
@@ -71,6 +72,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 
+#include <algorithm>
 #include <memory>
 #include <QTextLayout>
 #include <QThread>
@@ -80,6 +82,7 @@
 #include <QUuid>
 #include <QVariantMap>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 namespace {
 QTextCharFormat formatAt(
@@ -196,6 +199,8 @@ private slots:
     void refreshesNotebookTreeAsynchronously();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
+    void buildsDocumentActionMenu();
+    void tracksTabNavigationHistory();
     void buildsEditorViewActions();
     void buildsFormattingToolbar();
     void loadsBuiltInSkillResources();
@@ -711,7 +716,7 @@ void MarkdownEditorComponentsTest::stylesDockSeparators()
     QVERIFY(css.contains(
         QStringLiteral(
             "QMainWindow::separator { background: transparent; "
-            "width: 1px; height: 1px; }")));
+            "width: 1px; height: 0px; border: 0; }")));
     QVERIFY(css.contains(
         QStringLiteral(
             "QMainWindow::separator:hover { background: @ACCENT@; }")));
@@ -2247,6 +2252,144 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.setAvailableWidth(1200);
     QCOMPARE(tabs.tabBar()->count(), workspace.count());
     QVERIFY(tabs.overflowButton()->isHidden());
+}
+
+void MarkdownEditorComponentsTest::buildsDocumentActionMenu()
+{
+    QMainWindow window;
+    DocumentWorkspace workspace;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ConversationController conversations(
+        QString(),
+        directory.filePath(
+            QStringLiteral("ai/conversations.json")));
+    QString error;
+    QVERIFY2(conversations.load(&error), qPrintable(error));
+
+    const QString path =
+        directory.filePath(QStringLiteral("note.md"));
+    QFile file(path);
+    QVERIFY(file.open(
+        QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(
+        file.write(QByteArrayLiteral("# Note\n")),
+        qint64(7));
+    file.close();
+
+    QFont font(QStringLiteral("Consolas"));
+    const int index = workspace.add(
+        QStringLiteral("# Note\n"), path,
+        QStringLiteral("note.md"),
+        DocumentWorkspace::Type::Markdown,
+        QString(), false, font);
+    DocumentTabsController tabs(
+        &workspace, &conversations, &window, &window);
+    tabs.addTab(index);
+
+    QMenu menu;
+    tabs.populateTabContextMenu(menu, index);
+    const QStringList labels = {
+        QStringLiteral("关闭标签页"),
+        QStringLiteral("关闭所有标签页"),
+        QStringLiteral("关闭其他标签页"),
+        QStringLiteral("关闭左侧标签页"),
+        QStringLiteral("关闭右侧标签页"),
+        QStringLiteral("另存为..."),
+        QStringLiteral("导出 HTML..."),
+        QStringLiteral("导出 PDF..."),
+        QStringLiteral("复制路径"),
+        QStringLiteral("打开所在路径"),
+        QStringLiteral("重命名"),
+        QStringLiteral("删除文件")
+    };
+    for (const QString& label : labels) {
+        QVERIFY2(
+            std::any_of(
+                menu.actions().cbegin(),
+                menu.actions().cend(),
+                [&label](const QAction* action) {
+                    return action->text() == label;
+                }),
+            qPrintable(label));
+    }
+
+    QAction* rename = nullptr;
+    QAction* deleteFile = nullptr;
+    for (QAction* action : menu.actions()) {
+        if (action->objectName()
+            == QStringLiteral("TabRenameFileAction")) {
+            rename = action;
+        } else if (action->objectName()
+                   == QStringLiteral("TabDeleteFileAction")) {
+            deleteFile = action;
+        }
+    }
+    QVERIFY(rename);
+    QVERIFY(rename->isEnabled());
+    QVERIFY(deleteFile);
+    QVERIFY(deleteFile->isEnabled());
+    QCOMPARE(menu.actions().constLast(), deleteFile);
+    auto* dangerButton =
+        qobject_cast<QToolButton*>(
+            static_cast<QWidgetAction*>(
+                deleteFile)->defaultWidget());
+    QVERIFY(dangerButton);
+    QCOMPARE(
+        dangerButton->objectName(),
+        QStringLiteral("TabDangerMenuItem"));
+    QVERIFY(!dangerButton->icon().isNull());
+
+    QSignalSpy renameSpy(
+        &tabs, &DocumentTabsController::renameFileRequested);
+    QSignalSpy deleteSpy(
+        &tabs, &DocumentTabsController::deleteFileRequested);
+    rename->trigger();
+    deleteFile->trigger();
+    QCOMPARE(renameSpy.count(), 1);
+    QCOMPARE(deleteSpy.count(), 1);
+    QCOMPARE(renameSpy.first().at(0).toInt(), index);
+    QCOMPARE(deleteSpy.first().at(0).toInt(), index);
+}
+
+void MarkdownEditorComponentsTest::tracksTabNavigationHistory()
+{
+    TabNavigationHistory history;
+    history.record(1);
+    history.record(3);
+    QVERIFY(history.canGoBack());
+    QVERIFY(!history.canGoForward());
+    QCOMPARE(history.goBack(), quint64(1));
+    QVERIFY(history.canGoForward());
+    QCOMPARE(history.goForward(), quint64(3));
+
+    QCOMPARE(history.goBack(), quint64(1));
+    history.record(4);
+    QCOMPARE(history.entries().size(), 2);
+    QCOMPARE(history.entries().at(0), quint64(1));
+    QCOMPARE(history.entries().at(1), quint64(4));
+    QVERIFY(!history.canGoForward());
+    QCOMPARE(history.goBack(), quint64(1));
+
+    history.reset();
+    history.record(1);
+    history.record(3);
+    history.record(1);
+    QCOMPARE(history.goBack(), quint64(3));
+    QCOMPARE(history.goBack(), quint64(1));
+    history.prune({1, 3}, 1);
+    QVERIFY(history.canGoForward());
+    QCOMPARE(history.goForward(), quint64(3));
+
+    history.reset();
+    history.record(1);
+    history.record(3);
+    history.prune({1, 5}, 5);
+    QCOMPARE(history.entries().size(), 2);
+    QCOMPARE(history.entries().at(0), quint64(1));
+    QCOMPARE(history.entries().at(1), quint64(5));
+    QVERIFY(history.canGoBack());
+    QCOMPARE(history.goBack(), quint64(1));
 }
 
 void MarkdownEditorComponentsTest::buildsEditorViewActions()

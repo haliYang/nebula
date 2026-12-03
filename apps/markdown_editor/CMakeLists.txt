@@ -229,6 +229,7 @@ add_executable(nebula_markdown_editor
     MarkdownEditorWindow.cpp
     MarkdownEditorWindow.Documents.cpp
     MarkdownEditorWindow.EditorWorkspace.cpp
+    MarkdownEditorWindow.Links.cpp
     MarkdownEditorWindow.Window.cpp
     MarkdownEditorWindow.Workspace.cpp
     MarkdownEditorWindow.h
@@ -285,6 +286,14 @@ add_executable(nebula_markdown_editor
     editor/MarkdownEditorCommands.h
     editor/LiveEditorController.cpp
     editor/LiveEditorController.h
+    links/LinkRelationsPanel.cpp
+    links/LinkRelationsPanel.h
+    links/MarkdownRelations.cpp
+    links/MarkdownRelations.h
+    links/MarkdownRelationsController.cpp
+    links/MarkdownRelationsController.h
+    links/RelationGraphWidget.cpp
+    links/RelationGraphWidget.h
     export/MarkdownExportService.h
     graph/RelationshipGraphPageController.cpp
     graph/RelationshipGraphPageController.h
@@ -497,6 +506,7 @@ source_group("Markdown Editor" FILES
     MarkdownEditorWindow.cpp
     MarkdownEditorWindow.Documents.cpp
     MarkdownEditorWindow.EditorWorkspace.cpp
+    MarkdownEditorWindow.Links.cpp
     MarkdownEditorWindow.Window.cpp
     MarkdownEditorWindow.Workspace.cpp
     MarkdownEditorWindow.h
@@ -557,6 +567,14 @@ source_group("Markdown Editor" FILES
     editor/MarkdownEditorCommands.h
     editor/LivePreviewBridge.cpp
     editor/LivePreviewBridge.h
+    links/LinkRelationsPanel.cpp
+    links/LinkRelationsPanel.h
+    links/MarkdownRelations.cpp
+    links/MarkdownRelations.h
+    links/MarkdownRelationsController.cpp
+    links/MarkdownRelationsController.h
+    links/RelationGraphWidget.cpp
+    links/RelationGraphWidget.h
     editor/WebEngineMarkdownEditor.cpp
     editor/WebEngineMarkdownEditor.h
     editor/WebEngineMarkdownEditorLite.cpp

@@ -200,6 +200,30 @@ void WebEngineMarkdownEditor::focus()
     });
 }
 
+void WebEngineMarkdownEditor::scrollToSourceLine(
+    int line, int lineCount)
+{
+    if (!m_view || !m_view->page()
+        || line <= 0 || lineCount <= 0) {
+        return;
+    }
+    const qreal ratio = lineCount > 1
+        ? static_cast<qreal>(line - 1)
+            / static_cast<qreal>(lineCount - 1)
+        : 0.0;
+    m_view->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var scroller=document.querySelector('.cm-scroller');"
+            "if(!scroller)return false;"
+            "var maximum=Math.max(0,scroller.scrollHeight-"
+            "scroller.clientHeight);"
+            "scroller.scrollTop=maximum*%1;"
+            "return true;"
+            "})();")
+            .arg(QString::number(ratio, 'f', 6)));
+}
+
 void WebEngineMarkdownEditor::applyCommand(
     const QString& command, const QVariant& argument)
 {

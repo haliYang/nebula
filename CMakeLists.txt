@@ -148,6 +148,58 @@ if(BUILD_TESTING)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 
+    add_executable(nebula_markdown_relations_tests
+        tests/tst_markdown_relations.cpp
+        apps/markdown_editor/links/MarkdownRelations.cpp
+        apps/markdown_editor/links/MarkdownRelations.h
+    )
+    target_include_directories(
+        nebula_markdown_relations_tests
+        PRIVATE apps/markdown_editor
+    )
+    target_link_libraries(nebula_markdown_relations_tests
+        PRIVATE
+            Nebula::RelationshipGraph
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_markdown_relations_tests
+        COMMAND nebula_markdown_relations_tests
+    )
+    set_tests_properties(
+        nebula_markdown_relations_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(nebula_relation_panel_tests
+        tests/tst_relation_panel.cpp
+        apps/markdown_editor/links/LinkRelationsPanel.cpp
+        apps/markdown_editor/links/LinkRelationsPanel.h
+        apps/markdown_editor/links/MarkdownRelations.cpp
+        apps/markdown_editor/links/MarkdownRelations.h
+        apps/markdown_editor/links/RelationGraphWidget.cpp
+        apps/markdown_editor/links/RelationGraphWidget.h
+    )
+    target_include_directories(
+        nebula_relation_panel_tests
+        PRIVATE apps/markdown_editor
+    )
+    target_link_libraries(nebula_relation_panel_tests
+        PRIVATE
+            Nebula::Icons
+            Nebula::RelationshipGraph
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_relation_panel_tests
+        COMMAND nebula_relation_panel_tests
+    )
+    set_tests_properties(
+        nebula_relation_panel_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
     add_executable(nebula_markdown_editor_components_tests
         tests/tst_markdown_editor_components.cpp
         apps/markdown_editor/qml.qrc

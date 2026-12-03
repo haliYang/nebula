@@ -32,6 +32,7 @@ public:
     QToolButton* overflowButton() const;
     QDockWidget* openDocumentsDock() const;
     void setAvailableWidth(int width);
+    void populateTabContextMenu(QMenu& menu, int index);
 
     void addTab(int index);
     void removeTab(int index);
@@ -54,6 +55,8 @@ signals:
     void exportHtmlRequested(int index);
     void exportPdfRequested(int index);
     void openPathRequested(const QString& path);
+    void renameFileRequested(int index);
+    void deleteFileRequested(int index);
     void visibilityChanged(bool visible);
     void reordered();
 

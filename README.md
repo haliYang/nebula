@@ -381,6 +381,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 `
 - [Skill References 与资源](docs/SKILL_REFERENCES.md)
 - [在 Markdown 文档中使用 Skill](docs/DOCUMENT_SKILLS.md)
 - [应用自动更新](docs/UPDATE_SYSTEM.md)
+- [反链与出链关系面板](docs/BACKLINKS_OUTLINKS.md)
 - [第三方组件与许可证](THIRD_PARTY_NOTICES.md)
 
 当前版本包含本地 stdio MCP，但仍不包含 HTTP/SSE MCP、代码工作区索引、

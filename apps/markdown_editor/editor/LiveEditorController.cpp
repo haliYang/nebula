@@ -83,6 +83,14 @@ void LiveEditorController::focus()
     }
 }
 
+void LiveEditorController::scrollToSourceLine(
+    int line, int lineCount)
+{
+    if (m_backend) {
+        m_backend->scrollToSourceLine(line, lineCount);
+    }
+}
+
 void LiveEditorController::applyCommand(
     const QString& command, const QVariant& argument)
 {

@@ -670,6 +670,7 @@ void MarkdownEditorWindow::refreshNotebookTree()
         && current->type == DocumentTabType::AiExtensions) {
         refreshAiExtensions();
     }
+    scheduleLinkRelations();
 }
 
 void MarkdownEditorWindow::updateDocumentPathsAfterRename(

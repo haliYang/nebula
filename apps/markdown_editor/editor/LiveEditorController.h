@@ -30,6 +30,7 @@ public:
         const QJsonObject& theme);
     void setTheme(const QJsonObject& theme);
     void focus();
+    void scrollToSourceLine(int line, int lineCount);
     void applyCommand(
         const QString& command,
         const QVariant& argument = QVariant());

@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.7.0 - 2026-12-03
+
+### Markdown Editor
+
+- Added docked backlink and outlink exploration with collapsible note groups,
+  occurrence drawers, list and animated topology views, and unresolved targets.
+- Added editor/preview-aware link navigation, double-click file opening, and
+  context menus for locating, opening, and revealing source files.
+- Added topology grouping, per-group expansion, animated connections, wheel
+  zoom, canvas panning, an overflow minimap, and background expand/collapse
+  actions.
+- Added icon-only backlink and outlink controls and a centered document toolbar
+  with browser-style tab history, current document name, view/render controls,
+  developer tools, and a shared tab action menu.
+- Added rename and red destructive delete-file actions to tab context menus and
+  the more-options menu.
+- Added an asynchronous incremental relationship index that reparses only
+  changed files, builds backlinks from a reverse index, cancels stale scans, and
+  prewarms after startup.
+- Refined tab history navigation, central-window layout, toolbar backgrounds,
+  drawer row styling, and title/content boundaries.
+- Added tests for relationship parsing, incremental index reuse, cancellation,
+  topology interaction, zoom/minimap navigation, menu actions, and tab history.
+
 ## v1.6.0 - 2026-12-03
 
 ### Markdown Editor

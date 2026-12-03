@@ -69,6 +69,8 @@ public:
         const QJsonObject& theme) = 0;
     virtual void setTheme(const QJsonObject& theme) = 0;
     virtual void focus() = 0;
+    virtual void scrollToSourceLine(
+        int line, int lineCount) = 0;
     virtual void applyCommand(
         const QString& command,
         const QVariant& argument = QVariant()) = 0;
