@@ -1,0 +1,16 @@
+{
+  "name": "nebula-structured-editor-extension",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/copy-license.mjs"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}

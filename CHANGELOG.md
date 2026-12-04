@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.8.0 - 2026-12-04
+
+### Markdown Editor
+
+- Added a sandboxed Web extension platform with manifests, permissions,
+  persistent plugin storage, guarded document replacement, custom file types,
+  commands, and contextual menu contributions.
+- Added an extension market and bundled official plugins for Excalidraw,
+  Office documents, Mermaid, Markdown tables, Markmap, Kanban, SQLite,
+  Marp Slides, image annotation, calendars, structured data, data exploration,
+  and read-only Git history.
+- Added optional selection translation for English text in source and preview
+  surfaces, with configurable translation service settings.
+- Added safe Base64 image Data URL rendering for PNG, JPEG, GIF, WebP, BMP,
+  ICO, and SVG images in all Markdown preview backends.
+- Added image-only clipboard paste support. Saved documents use sidecar asset
+  files, unsaved documents use bounded inline images or the application cache,
+  and rich text clipboard content continues to paste as text.
+- Added better theme-background visibility controls, content transparency,
+  preview zoom defaults, and narrower centered Markdown content.
+- Added `.excalidraw` document opening through the official Excalidraw plugin.
+- Added Base64 image rendering and clipboard image regression coverage.
+- Removed the preview find bar and its shortcuts after profiling showed that
+  its WebEngine marker updates caused noticeable resize and navigation lag.
+
 ## v1.7.0 - 2026-12-03
 
 ### Markdown Editor

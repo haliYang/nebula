@@ -18,6 +18,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickImageProvider>
@@ -126,6 +127,7 @@ PreviewCoordinator::PreviewCoordinator(
     m_textPreview->viewport()->setAttribute(
         Qt::WA_TranslucentBackground);
     m_textPreview->viewport()->setAutoFillBackground(false);
+    m_textPreview->viewport()->installEventFilter(this);
     m_qmlHost->setObjectName(QStringLiteral("QmlPreviewHost"));
     m_qmlHost->setAttribute(Qt::WA_TranslucentBackground);
     m_qmlHost->setAutoFillBackground(false);
@@ -257,6 +259,13 @@ bool PreviewCoordinator::ensureWebPreview()
 void PreviewCoordinator::connectWebPreview()
 {
     QObject* webObject = m_web->object();
+    if (webObject) {
+        QObject::connect(
+            webObject,
+            SIGNAL(textSelectionChanged(QString,QPoint)),
+            this,
+            SIGNAL(textSelectionChanged(QString,QPoint)));
+    }
     connect(m_backButton, &QToolButton::clicked, this,
             [this] {
                 if (m_web) {
@@ -310,11 +319,59 @@ void PreviewCoordinator::connectWebPreview()
         webObject, SIGNAL(documentLinkActivated(QString)),
         this, SLOT(handleWebDocumentLink(QString)));
     connect(
+        webObject, SIGNAL(tableEditorRequested(int)),
+        this, SIGNAL(tableEditorRequested(int)));
+    connect(
         webObject, SIGNAL(shellLoading()),
         this, SLOT(handleWebShellLoading()));
     connect(
         webObject, SIGNAL(ready()),
         this, SLOT(handleWebReady()));
+}
+
+bool PreviewCoordinator::eventFilter(
+    QObject* watched, QEvent* event)
+{
+    if (watched == m_textPreview->viewport()
+        && event->type() == QEvent::MouseButtonRelease) {
+        auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton) {
+            QTimer::singleShot(
+                0, this,
+                &PreviewCoordinator::emitTextPreviewSelection);
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void PreviewCoordinator::emitTextPreviewSelection()
+{
+    if (!m_textPreview
+        || m_stack->currentWidget() != m_textPreview) {
+        return;
+    }
+    const QTextCursor cursor =
+        m_textPreview->textCursor();
+    if (!cursor.hasSelection()) {
+        emit textSelectionChanged(QString(), QPoint());
+        return;
+    }
+    QString text = cursor.selectedText();
+    text.replace(
+        QChar::ParagraphSeparator, QLatin1Char('\n'));
+    text.replace(
+        QChar::LineSeparator, QLatin1Char('\n'));
+    text = text.trimmed();
+    if (text.isEmpty()) {
+        emit textSelectionChanged(QString(), QPoint());
+        return;
+    }
+    const QRect selectionRect =
+        m_textPreview->cursorRect(cursor);
+    emit textSelectionChanged(
+        text,
+        m_textPreview->viewport()->mapToGlobal(
+            selectionRect.bottomRight() + QPoint(8, 8)));
 }
 
 void PreviewCoordinator::handleWebReady()

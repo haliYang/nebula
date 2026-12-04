@@ -1,4 +1,4 @@
-﻿#include "nebula/markdown/MarkdownRenderer.h"
+#include "nebula/markdown/MarkdownRenderer.h"
 
 #include "md4c-html.h"
 
@@ -118,6 +118,34 @@ QUrl resolveLocalImage(const QString& source, const QUrl& baseUrl)
     return QUrl::fromLocalFile(file.canonicalFilePath());
 }
 
+bool imagePolicyAllowsLocal(
+    MarkdownRenderer::ImagePolicy policy)
+{
+    return policy == MarkdownRenderer::ImagePolicy::AllowLocalFiles
+        || policy
+            == MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+}
+
+QString safeEmbeddedImageSource(const QString& source)
+{
+    QString value = decodeHtmlAttribute(source.trimmed());
+    if (value.startsWith(QLatin1Char('<'))
+        && value.endsWith(QLatin1Char('>'))) {
+        value = value.mid(1, value.size() - 2).trimmed();
+    }
+    static const QRegularExpression embeddedImage(
+        QStringLiteral(
+            "^data:image/(png|jpeg|jpg|gif|webp|bmp|x-icon|svg\\+xml)"
+            ";base64,[A-Za-z0-9+/=]+$"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (value.isEmpty()
+        || value.size() > 48 * 1024 * 1024
+        || !embeddedImage.match(value).hasMatch()) {
+        return QString();
+    }
+    return value;
+}
+
 QString sanitizeImages(
     const QString& html,
     const MarkdownRenderer::RenderOptions& options)
@@ -156,10 +184,25 @@ QString sanitizeImages(
         if (!sourceMatch.hasMatch()) {
             continue;
         }
-        const QUrl image = resolveLocalImage(
-            sourceMatch.captured(2), options.baseUrl);
-        if (!image.isValid()) {
+        const QString sourceText =
+            decodeHtmlAttribute(sourceMatch.captured(2));
+        QString safeSource;
+        if (options.imagePolicy
+            == MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData) {
+            safeSource = safeEmbeddedImageSource(sourceText);
+        }
+        QUrl image;
+        if (safeSource.isEmpty()
+            && imagePolicyAllowsLocal(options.imagePolicy)) {
+            image = resolveLocalImage(
+                sourceText, options.baseUrl);
+        }
+        if (safeSource.isEmpty() && !image.isValid()) {
             continue;
+        }
+        if (safeSource.isEmpty()) {
+            safeSource =
+                image.toString(QUrl::FullyEncoded);
         }
 
         const QRegularExpressionMatch altMatch =
@@ -168,7 +211,7 @@ QString sanitizeImages(
             ? decodeHtmlAttribute(altMatch.captured(2))
             : QString();
         QString tag = QStringLiteral("<img src=\"%1\" alt=\"%2\"")
-            .arg(image.toString(QUrl::FullyEncoded), alt.toHtmlEscaped());
+            .arg(safeSource, alt.toHtmlEscaped());
         const QRegularExpressionMatch titleMatch =
             titleAttribute.match(match.captured());
         if (titleMatch.hasMatch()) {
@@ -205,14 +248,23 @@ QString sanitizeQtMarkdown(
         QString source = match.captured(2).trimmed();
         source.remove(QRegularExpression(
             QStringLiteral("\\s+[\"'].*[\"']\\s*$")));
-        const QUrl imageUrl =
-            options.imagePolicy
-                    == MarkdownRenderer::ImagePolicy::AllowLocalFiles
-                ? resolveLocalImage(source, options.baseUrl)
-                : QUrl();
-        if (imageUrl.isValid()) {
+        QString safeSource;
+        QUrl imageUrl;
+        if (options.imagePolicy
+            == MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData) {
+            safeSource = safeEmbeddedImageSource(source);
+        }
+        if (safeSource.isEmpty()
+            && imagePolicyAllowsLocal(options.imagePolicy)) {
+            imageUrl = resolveLocalImage(source, options.baseUrl);
+        }
+        if (!safeSource.isEmpty() || imageUrl.isValid()) {
+            if (safeSource.isEmpty()) {
+                safeSource =
+                    imageUrl.toString(QUrl::FullyEncoded);
+            }
             result += QStringLiteral("![%1](<%2>)")
-                .arg(alt, imageUrl.toString(QUrl::FullyEncoded));
+                .arg(alt, safeSource);
         } else {
             result += alt;
         }

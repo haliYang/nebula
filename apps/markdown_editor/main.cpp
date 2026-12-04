@@ -69,9 +69,7 @@ QStringList documentPathsFromArguments(const QStringList& arguments)
             continue;
         }
         const QFileInfo fileInfo(argument);
-        if (!fileInfo.isFile()
-            || !DocumentTypes::isSupportedPath(
-                fileInfo.absoluteFilePath())) {
+        if (!fileInfo.isFile()) {
             continue;
         }
         const QString path = fileInfo.canonicalFilePath().isEmpty()

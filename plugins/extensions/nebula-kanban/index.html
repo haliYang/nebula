@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Markdown Kanban</title>
+  <script>
+    if (!Object.hasOwn) {
+      Object.hasOwn = (object, property) =>
+        Object.prototype.hasOwnProperty.call(object, property);
+    }
+    if (!Array.prototype.at) {
+      Array.prototype.at = function (index) {
+        const normalized = index < 0 ? this.length + index : index;
+        return this[normalized];
+      };
+    }
+  </script>
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Markdown 看板</strong>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="insert" class="primary">插入 Markdown 任务</button>
+      <button id="clearDone">清除已完成</button>
+    </header>
+    <section id="board" class="board"></section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-mermaid",
+  "name": "Mermaid Studio",
+  "version": "1.0.0",
+  "description": "编辑和预览 Mermaid 图表，导出 SVG，并替换 Markdown 中的原图。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "clipboard.write",
+    "file.save",
+    "plugin.storage",
+    "document.insertMarkdown",
+    "document.replace"
+  ],
+  "categories": ["绘图", "Mermaid"],
+  "contributes": {
+    "fileTypes": [
+      { "extension": "mmd", "name": "Mermaid 图表" }
+    ],
+    "commands": [
+      {
+        "id": "open-mermaid-studio",
+        "label": "编辑当前 Mermaid 图",
+        "contexts": ["markdown"],
+        "availability": "mermaid-block"
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-mermaid-studio" }
+    ]
+  }
+}

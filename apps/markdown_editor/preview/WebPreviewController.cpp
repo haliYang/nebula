@@ -4,13 +4,19 @@
 #include "PreviewDocumentBuilder.h"
 #include "SafeMarkdownWebPage.h"
 #include "../document/DocumentLimits.h"
+#include "../ui/ContentZoom.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
 
 #include <QFileInfo>
+#include <QWebEngineScript>
+#include <QWebEngineScriptCollection>
+#include <QEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTimer>
+#include <QMouseEvent>
+#include <QVariantMap>
 #include <QWebChannel>
 #include <QWebEnginePage>
 #include <QWebEngineHistory>
@@ -107,6 +113,8 @@ WebPreviewController::WebPreviewController(
 {
     m_view->setObjectName(QStringLiteral("WebMarkdownPreview"));
     m_view->setPage(new SafeMarkdownWebPage(m_view));
+    m_view->setZoomFactor(
+        ContentZoom::kDefaultFactor);
     connect(
         static_cast<SafeMarkdownWebPage*>(m_view->page()),
         &SafeMarkdownWebPage::linkActivated,
@@ -115,6 +123,7 @@ WebPreviewController::WebPreviewController(
     m_view->setAutoFillBackground(false);
     m_view->page()->setBackgroundColor(Qt::transparent);
     m_view->setContextMenuPolicy(Qt::NoContextMenu);
+    installSelectionEventFilters();
 
     auto* channel = new QWebChannel(m_view->page());
     channel->registerObject(
@@ -145,6 +154,8 @@ WebPreviewController::WebPreviewController(
             this, &WebPreviewController::wikiLinkActivated);
     connect(m_bridge, &MarkdownPreviewBridge::documentLinkActivated,
             this, &WebPreviewController::documentLinkActivated);
+    connect(m_bridge, &MarkdownPreviewBridge::tableEditorRequested,
+            this, &WebPreviewController::tableEditorRequested);
     connect(m_bridge,
             &MarkdownPreviewBridge::morePreviewContentRequested,
             this, [this] {
@@ -159,6 +170,7 @@ WebPreviewController::WebPreviewController(
                 if (!ok) {
                     return;
                 }
+                installSelectionEventFilters();
                 if (!m_pendingHtml.isEmpty()) {
                     const QString pending = m_pendingHtml;
                     m_pendingHtml.clear();
@@ -173,6 +185,79 @@ WebPreviewController::WebPreviewController(
             });
     connect(m_view, &QWebEngineView::urlChanged,
             this, &WebPreviewController::urlChanged);
+}
+
+void WebPreviewController::installSelectionEventFilters()
+{
+    if (!m_view) {
+        return;
+    }
+    m_view->installEventFilter(this);
+    const auto children = m_view->findChildren<QWidget*>();
+    for (QWidget* child : children) {
+        child->installEventFilter(this);
+    }
+}
+
+bool WebPreviewController::eventFilter(
+    QObject* watched, QEvent* event)
+{
+    auto* watchedWidget =
+        qobject_cast<QWidget*>(watched);
+    const bool previewWidget =
+        watchedWidget
+        && (watchedWidget == m_view
+            || m_view->isAncestorOf(watchedWidget));
+    if (event->type() == QEvent::MouseButtonRelease
+        && previewWidget) {
+        auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton) {
+            QTimer::singleShot(
+                0, this,
+                &WebPreviewController::captureTextSelection);
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void WebPreviewController::captureTextSelection()
+{
+    if (!m_ready || !m_view->page()) {
+        return;
+    }
+    m_view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const selection=window.getSelection();"
+            "if(!selection||selection.rangeCount===0||"
+            "selection.isCollapsed){return {text:'',x:0,y:0};}"
+            "const range=selection.getRangeAt(0);"
+            "const rect=range.getBoundingClientRect();"
+            "return {text:selection.toString(),"
+            "x:rect.right,y:rect.bottom};})()"),
+        [this](const QVariant& value) {
+            const QVariantMap selection =
+                value.toMap();
+            const QString text =
+                selection.value(
+                    QStringLiteral("text")).toString().trimmed();
+            if (text.isEmpty()) {
+                emit textSelectionChanged(
+                    QString(), QPoint());
+                return;
+            }
+            const qreal zoom = m_view->zoomFactor();
+            const QPoint local(
+                qRound(
+                    selection.value(
+                        QStringLiteral("x")).toDouble()
+                    * zoom),
+                qRound(
+                    selection.value(
+                        QStringLiteral("y")).toDouble()
+                    * zoom));
+            emit textSelectionChanged(
+                text, m_view->mapToGlobal(local));
+        });
 }
 
 QObject* WebPreviewController::object()

@@ -17,7 +17,8 @@
             "backgroundImage": ":/themes/backgrounds/nebula-dark-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 58,
-            "panelOpacity": 78
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "nebula-light",
@@ -35,7 +36,8 @@
             "backgroundImage": ":/themes/backgrounds/nebula-light-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 42,
-            "panelOpacity": 84
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "nebula-forest",
@@ -53,7 +55,8 @@
             "backgroundImage": ":/themes/backgrounds/forest-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 48,
-            "panelOpacity": 82
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "nebula-ocean",
@@ -71,7 +74,8 @@
             "backgroundImage": ":/themes/backgrounds/ocean-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 56,
-            "panelOpacity": 78
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "neon-circuit",
@@ -89,7 +93,8 @@
             "backgroundImage": ":/themes/backgrounds/neon-circuit-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 54,
-            "panelOpacity": 82
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "synthwave",
@@ -107,7 +112,8 @@
             "backgroundImage": ":/themes/backgrounds/synthwave-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 60,
-            "panelOpacity": 80
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "aurora-lab",
@@ -125,7 +131,8 @@
             "backgroundImage": ":/themes/backgrounds/aurora-lab-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 54,
-            "panelOpacity": 78
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "solar-flare",
@@ -150,7 +157,8 @@
             "backgroundImage": ":/themes/backgrounds/matrix-bg.svg",
             "backgroundImageFit": "cover",
             "backgroundImageOpacity": 50,
-            "panelOpacity": 84
+            "backgroundImageBlur": 16,
+            "panelOpacity": 90
         },
         {
             "id": "sakura-pulse",

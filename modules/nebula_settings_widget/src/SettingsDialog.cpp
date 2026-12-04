@@ -201,6 +201,7 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     , m_backgroundImage(nullptr)
     , m_backgroundFit(nullptr)
     , m_backgroundImageOpacity(nullptr)
+    , m_backgroundImageBlur(nullptr)
     , m_panelOpacity(nullptr)
     , m_imagePreview(nullptr)
     , m_saveThemeButton(nullptr)
@@ -596,10 +597,16 @@ QWidget* SettingsDialog::createAppearancePage()
     m_backgroundImageOpacity->setSuffix(QStringLiteral(" %"));
     imageForm->addRow(QStringLiteral("图片强度"), m_backgroundImageOpacity);
 
+    m_backgroundImageBlur = new QSpinBox(imageGroup);
+    m_backgroundImageBlur->setRange(0, 40);
+    m_backgroundImageBlur->setSuffix(QStringLiteral(" px"));
+    imageForm->addRow(QStringLiteral("背景模糊"), m_backgroundImageBlur);
+
     m_panelOpacity = new QSpinBox(imageGroup);
     m_panelOpacity->setRange(35, 100);
     m_panelOpacity->setSuffix(QStringLiteral(" %"));
-    imageForm->addRow(QStringLiteral("面板不透明度"), m_panelOpacity);
+    imageForm->addRow(
+        QStringLiteral("编辑区/预览区不透明度"), m_panelOpacity);
     imageLayout->addLayout(imageForm);
 
     m_imagePreview = new QLabel(imageGroup);
@@ -771,6 +778,7 @@ void SettingsDialog::populateAppearance()
     const int fitIndex = m_backgroundFit->findData(theme->backgroundImageFit());
     m_backgroundFit->setCurrentIndex(fitIndex >= 0 ? fitIndex : 0);
     m_backgroundImageOpacity->setValue(theme->backgroundImageOpacity());
+    m_backgroundImageBlur->setValue(theme->backgroundImageBlur());
     m_panelOpacity->setValue(theme->panelOpacity());
     updateImagePreview();
 }
@@ -903,6 +911,7 @@ ThemeStyleOptions SettingsDialog::appearanceOptions() const
     options.backgroundImageFit =
         m_backgroundFit->currentData().toString();
     options.backgroundImageOpacity = m_backgroundImageOpacity->value();
+    options.backgroundImageBlur = m_backgroundImageBlur->value();
     options.panelOpacity = m_panelOpacity->value();
     return options;
 }

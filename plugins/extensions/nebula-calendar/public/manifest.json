@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-calendar",
+  "name": "Calendar & Daily Notes",
+  "version": "1.0.0",
+  "description": "月历与每日笔记，并可把每日笔记插入当前 Markdown。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "plugin.storage",
+    "document.insertMarkdown"
+  ],
+  "categories": ["日历", "每日笔记"],
+  "contributes": {
+    "commands": [
+      { "id": "open-calendar", "label": "打开日历与每日笔记", "contexts": ["any"] }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-calendar" }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-office",
+  "name": "Office Preview",
+  "version": "1.0.0",
+  "description": "离线只读查看 Word DOCX、Excel XLSX 和 CSV 文档。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [],
+  "categories": [
+    "文档",
+    "Office",
+    "只读预览"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-office-preview",
+        "label": "打开 Office Preview",
+        "contexts": ["any"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-office-preview" }
+    ]
+  }
+}

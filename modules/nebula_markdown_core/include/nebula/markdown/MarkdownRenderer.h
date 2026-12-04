@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <QString>
 #include <QUrl>
@@ -32,12 +32,13 @@ enum class Backend {
  * @brief Markdown 图片处理策略。
  *
  * 默认 Strip 保持聊天场景的安全边界。编辑器等受信任的本地编辑界面可以显式
- * 选择 AllowLocalFiles；此时只解析存在的本地图片文件，远程 URL 和 data URL
- * 仍会被移除。
+ * 选择 AllowLocalFiles（仅本地）或 AllowLocalFilesAndData（本地 + 安全
+ * Base64 图片）；远程 URL 始终会被移除。
  */
 enum class ImagePolicy {
     Strip,
-    AllowLocalFiles
+    AllowLocalFiles,
+    AllowLocalFilesAndData
 };
 
 struct RenderOptions {

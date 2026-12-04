@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self' blob:">
+  <title>SQLite Viewer</title>
+  <script>
+    if (!Object.hasOwn) {
+      Object.hasOwn = (object, property) =>
+        Object.prototype.hasOwnProperty.call(object, property);
+    }
+    if (!Array.prototype.at) {
+      Array.prototype.at = function (index) {
+        const normalized = index < 0 ? this.length + index : index;
+        return this[normalized];
+      };
+    }
+  </script>
+  <script type="module" crossorigin src="./assets/index-BUs-7k9t.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CfqXlP_T.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>SQLite Viewer</strong>
+      <span id="databaseName" class="muted">未打开数据库</span>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="open">打开数据库</button>
+      <button id="copy">复制 Markdown 表</button>
+      <button id="exportCsv">导出 CSV</button>
+      <button id="insert" class="primary">插入 Markdown 表</button>
+    </header>
+    <section class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-heading">表与视图</div>
+        <div id="objects" class="objects"></div>
+      </aside>
+      <section class="main-pane">
+        <div class="result-toolbar">
+          <strong id="resultTitle">选择表或执行查询</strong>
+          <span class="spacer"></span>
+          <button id="previous">上一页</button>
+          <span id="pageStatus" class="muted"></span>
+          <button id="next">下一页</button>
+        </div>
+        <div class="result-wrap">
+          <table id="result"></table>
+        </div>
+        <form id="queryForm" class="query-pane">
+          <textarea id="query" spellcheck="false">SELECT name, type
+FROM sqlite_master
+WHERE type IN ('table', 'view')
+  AND name NOT LIKE 'sqlite_%'
+ORDER BY name;</textarea>
+          <button type="submit" class="primary">运行只读查询</button>
+        </form>
+      </section>
+    </section>
+  </main>
+  <input id="file" type="file" accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3,application/x-sqlite3">
+</body>
+</html>

@@ -230,6 +230,7 @@ void ThemeManagerTest::createsCustomThemeWithBackgroundImage()
     options.backgroundImagePath = sourceImage;
     options.backgroundImageFit = QStringLiteral("cover");
     options.backgroundImageOpacity = 72;
+    options.backgroundImageBlur = 18;
     options.panelOpacity = 78;
 
     QString themeId;
@@ -242,6 +243,7 @@ void ThemeManagerTest::createsCustomThemeWithBackgroundImage()
     QVERIFY(QFileInfo::exists(manager->backgroundImagePath()));
     QVERIFY(manager->backgroundImagePath() != sourceImage);
     QCOMPARE(manager->backgroundImageOpacity(), 72);
+    QCOMPARE(manager->backgroundImageBlur(), 18);
     QCOMPARE(manager->panelOpacity(), 78);
     QCOMPARE(manager->themes().size(), 28);
     QVERIFY(qApp->styleSheet().contains(

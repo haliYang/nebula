@@ -38,12 +38,15 @@ add_library(nebula_core INTERFACE)
 target_link_libraries(nebula_core
     INTERFACE
         Nebula::ChatCore
+        Nebula::Translation
         Nebula::Icons
         Nebula::AppSettings
         Nebula::Conversation
         Nebula::MarkdownCore
         Nebula::MarkdownRuntime
         Nebula::ProviderRuntime
+        Nebula::ExtensionRuntime
+        Nebula::ExtensionMarket
         Nebula::ThemePack
         Nebula::ThemeWidget
         Qt${QT_VERSION_MAJOR}::Core
@@ -83,6 +86,19 @@ if(BUILD_TESTING)
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME nebula_chat_tests COMMAND nebula_chat_tests)
+
+    add_executable(nebula_translation_tests
+        tests/tst_selection_translation.cpp
+    )
+    target_link_libraries(nebula_translation_tests
+        PRIVATE
+            Nebula::Translation
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_translation_tests
+        COMMAND nebula_translation_tests
+    )
 
     add_executable(nebula_design_tests
         tests/tst_designtokens.cpp
@@ -219,8 +235,12 @@ if(BUILD_TESTING)
         apps/markdown_editor/editor/MarkdownEditorCommands.cpp
         apps/markdown_editor/editor/LivePreviewBridge.cpp
         apps/markdown_editor/editor/WebEngineMarkdownEditor.cpp
+        apps/markdown_editor/extensions/ExtensionBridge.cpp
+        apps/markdown_editor/extensions/ExtensionMarketPage.cpp
+        apps/markdown_editor/extensions/WebExtensionPage.cpp
         apps/markdown_editor/HeadingTreeWidget.cpp
         apps/markdown_editor/MarkdownHighlighter.cpp
+        apps/markdown_editor/MarkdownTextEdit.cpp
         apps/markdown_editor/StructuredDataHighlighter.cpp
         apps/markdown_editor/HtmlHighlighter.cpp
         apps/markdown_editor/notebooks/NotebookPanel.cpp
@@ -235,6 +255,7 @@ if(BUILD_TESTING)
         apps/markdown_editor/preview/PreviewWebTheme.cpp
         apps/markdown_editor/preview/SafeMarkdownWebPage.cpp
         apps/markdown_editor/preview/WebPreviewController.cpp
+        apps/markdown_editor/translation/SelectionTranslationController.cpp
         apps/markdown_editor/ui/EditorThemeStyle.cpp
         apps/markdown_editor/ui/EditorViewActions.cpp
         apps/markdown_editor/ui/FormattingToolBar.cpp
@@ -253,8 +274,11 @@ if(BUILD_TESTING)
             Nebula::Icons
             Nebula::QmlMarkdown
             Nebula::RelationshipGraph
+            Nebula::Translation
             Nebula::ThemeWidget
             Nebula::SkillRuntime
+            Nebula::ExtensionRuntime
+            Nebula::ExtensionMarket
             Qt${QT_VERSION_MAJOR}::Widgets
             Qt${QT_VERSION_MAJOR}::Concurrent
             Qt${QT_VERSION_MAJOR}::WebEngineWidgets
@@ -286,6 +310,11 @@ if(BUILD_TESTING)
                 "NEBULA_RELATIONSHIP_GRAPH_VIEW_PLUGIN_PATH=$<TARGET_FILE:nebula_relationship_graph_web_plugin>;NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR=${CMAKE_SOURCE_DIR}/apps/markdown_editor/resources;NEBULA_WEBENGINE_SUITE_PLUGIN_PATH=$<TARGET_FILE:nebula_webengine_suite_plugin>"
         )
     endif()
+    # This suite creates many real WebEngine profiles and GPU contexts.
+    # Running it beside another Qt GUI test is not reliable on Qt 5.15.
+    set_tests_properties(
+        nebula_markdown_editor_components_tests
+        PROPERTIES RUN_SERIAL TRUE)
 
     add_executable(nebula_relationship_graph_tests
         tests/tst_relationship_graph.cpp
@@ -323,6 +352,30 @@ if(BUILD_TESTING)
     add_test(
         NAME nebula_skill_market_tests
         COMMAND nebula_skill_market_tests)
+
+    add_executable(nebula_extension_runtime_tests
+        tests/tst_extension_runtime.cpp
+    )
+    target_link_libraries(nebula_extension_runtime_tests
+        PRIVATE
+            Nebula::ExtensionRuntime
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_extension_runtime_tests
+        COMMAND nebula_extension_runtime_tests)
+
+    add_executable(nebula_extension_market_tests
+        tests/tst_extension_market.cpp
+    )
+    target_link_libraries(nebula_extension_market_tests
+        PRIVATE
+            Nebula::ExtensionMarket
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_extension_market_tests
+        COMMAND nebula_extension_market_tests)
 
     add_executable(nebula_document_skill_tests
         tests/tst_document_skill.cpp

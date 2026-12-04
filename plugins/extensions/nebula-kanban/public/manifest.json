@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-kanban",
+  "name": "Markdown Kanban",
+  "version": "1.0.0",
+  "description": "从 Markdown 任务生成可拖拽看板，并将任务写回 Markdown。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "plugin.storage",
+    "document.insertMarkdown"
+  ],
+  "categories": ["任务", "看板", "Markdown"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-kanban",
+        "label": "查看当前文档任务看板",
+        "contexts": ["markdown"],
+        "availability": "markdown-tasks"
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-kanban" }
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-markmap",
+  "name": "Markmap Mind Map",
+  "version": "1.0.0",
+  "description": "将 Markdown 标题层级转换为可交互、可导出的思维导图。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "file.save",
+    "plugin.storage",
+    "document.insertMarkdown"
+  ],
+  "categories": ["思维导图", "Markdown"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-markmap",
+        "label": "查看当前文档思维导图",
+        "contexts": ["markdown"],
+        "availability": "markdown-headings"
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-markmap" }
+    ]
+  }
+}

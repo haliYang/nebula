@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob: qrc:; script-src 'self' 'unsafe-inline' 'unsafe-eval' qrc:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:">
+  <title>Mermaid Studio</title>
+  <script>
+    if (!Object.hasOwn) {
+      Object.hasOwn = (object, property) =>
+        Object.prototype.hasOwnProperty.call(object, property);
+    }
+    if (!Array.prototype.at) {
+      Array.prototype.at = function (index) {
+        const normalized = index < 0 ? this.length + index : index;
+        return this[normalized];
+      };
+    }
+  </script>
+  <script type="module" crossorigin src="./assets/index-D1FGxg-2.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CPDOAHYs.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Mermaid Studio</strong>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="render">刷新预览</button>
+      <button id="copy">复制代码</button>
+      <button id="export">导出 SVG</button>
+      <button id="insert" class="primary">插入 Markdown</button>
+      <button id="replace">替换原图</button>
+    </header>
+    <section class="workspace">
+      <div class="editor-pane">
+        <textarea id="source" spellcheck="false"></textarea>
+        <footer>
+          <span>支持 Mermaid 12 图表</span>
+          <span id="selectionStatus">未载入文档</span>
+        </footer>
+      </div>
+      <div id="preview" class="preview"></div>
+    </section>
+  </main>
+</body>
+</html>

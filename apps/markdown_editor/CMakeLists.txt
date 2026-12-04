@@ -24,7 +24,8 @@ set(NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS
     Core Gui Widgets Network Concurrent Sql Svg)
 if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
     list(APPEND NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS
-        Multimedia Qml Quick QuickControls2 QuickWidgets)
+        Multimedia Qml Quick QuickControls2 QuickWidgets
+        WebChannel WebEngineWidgets)
 endif()
 find_package(
     QT NAMES Qt6 Qt5 REQUIRED
@@ -101,6 +102,26 @@ if(NOT TARGET Nebula::Icons)
         add_subdirectory(
             "${NEBULA_MODULES_DIR}/nebula_icons"
             "${CMAKE_CURRENT_BINARY_DIR}/nebula_icons"
+        )
+    endif()
+endif()
+
+if(NOT TARGET Nebula::Translation)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaTranslation CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        if(NOT TARGET Nebula::ChatCore)
+            add_subdirectory(
+                "${NEBULA_MODULES_DIR}/nebula_chat_core"
+                "${CMAKE_CURRENT_BINARY_DIR}/nebula_chat_core"
+            )
+        endif()
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_translation"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_translation"
         )
     endif()
 endif()
@@ -203,6 +224,34 @@ if(NOT TARGET Nebula::SkillMarket)
     endif()
 endif()
 
+if(NOT TARGET Nebula::ExtensionRuntime)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaExtensionRuntime CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_extension_runtime"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_extension_runtime"
+        )
+    endif()
+endif()
+
+if(NOT TARGET Nebula::ExtensionMarket)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaExtensionMarket CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_extension_market"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_extension_market"
+        )
+    endif()
+endif()
+
 add_library(nebula_update_service STATIC
     update/UpdateService.cpp
     update/UpdateService.h
@@ -263,6 +312,11 @@ add_executable(nebula_markdown_editor
     ai/McpToolPermissionDialog.h
     ai/SkillMarketPage.cpp
     ai/SkillMarketPage.h
+    extensions/ExtensionBridge.cpp
+    extensions/ExtensionBridge.h
+    extensions/ExtensionMarketPage.cpp
+    extensions/ExtensionMarketPage.h
+    extensions/WebExtensionPage.h
     ai/ConversationPanel.cpp
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp
@@ -316,6 +370,8 @@ add_executable(nebula_markdown_editor
     preview/PreviewThemeStyle.h
     preview/PreviewWebTheme.cpp
     preview/PreviewWebTheme.h
+    translation/SelectionTranslationController.cpp
+    translation/SelectionTranslationController.h
     webengine_suite/WebEngineSuiteApi.h
     webengine_suite/WebEngineSuiteLoader.cpp
     webengine_suite/WebEngineSuiteLoader.h
@@ -345,6 +401,7 @@ if(NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
         preview/PreviewCoordinatorLite.cpp
         preview/WebPreviewControllerLite.cpp
         preview/WebPreviewController.h
+        extensions/WebExtensionPageLite.cpp
     )
     target_compile_definitions(
         nebula_markdown_editor
@@ -353,6 +410,7 @@ else()
     target_sources(nebula_markdown_editor PRIVATE
         export/MarkdownExportServiceHost.cpp
         preview/PreviewCoordinator.cpp
+        extensions/WebExtensionPage.cpp
     )
 endif()
 
@@ -376,6 +434,7 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::Conversation
     Nebula::AppSettings
     Nebula::ProviderRuntime
+    Nebula::Translation
     Nebula::SettingsWidget
     Nebula::Icons
     Nebula::ThemeWidget
@@ -383,6 +442,8 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::SkillRuntime
     Nebula::McpRuntime
     Nebula::SkillMarket
+    Nebula::ExtensionRuntime
+    Nebula::ExtensionMarket
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
@@ -400,6 +461,8 @@ if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
         Qt${QT_VERSION_MAJOR}::Quick
         Qt${QT_VERSION_MAJOR}::QuickControls2
         Qt${QT_VERSION_MAJOR}::QuickWidgets
+        Qt${QT_VERSION_MAJOR}::WebChannel
+        Qt${QT_VERSION_MAJOR}::WebEngineWidgets
     )
 endif()
 
@@ -472,6 +535,56 @@ if(TARGET nebula_markdown_md4c_plugin)
     )
 endif()
 
+set(NEBULA_EXCALIDRAW_EXTENSION_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/extensions/nebula-excalidraw/dist")
+set(NEBULA_OFFICE_EXTENSION_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/extensions/nebula-office/dist")
+if(EXISTS "${NEBULA_EXCALIDRAW_EXTENSION_DIR}/manifest.json")
+    add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${NEBULA_EXCALIDRAW_EXTENSION_DIR}"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official/nebula-excalidraw"
+        COMMENT "Bundling the official Excalidraw extension"
+    )
+endif()
+if(EXISTS "${NEBULA_OFFICE_EXTENSION_DIR}/manifest.json")
+    add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${NEBULA_OFFICE_EXTENSION_DIR}"
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official/nebula-office"
+        COMMENT "Bundling the official Office Preview extension"
+    )
+endif()
+foreach(NEBULA_OFFICIAL_EXTENSION
+        nebula-mermaid
+        nebula-table
+        nebula-markmap
+        nebula-kanban
+        nebula-sqlite
+        nebula-marp
+        nebula-image
+        nebula-calendar
+        nebula-structured
+        nebula-data-explorer
+        nebula-git)
+    set(NEBULA_OFFICIAL_EXTENSION_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/extensions/${NEBULA_OFFICIAL_EXTENSION}/dist")
+    if(EXISTS "${NEBULA_OFFICIAL_EXTENSION_DIR}/manifest.json")
+        add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${NEBULA_OFFICIAL_EXTENSION_DIR}"
+                "$<TARGET_FILE_DIR:nebula_markdown_editor>/extensions/official/${NEBULA_OFFICIAL_EXTENSION}"
+            COMMENT "Bundling the official ${NEBULA_OFFICIAL_EXTENSION} extension"
+        )
+    endif()
+endforeach()
+
 if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
    AND TARGET nebula_relationship_graph_web_plugin)
     add_dependencies(
@@ -540,6 +653,11 @@ source_group("Markdown Editor" FILES
     ai/McpToolPermissionDialog.h
     ai/SkillMarketPage.cpp
     ai/SkillMarketPage.h
+    extensions/ExtensionBridge.cpp
+    extensions/ExtensionBridge.h
+    extensions/ExtensionMarketPage.cpp
+    extensions/ExtensionMarketPage.h
+    extensions/WebExtensionPage.h
     ai/ConversationPanel.cpp
     ai/ConversationPanel.h
     ai/SharedAiConfig.cpp

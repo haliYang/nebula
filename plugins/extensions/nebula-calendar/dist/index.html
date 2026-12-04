@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Calendar & Daily Notes</title>
+  <script type="module" crossorigin src="./assets/index-B5d3PMm8.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CbS_LULd.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>日历与每日笔记</strong>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="today">今天</button>
+      <button id="insert" class="primary">插入当前笔记</button>
+    </header>
+    <section class="workspace">
+      <div class="calendar-pane">
+        <header>
+          <button id="previous">‹</button>
+          <strong id="monthTitle"></strong>
+          <button id="next">›</button>
+        </header>
+        <div class="weekdays">
+          <span>一</span><span>二</span><span>三</span><span>四</span>
+          <span>五</span><span>六</span><span>日</span>
+        </div>
+        <div id="days" class="days"></div>
+      </div>
+      <div class="note-pane">
+        <header>
+          <strong id="selectedDate"></strong>
+          <span id="noteStatus" class="muted"></span>
+        </header>
+        <textarea id="note" spellcheck="false" placeholder="记录这一天的笔记…"></textarea>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

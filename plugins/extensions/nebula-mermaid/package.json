@@ -1,0 +1,15 @@
+{
+  "name": "nebula-mermaid-extension",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/copy-license.mjs"
+  },
+  "dependencies": {
+    "mermaid": "12.4.1"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}

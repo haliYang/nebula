@@ -14,11 +14,15 @@
 #include <nebula/relationship_graph/RelationshipGraph.h>
 
 #include <QAction>
+#include <QBuffer>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QSettings>
 #include <QScrollBar>
+#include <QStandardPaths>
 #include <QDockWidget>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -29,6 +33,122 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
+#include <QUuid>
+
+void MarkdownEditorWindow::insertClipboardImage(
+    const QImage& image)
+{
+    const DocumentTab* activeTab =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (!activeTab
+        || activeTab->type != DocumentTabType::Markdown
+        || m_editor->isReadOnly()
+        || image.isNull()) {
+        return;
+    }
+
+    QImage normalized = image;
+    constexpr int maximumDimension = 2048;
+    if (normalized.width() > maximumDimension
+        || normalized.height() > maximumDimension) {
+        normalized = normalized.scaled(
+            maximumDimension,
+            maximumDimension,
+            Qt::KeepAspectRatio,
+            Qt::SmoothTransformation);
+    }
+
+    QByteArray png;
+    QBuffer buffer(&png);
+    if (!buffer.open(QIODevice::WriteOnly)
+        || !normalized.save(&buffer, "PNG")) {
+        statusBar()->showMessage(
+            tr("无法编码剪贴板图片"), 3000);
+        return;
+    }
+
+    QString destination;
+    QString markdownTarget;
+    bool usedCache = false;
+    const QString documentPath =
+        m_documentWorkspace->currentFilePath();
+    if (!documentPath.isEmpty()) {
+        const QFileInfo documentInfo(documentPath);
+        const QString assetDirectory =
+            QDir(documentInfo.absolutePath()).filePath(
+                documentInfo.completeBaseName()
+                + QStringLiteral(".assets"));
+        QDir().mkpath(assetDirectory);
+        const QString stem =
+            QStringLiteral("clipboard-%1-%2")
+                .arg(
+                    QDateTime::currentDateTime().toString(
+                        QStringLiteral("yyyyMMdd-HHmmss")),
+                    QUuid::createUuid().toString(
+                        QUuid::WithoutBraces).left(8));
+        destination = QDir(assetDirectory).filePath(
+            stem + QStringLiteral(".png"));
+        if (normalized.save(destination, "PNG")) {
+            markdownTarget =
+                QDir(documentInfo.absolutePath())
+                    .relativeFilePath(destination)
+                    .replace(QLatin1Char('\\'), QLatin1Char('/'));
+        }
+    }
+
+    constexpr int inlineLimit = 192 * 1024;
+    if (markdownTarget.isEmpty() && png.size() <= inlineLimit) {
+        markdownTarget =
+            QStringLiteral("data:image/png;base64,%1")
+                .arg(QString::fromLatin1(png.toBase64()));
+    }
+    if (markdownTarget.isEmpty()) {
+        const QString cacheDirectory =
+            QStandardPaths::writableLocation(
+                QStandardPaths::AppDataLocation)
+            + QStringLiteral("/clipboard-assets");
+        QDir().mkpath(cacheDirectory);
+        destination = QDir(cacheDirectory).filePath(
+            QStringLiteral("clipboard-%1-%2.png")
+                .arg(
+                    QDateTime::currentDateTime().toString(
+                        QStringLiteral("yyyyMMdd-HHmmss")),
+                    QUuid::createUuid().toString(
+                        QUuid::WithoutBraces).left(8)));
+        if (normalized.save(destination, "PNG")) {
+            usedCache = true;
+            markdownTarget =
+                QDir::fromNativeSeparators(destination);
+        } else {
+            markdownTarget =
+                QStringLiteral("data:image/png;base64,%1")
+                    .arg(QString::fromLatin1(png.toBase64()));
+        }
+    }
+
+    QTextCursor cursor = m_editor->textCursor();
+    cursor.beginEditBlock();
+    const QString currentLine =
+        cursor.block().text().left(
+            cursor.positionInBlock()).trimmed();
+    if (!currentLine.isEmpty()) {
+        cursor.insertText(QStringLiteral("\n\n"));
+    }
+    cursor.insertText(
+        QStringLiteral("![剪贴板图片](<%1>)\n\n")
+            .arg(markdownTarget));
+    cursor.endEditBlock();
+    m_editor->setTextCursor(cursor);
+    m_editor->setFocus();
+    schedulePreview();
+    statusBar()->showMessage(
+        usedCache
+            ? tr("剪贴板图片已缓存并插入：%1")
+                  .arg(QDir::toNativeSeparators(destination))
+            : tr("剪贴板图片已插入文档"),
+        3000);
+}
 
 void MarkdownEditorWindow::updateHeadingOutline()
 {
@@ -463,7 +583,8 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
 MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
 {
     MarkdownRenderer::RenderOptions options;
-    options.imagePolicy = MarkdownRenderer::ImagePolicy::AllowLocalFiles;
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
     const QFileInfo sourceFile(m_documentWorkspace->currentFilePath());
     const QString baseDirectory = sourceFile.absolutePath().isEmpty()
         ? QCoreApplication::applicationDirPath()

@@ -3,7 +3,6 @@
 #include "PreviewCoordinator.h"
 
 #include <QColor>
-#include <QUrl>
 
 namespace {
 QString cssColor(QColor color)
@@ -18,20 +17,6 @@ QString cssColor(QColor color)
         .arg(color.alpha());
 }
 
-QString resourceUrl(const QString& path)
-{
-    if (path.isEmpty()) {
-        return QString();
-    }
-    if (path.startsWith(QStringLiteral(":/"))) {
-        return QUrl(QStringLiteral("qrc") + path).toString(
-            QUrl::FullyEncoded);
-    }
-    if (path.startsWith(QStringLiteral("qrc:/"))) {
-        return QUrl(path).toString(QUrl::FullyEncoded);
-    }
-    return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
-}
 } // namespace
 
 QString PreviewWebTheme::css(const PreviewStyle& style)
@@ -40,19 +25,13 @@ QString PreviewWebTheme::css(const PreviewStyle& style)
         "body{background-color:%1!important;"
         "background-image:none!important;}")
         .arg(cssColor(style.backgroundBase));
-    const QString imageUrl = resourceUrl(style.backgroundImagePath);
-    if (!imageUrl.isEmpty()) {
+    if (!style.backgroundImagePath.isEmpty()) {
+        // Markdown Web documents already contain a fixed background image and
+        // one theme-tinted overlay. Keep the page itself transparent so the
+        // image is not dimmed by a second background stack.
         backgroundRule = QStringLiteral(
-            "body{background-color:%1!important;"
-            "background-image:linear-gradient(%2,%2),url(\"%3\")!important;"
-            "background-size:auto,cover!important;"
-            "background-position:center!important;"
-            "background-repeat:no-repeat!important;"
-            "background-attachment:fixed!important;}")
-            .arg(
-                cssColor(style.backgroundBase),
-                cssColor(style.background),
-                imageUrl);
+            "html,body{background-color:transparent!important;"
+            "background-image:none!important;}");
     }
     return QStringLiteral(
         ":root{"

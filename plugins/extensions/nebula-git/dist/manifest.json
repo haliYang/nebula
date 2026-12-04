@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-git",
+  "name": "Git Document History",
+  "version": "1.0.0",
+  "description": "查看当前文档的提交历史、版本差异与未提交改动，并将历史版本另存为新文件。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "git.read",
+    "file.save",
+    "plugin.storage"
+  ],
+  "categories": ["Git", "版本控制", "文档历史"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-git-history",
+        "label": "查看当前文档 Git 历史",
+        "contexts": ["markdown", "json", "html", "text"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-git-history" }
+    ]
+  }
+}

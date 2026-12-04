@@ -1,0 +1,12 @@
+{
+  "name": "nebula-calendar-extension",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/copy-license.mjs"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}

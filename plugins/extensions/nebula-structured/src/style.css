@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", sans-serif;
+  --surface: #f5f7fb;
+  --panel: rgba(255,255,255,.96);
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: rgba(31,41,55,.15);
+  --accent: #0d9488;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #11151d; --panel: rgba(24,30,41,.96);
+    --text: #e8edf7; --muted: #9aa7b8;
+    --border: rgba(203,213,225,.17); --accent: #2dd4bf;
+  }
+}
+* { box-sizing: border-box; }
+html, body, .shell { width:100%; height:100%; margin:0; }
+body { overflow:hidden; background:var(--surface); color:var(--text); }
+.shell { display:grid; grid-template-rows:38px minmax(0,1fr); }
+.toolbar { display:flex; align-items:center; gap:7px; padding:5px 10px; background:var(--panel); border-bottom:1px solid var(--border); }
+.toolbar .spacer { flex:1; }
+.status, .muted { color:var(--muted); font-size:12px; }
+.status[data-error="true"] { color:#e5484d; }
+button, select {
+  height:28px; padding:0 9px; border:1px solid var(--border);
+  border-radius:6px; background:transparent; color:var(--text);
+}
+button { cursor:pointer; }
+button:hover { border-color:var(--accent); }
+.workspace { display:grid; grid-template-columns:minmax(280px,.9fr) minmax(320px,1.1fr); min-height:0; }
+.source-pane { min-height:0; border-right:1px solid var(--border); }
+textarea {
+  width:100%; height:100%; padding:14px; resize:none; border:0; outline:0;
+  background:var(--panel); color:var(--text); font:13px/1.6 Consolas,"Cascadia Code",monospace;
+}
+.tree-pane { display:grid; grid-template-rows:38px minmax(0,1fr); min-height:0; }
+.tree-pane > header { display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--border); background:var(--panel); }
+.tree-pane > header strong { margin-right:auto; }
+.tree { overflow:auto; padding:12px; }
+.node { margin-left:calc(var(--depth) * 14px); padding:4px 0; }
+.key { display:inline-block; min-width:110px; color:var(--muted); font-family:Consolas,monospace; font-size:12px; }
+.node input[type="text"], .node input[type="number"] {
+  min-width:220px; height:28px; padding:0 7px; border:1px solid var(--border);
+  border-radius:5px; background:transparent; color:var(--text);
+}
+.node details { display:inline-block; vertical-align:top; }
+.node summary { cursor:pointer; color:var(--text); }
+.children { margin-top:5px; padding-left:10px; border-left:1px dashed var(--border); }

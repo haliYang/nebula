@@ -1,4 +1,4 @@
-﻿#include "QmlChatController.h"
+#include "QmlChatController.h"
 #include "QmlChatFeedAdapter.h"
 #include "QmlMarkdownBlocks.h"
 #include "QmlMessageModel.h"
@@ -532,6 +532,26 @@ void QmlControllerTest::rendersEditorLocalImageBlock()
              QStringLiteral("预览图"));
     QCOMPARE(block.value(QStringLiteral("caption")).toString(),
              QStringLiteral("图片标题"));
+
+    const QString embedded =
+        QStringLiteral(
+            "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+            "AAAAC0lEQVR42mP8/x8AAusB9Y9Z4QAAAABJRU5ErkJggg==");
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+    const QVariantList embeddedBlocks = QmlMarkdownBlocks::parse(
+        QStringLiteral("![Base64](%1)").arg(embedded),
+        options);
+    QCOMPARE(embeddedBlocks.size(), 1);
+    QCOMPARE(
+        embeddedBlocks.first().toMap()
+            .value(QStringLiteral("type")).toString(),
+        QStringLiteral("image"));
+    QCOMPARE(
+        embeddedBlocks.first().toMap()
+            .value(QStringLiteral("source")).toString(),
+        embedded);
 
     const QVariantList stripped = QmlMarkdownBlocks::parse(
         QStringLiteral("![预览图](preview.png)"));

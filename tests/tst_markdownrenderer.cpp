@@ -1,4 +1,4 @@
-﻿#include "nebula/markdown/MarkdownRenderer.h"
+#include "nebula/markdown/MarkdownRenderer.h"
 
 #include <QImage>
 #include <QTemporaryDir>
@@ -16,6 +16,7 @@ private slots:
     void rendersSafeRawHtmlAndSanitizesScripts();
     void rendersEqualsHighlight();
     void allowsOnlyExistingLocalImagesWhenRequested();
+    void allowsSafeEmbeddedImagesWhenRequested();
     void roundTripsBackendIds();
     void qtMarkdownBackendBuildsDocument();
 };
@@ -134,6 +135,36 @@ void MarkdownRendererTest::allowsOnlyExistingLocalImagesWhenRequested()
     QCOMPARE(html.count(QStringLiteral("<img")), 1);
     QVERIFY(!html.contains(QStringLiteral("example.com/image.png")));
     QVERIFY(!html.contains(QStringLiteral("missing.png")));
+}
+
+void MarkdownRendererTest::allowsSafeEmbeddedImagesWhenRequested()
+{
+    const QString embedded =
+        QStringLiteral(
+            "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+            "AAAAC0lEQVR42mP8/x8AAusB9Y9Z4QAAAABJRU5ErkJggg==");
+    const QString markdown = QStringLiteral(
+        "![embedded](%1)\n\n"
+        "![unsafe](data:text/html;base64,PHNjcmlwdD4=)\n\n"
+        "![remote](https://example.com/image.png)")
+        .arg(embedded);
+
+    MarkdownRenderer::RenderOptions localOnly;
+    localOnly.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFiles;
+    QVERIFY(!MarkdownRenderer::toHtml(markdown, localOnly)
+                 .contains(embedded));
+
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+    const QString html =
+        MarkdownRenderer::toHtml(markdown, options);
+    QVERIFY(html.contains(embedded));
+    QVERIFY(!html.contains(QStringLiteral("data:text/html")));
+    QVERIFY(!html.contains(QStringLiteral("example.com/image.png")));
+    QCOMPARE(html.count(QStringLiteral("<img")), 1);
 }
 
 void MarkdownRendererTest::roundTripsBackendIds()

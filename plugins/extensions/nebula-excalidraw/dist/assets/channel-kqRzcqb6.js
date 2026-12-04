@@ -1,0 +1,1 @@
+import{cr as e,lr as t}from"./dist-DoCy3snW.js";var n=(n,r)=>t.lang.round(e.parse(n)[r]);export{n as t};

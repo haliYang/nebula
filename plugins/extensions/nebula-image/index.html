@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+  <title>Image Annotator</title>
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>图片标注</strong>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <select id="tool">
+        <option value="rectangle">矩形</option>
+        <option value="arrow">箭头</option>
+        <option value="pen">画笔</option>
+        <option value="text">文字</option>
+      </select>
+      <input id="color" type="color" value="#ef4444">
+      <input id="width" type="range" min="1" max="16" value="4">
+      <input id="text" type="text" placeholder="文字内容" value="标注">
+      <button id="undo">撤销</button>
+      <button id="clear">清空</button>
+      <button id="open">打开图片</button>
+      <button id="save">保存 PNG</button>
+      <button id="insert" class="primary">插入 Markdown</button>
+    </header>
+    <section class="canvas-wrap">
+      <canvas id="canvas"></canvas>
+      <div id="empty" class="empty">打开图片，或在当前图片标签页中启动插件</div>
+    </section>
+  </main>
+  <input id="file" type="file" accept="image/*">
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

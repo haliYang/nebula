@@ -23,6 +23,7 @@
 
 class QAction;
 class QActionGroup;
+class QImage;
 class QDockWidget;
 class QDragEnterEvent;
 class QDragMoveEvent;
@@ -82,8 +83,13 @@ class UpdateService;
 class VersionManagerDialog;
 class LinkRelationsPanel;
 class MarkdownRelationsController;
+class SelectionTranslationController;
+class WebExtensionPage;
 struct MarkdownRelationsResult;
 namespace Nebula::Skills {
+class Runtime;
+}
+namespace Nebula::Extensions {
 class Runtime;
 }
 namespace Nebula::Mcp {
@@ -173,7 +179,8 @@ private:
                        bool activate = true,
                        DocumentTabType type = DocumentTabType::Markdown,
                        const QString& conversationId = QString(),
-                       bool loading = false);
+                       bool loading = false,
+                       const QString& extensionId = QString());
     void continueLargeDocumentLoad(quint64 loadSerial);
     void activateDocumentTab(int index);
     void closeDocumentTab(int index);
@@ -182,6 +189,7 @@ private:
     void applyHighlighterTheme();
     bool maybeSaveAll();
     bool sessionPersistenceEnabled() const;
+    void insertClipboardImage(const QImage& image);
     void saveSession();
     bool restoreSession();
     void clearDocumentTabs();
@@ -203,6 +211,22 @@ private:
     int ensureSettingsTab(bool activate);
     int ensureRelationshipGraphTab(bool activate);
     int ensureAiExtensionsTab(bool activate);
+    int openWebExtension(
+        const QString& id,
+        const QString& commandId = QString());
+    int openOfficeDocument(const QString& filePath);
+    int openPluginDocument(
+        const QString& extensionId,
+        const QString& filePath);
+    void insertExtensionMarkdown(
+        quint64 anchorTabId,
+        const QString& markdown);
+    void replaceExtensionDocumentRange(
+        quint64 anchorTabId,
+        int start,
+        int end,
+        const QString& expectedSha256,
+        const QString& replacement);
     void refreshRelationshipGraph();
     void setRelationshipGraphViewMode(int mode);
     void refreshAiExtensions();
@@ -319,6 +343,7 @@ private:
     QAction* m_newNotebookNoteAction = nullptr;
     QAction* m_refreshNotebooksAction = nullptr;
     QAction* m_devToolsAction = nullptr;
+    QAction* m_selectionTranslationAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
 
     QLabel* m_documentLabel = nullptr;
@@ -341,6 +366,7 @@ private:
     LinkRelationsPanel* m_backlinksPanel = nullptr;
     LinkRelationsPanel* m_outlinksPanel = nullptr;
     MarkdownRelationsController* m_relationsController = nullptr;
+    SelectionTranslationController* m_selectionTranslationController = nullptr;
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     NotebookWorkflow* m_notebookWorkflow = nullptr;
@@ -351,9 +377,11 @@ private:
     RelationshipGraphPageController* m_relationshipGraphPage = nullptr;
     QString m_relationshipGraphSourcePath;
     Nebula::Skills::Runtime* m_skillRuntime = nullptr;
+    Nebula::Extensions::Runtime* m_extensionRuntime = nullptr;
     Nebula::Mcp::Runtime* m_mcpRuntime = nullptr;
     McpToolBridge* m_mcpToolBridge = nullptr;
     AiExtensionsPage* m_aiExtensionsPage = nullptr;
+    QHash<quint64, WebExtensionPage*> m_extensionPages;
     QDockWidget* m_documentSkillDock = nullptr;
     DocumentSkillPanel* m_documentSkillPanel = nullptr;
     quint64 m_documentSkillTabId = 0;

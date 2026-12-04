@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Structured Data Editor</title>
+  <script type="module" crossorigin src="./assets/index-CxUJhzR_.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DJMzxpU4.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>结构化数据编辑器</strong>
+      <select id="format">
+        <option value="auto">自动识别</option>
+        <option value="json">JSON</option>
+        <option value="yaml">YAML</option>
+        <option value="toml">TOML</option>
+      </select>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="refresh">解析并刷新</button>
+      <button id="copy">复制源码</button>
+      <button id="save">保存文件</button>
+      <button id="replace">替换原代码块</button>
+    </header>
+    <section class="workspace">
+      <div class="source-pane">
+        <textarea id="source" spellcheck="false"></textarea>
+      </div>
+      <div class="tree-pane">
+        <header>
+          <strong>图形化视图</strong>
+          <span id="typeLabel" class="muted"></span>
+        </header>
+        <div id="tree" class="tree"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

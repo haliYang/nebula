@@ -85,6 +85,23 @@
         }
         new QWebChannel(window.qt.webChannelTransport, function (channel) {
             window.nebulaPreview = channel.objects.nebulaPreview;
+    document.addEventListener("dblclick", function (event) {
+        var table = event.target && event.target.closest
+            ? event.target.closest("table")
+            : null;
+        if (!table || !window.nebulaPreview
+            || typeof window.nebulaPreview.openTableEditor
+                !== "function") {
+            return;
+        }
+        var tables = Array.prototype.slice.call(
+            document.querySelectorAll("table"));
+        var index = tables.indexOf(table);
+        if (index >= 0) {
+            window.nebulaPreview.openTableEditor(index);
+            event.preventDefault();
+        }
+    });
             if (window.nebulaPreview
                 && typeof window.nebulaPreview.reportScrollRatio
                     === "function") {

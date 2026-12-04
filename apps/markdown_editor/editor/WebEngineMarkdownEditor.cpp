@@ -1,4 +1,5 @@
 #include "WebEngineMarkdownEditor.h"
+#include "../ui/ContentZoom.h"
 
 #include "LivePreviewBridge.h"
 
@@ -58,6 +59,8 @@ WebEngineMarkdownEditor::WebEngineMarkdownEditor(
     m_view->setObjectName(
         QStringLiteral("WebEngineMarkdownEditor"));
     m_view->setPage(new LiveEditorWebPage(m_view));
+    m_view->setZoomFactor(
+        ContentZoom::kDefaultFactor);
     m_view->setAttribute(Qt::WA_TranslucentBackground);
     m_view->page()->setBackgroundColor(Qt::transparent);
     m_view->settings()->setAttribute(

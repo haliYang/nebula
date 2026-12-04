@@ -10,6 +10,7 @@
 #include "ui/EditorThemeStyle.h"
 
 #include <nebula/relationship_graph/RelationshipGraph.h>
+#include <nebula/extensions/ExtensionRuntime.h>
 
 #include <QApplication>
 #include <QClipboard>
@@ -274,9 +275,24 @@ void MarkdownEditorWindow::renameDocumentFile(int index)
         return;
     }
 
-    const QString targetName =
-        DocumentTypes::normalizedFileName(
+    QString targetName;
+    if (tab->type == DocumentTabType::OfficeDocument
+        || tab->type == DocumentTabType::PluginDocument) {
+        const QString suffix =
+            QFileInfo(requestedName).suffix().toLower();
+        targetName = requestedName;
+        const bool supportedSuffix =
+            suffix == QStringLiteral("docx")
+            || suffix == QStringLiteral("xlsx")
+            || suffix == QStringLiteral("csv")
+            || DocumentTypes::isPluginFileType(suffix);
+        if (!supportedSuffix) {
+            targetName += QLatin1Char('.') + sourceInfo.suffix();
+        }
+    } else {
+        targetName = DocumentTypes::normalizedFileName(
             requestedName, tab->type);
+    }
     const QString oldPath = tab->filePath;
     const QString newPath =
         sourceInfo.dir().filePath(targetName);
@@ -370,6 +386,13 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         QFileInfo(filePath).canonicalFilePath().isEmpty()
             ? QFileInfo(filePath).absoluteFilePath()
             : QFileInfo(filePath).canonicalFilePath();
+    if (!DocumentTypes::isSupportedExtension(absolutePath)) {
+        statusBar()->showMessage(
+            tr("没有插件或内置查看器支持该文件类型：%1")
+                .arg(QFileInfo(absolutePath).suffix()),
+            4500);
+        return false;
+    }
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
         if (!m_documentWorkspace->at(index)->filePath.isEmpty()
             && QFileInfo(m_documentWorkspace->at(index)->filePath)
@@ -382,6 +405,31 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
 
     const DocumentTabType openedType =
         DocumentTypes::fromPath(absolutePath);
+    if (openedType == DocumentTabType::OfficeDocument) {
+        return openOfficeDocument(absolutePath) >= 0;
+    }
+    if (openedType == DocumentTabType::PluginDocument) {
+        const QString suffix =
+            QFileInfo(absolutePath).suffix().toLower();
+        if (m_extensionRuntime) {
+            for (const Nebula::Extensions::Extension& extension :
+                 m_extensionRuntime->extensions()) {
+                if (!extension.enabled) {
+                    continue;
+                }
+                for (const Nebula::Extensions::ExtensionFileType& fileType :
+                     extension.fileTypes) {
+                    if (fileType.extension == suffix) {
+                        return openPluginDocument(
+                            extension.id, absolutePath) >= 0;
+                    }
+                }
+            }
+        }
+        statusBar()->showMessage(
+            tr("没有插件处理 .%1 文件").arg(suffix), 4000);
+        return false;
+    }
     const bool binaryPreview =
         DocumentTypes::isReadOnlyFile(openedType);
     QFile file(filePath);

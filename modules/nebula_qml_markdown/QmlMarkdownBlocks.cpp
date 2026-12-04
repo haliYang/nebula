@@ -144,7 +144,7 @@ QVariantMap imageBlock(
     const MarkdownRenderer::RenderOptions& options)
 {
     if (options.imagePolicy
-        != MarkdownRenderer::ImagePolicy::AllowLocalFiles) {
+        == MarkdownRenderer::ImagePolicy::Strip) {
         return {};
     }
     const QString html = MarkdownRenderer::toHtml(markdown, options);

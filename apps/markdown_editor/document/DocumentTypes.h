@@ -37,5 +37,7 @@ DocumentWorkspace::Type fromPath(
 
 bool isSupportedPath(const QString& path);
 bool isSupportedExtension(const QString& path);
+void registerPluginFileTypes(const QStringList& extensions);
+bool isPluginFileType(const QString& extension);
 
 } // namespace DocumentTypes

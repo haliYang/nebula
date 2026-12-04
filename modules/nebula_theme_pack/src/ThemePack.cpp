@@ -98,6 +98,11 @@ QVector<ThemePackTheme> ThemePackLoader::scan(
                         ? object.value(
                             QStringLiteral("backgroundImageOpacity")).toInt()
                         : -1;
+                theme.backgroundImageBlur =
+                    object.contains(QStringLiteral("backgroundImageBlur"))
+                        ? object.value(
+                            QStringLiteral("backgroundImageBlur")).toInt()
+                        : -1;
                 theme.panelOpacity =
                     object.contains(QStringLiteral("panelOpacity"))
                         ? object.value(QStringLiteral("panelOpacity")).toInt()

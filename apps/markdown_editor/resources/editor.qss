@@ -172,7 +172,6 @@ QSplitter::handle { background: @BORDER@; }
 QSplitter::handle:hover { background: @ACCENT@; }
 QSplitterHandle[nebulaSplitterHover="true"] { background: @ACCENT@; }
 QStatusBar { background: @CHROME_BG@; color: @MUTED@; }
-QWidget#StatusBrand { background: transparent; }
 QToolButton#BacklinksTitleButton, QToolButton#OutlinksTitleButton { background: transparent; border: 0; border-radius: 5px; padding: 0; color: @MUTED@; }
 QToolButton#BacklinksTitleButton:hover, QToolButton#OutlinksTitleButton:hover { background: @HOVER@; color: @TEXT@; }
 QToolButton#BacklinksTitleButton:checked, QToolButton#OutlinksTitleButton:checked { background: @SELECTION@; color: @TEXT@; }
@@ -181,6 +180,18 @@ QWidget#WorkspaceShell { background: transparent; }
 QWidget#WorkspaceCommandToolBar { background: @EDITOR_BG@; border: 0; }
 QWidget#WorkspaceCommandToolBar QToolButton::menu-indicator { image: none; width: 0; height: 0; }
 QLabel#ToolbarDocumentName { background: transparent; color: @TEXT@; font-family: @SANS@; font-size: @SMALL_SIZE@; padding: 0 5px; }
+QFrame#SelectionTranslationPopup { background: @RAISED@; border: 1px solid @BORDER_STRONG@; border-radius: 8px; }
+QLabel#SelectionTranslationTitle { background: transparent; color: @TEXT@; font-family: @SANS@; font-weight: 600; }
+QLabel#SelectionTranslationSource, QLabel#SelectionTranslationStatus { background: transparent; color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; }
+QLabel#SelectionTranslationResult { background: transparent; color: @TEXT@; font-family: @SANS@; padding: 4px 0; }
+QLabel#SelectionTranslationResult[translationError="true"] { color: #F05B62; }
+QPushButton#SelectionTranslationPrimary { background: @ACCENT@; color: @BACKGROUND@; border: 1px solid @ACCENT@; border-radius: 5px; padding: 5px 12px; }
+QPushButton#SelectionTranslationPrimary:hover { background: @ACCENT_HOVER@; border-color: @ACCENT_HOVER@; }
+QPushButton#SelectionTranslationPrimary:disabled { background: @HOVER@; color: @MUTED@; border-color: @BORDER@; }
+QPushButton#SelectionTranslationSecondary { background: transparent; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 5px; padding: 4px 10px; }
+QPushButton#SelectionTranslationSecondary:hover { background: @HOVER@; border-color: @BORDER_STRONG@; }
+QToolButton#SelectionTranslationClose { background: transparent; color: @MUTED@; border: 0; border-radius: 4px; }
+QToolButton#SelectionTranslationClose:hover { background: @HOVER@; color: @TEXT@; }
 QToolButton#PreviousTabToolbarButton, QToolButton#NextTabToolbarButton, QToolButton#ViewModeToolbarButton, QToolButton#RenderModeToolbarButton, QToolButton#DevToolsToolbarButton, QToolButton#MoreOptionsToolbarButton { background: transparent; border: 0; border-radius: 5px; padding: 0; color: @MUTED@; }
 QToolButton#PreviousTabToolbarButton:hover, QToolButton#NextTabToolbarButton:hover, QToolButton#ViewModeToolbarButton:hover, QToolButton#RenderModeToolbarButton:hover, QToolButton#DevToolsToolbarButton:hover, QToolButton#MoreOptionsToolbarButton:hover { background: @HOVER@; color: @TEXT@; }
 QToolButton#ViewModeToolbarButton:pressed, QToolButton#RenderModeToolbarButton:pressed, QToolButton#DevToolsToolbarButton:checked, QToolButton#MoreOptionsToolbarButton:pressed { background: @SELECTION@; color: @TEXT@; }
@@ -203,7 +214,6 @@ QToolButton#NavigationUpdateButton:pressed, QToolButton#NavigationVersionButton:
 QToolButton#NavigationUpdateButton:disabled, QToolButton#NavigationVersionButton:disabled { color: @MUTED@; }
 QProgressBar#UpdateProgress { background: @HOVER@; border: 0; border-radius: 2px; }
 QProgressBar#UpdateProgress::chunk { background: @ACCENT@; border-radius: 2px; }
-QLabel#AppBrandName { color: @TEXT@; font-family: @SANS@; font-weight: 700; letter-spacing: 0.04em; }
 QLabel#StatusLabel { color: @MUTED@; padding: 0 7px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }
 QScrollBar::handle:vertical { background: @SCROLLBAR@; min-height: 30px; border-radius: 4px; margin: 0 1px; }

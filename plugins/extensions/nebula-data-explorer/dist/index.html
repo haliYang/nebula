@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+  <title>Data Explorer</title>
+  <script type="module" crossorigin src="./assets/index-CShVgplP.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-gfXVrlwy.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Data Explorer</strong>
+      <button id="openFile" type="button">打开 CSV / XLSX / JSON</button>
+      <select id="sheets" class="hidden" aria-label="工作表"></select>
+      <input id="search" type="search" placeholder="搜索全部字段…" aria-label="搜索">
+      <span id="status" class="status">打开数据文件开始分析</span>
+      <span class="spacer"></span>
+      <button id="exportCsv" type="button" disabled>导出 CSV</button>
+      <button id="exportMarkdown" type="button" disabled>插入 Markdown 表格</button>
+    </header>
+    <section class="workspace">
+      <article class="data-panel">
+        <div class="table-header">
+          <span id="datasetTitle">数据预览</span>
+          <span id="rowSummary" class="muted"></span>
+          <span class="spacer"></span>
+          <button id="resetSort" type="button">清除排序</button>
+        </div>
+        <div class="table-scroll">
+          <table id="dataTable"><tbody></tbody></table>
+        </div>
+      </article>
+      <aside class="insights">
+        <section class="insight-section">
+          <header>列统计</header>
+          <div id="stats" class="stats">
+            <span class="placeholder">载入数据后显示数值列统计。</span>
+          </div>
+        </section>
+        <section class="insight-section">
+          <header>分组汇总</header>
+          <div class="controls">
+            <select id="groupColumn" aria-label="分组列"></select>
+            <select id="metricColumn" aria-label="统计列"></select>
+            <select id="aggregate" aria-label="汇总方式">
+              <option value="count">计数</option>
+              <option value="sum">求和</option>
+              <option value="average">平均值</option>
+            </select>
+          </div>
+          <div id="groupResult" class="group-result">
+            <span class="placeholder">选择分组列后生成摘要。</span>
+          </div>
+          <button id="insertGroup" type="button" disabled>插入分组表格</button>
+        </section>
+        <section class="insight-section chart-section">
+          <header>
+            <span>图表</span>
+            <select id="chartType" aria-label="图表类型">
+              <option value="bar">柱状图</option>
+              <option value="line">折线图</option>
+              <option value="pie">饼图</option>
+            </select>
+          </header>
+          <div id="chart" class="chart">
+            <span class="placeholder">选择分类列与数值列后生成图表。</span>
+          </div>
+          <div class="chart-actions">
+            <button id="saveSvg" type="button" disabled>保存 SVG</button>
+            <button id="savePng" type="button" disabled>保存 PNG</button>
+            <button id="insertChart" type="button" disabled>插入图表</button>
+          </div>
+        </section>
+      </aside>
+    </section>
+  </main>
+  <input id="fileInput" type="file" accept=".csv,.tsv,.xlsx,.json,.jsonl" hidden>
+</body>
+</html>

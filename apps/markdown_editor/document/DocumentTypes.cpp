@@ -9,6 +9,12 @@ QString escapedTitle(const QString& title)
 {
     return title.toHtmlEscaped();
 }
+
+QStringList& pluginFileTypes()
+{
+    static QStringList extensions;
+    return extensions;
+}
 }
 
 namespace DocumentTypes {
@@ -69,12 +75,16 @@ bool isVideo(DocumentWorkspace::Type type)
 
 bool isReadOnlyFile(DocumentWorkspace::Type type)
 {
-    return isPdf(type) || isImage(type) || isVideo(type);
+    return isPdf(type) || isImage(type) || isVideo(type)
+        || type == DocumentWorkspace::Type::OfficeDocument
+        || type == DocumentWorkspace::Type::PluginDocument;
 }
 
 bool usesWebEngineBrowser(DocumentWorkspace::Type type)
 {
-    return isHtml(type) || isPdf(type);
+    return isHtml(type) || isPdf(type)
+        || type == DocumentWorkspace::Type::OfficeDocument
+        || type == DocumentWorkspace::Type::PluginDocument;
 }
 
 QString id(DocumentWorkspace::Type type)
@@ -98,6 +108,12 @@ QString id(DocumentWorkspace::Type type)
         return QStringLiteral("ai");
     case DocumentWorkspace::Type::AiExtensions:
         return QStringLiteral("ai-extensions");
+    case DocumentWorkspace::Type::WebExtension:
+        return QStringLiteral("web-extension");
+    case DocumentWorkspace::Type::OfficeDocument:
+        return QStringLiteral("office-document");
+    case DocumentWorkspace::Type::PluginDocument:
+        return QStringLiteral("plugin-document");
     case DocumentWorkspace::Type::RelationshipGraph:
         return QStringLiteral("relationship-graph");
     case DocumentWorkspace::Type::Settings:
@@ -127,6 +143,9 @@ QString extension(DocumentWorkspace::Type type)
         return QStringLiteral(".mp4");
     case DocumentWorkspace::Type::RelationshipGraph:
     case DocumentWorkspace::Type::AiExtensions:
+    case DocumentWorkspace::Type::WebExtension:
+    case DocumentWorkspace::Type::OfficeDocument:
+    case DocumentWorkspace::Type::PluginDocument:
     case DocumentWorkspace::Type::Settings:
         return QString();
     case DocumentWorkspace::Type::Markdown:
@@ -155,7 +174,13 @@ QString label(DocumentWorkspace::Type type)
     case DocumentWorkspace::Type::AiConversation:
         return QStringLiteral("AI 对话");
     case DocumentWorkspace::Type::AiExtensions:
-        return QStringLiteral("AI 扩展");
+        return QStringLiteral("扩展中心");
+    case DocumentWorkspace::Type::WebExtension:
+        return QStringLiteral("插件页面");
+    case DocumentWorkspace::Type::OfficeDocument:
+        return QStringLiteral("Office 文档");
+    case DocumentWorkspace::Type::PluginDocument:
+        return QStringLiteral("插件文档");
     case DocumentWorkspace::Type::RelationshipGraph:
         return QStringLiteral("关系图谱");
     case DocumentWorkspace::Type::Settings:
@@ -175,6 +200,9 @@ QString defaultContent(DocumentWorkspace::Type type,
         || type == DocumentWorkspace::Type::Image
         || type == DocumentWorkspace::Type::Video
         || type == DocumentWorkspace::Type::AiExtensions
+        || type == DocumentWorkspace::Type::WebExtension
+        || type == DocumentWorkspace::Type::OfficeDocument
+        || type == DocumentWorkspace::Type::PluginDocument
         || type == DocumentWorkspace::Type::RelationshipGraph
         || type == DocumentWorkspace::Type::Settings) {
         return QString();
@@ -229,19 +257,31 @@ QString defaultContent(DocumentWorkspace::Type type,
 
 QString fileFilter()
 {
-    return QStringLiteral(
+    QString filter = QStringLiteral(
         "所有支持的文档 (*.md *.markdown *.mdown *.html *.htm "
-        "*.txt *.text *.json *.xml *.pdf *.png *.jpg *.jpeg *.gif *.webp *.bmp "
+        "*.txt *.text *.json *.xml *.docx *.xlsx *.csv "
+        "*.pdf *.png *.jpg *.jpeg *.gif *.webp *.bmp "
         "*.svg *.mp4 *.m4v *.mov *.webm *.avi *.mkv *.wmv);;"
         "Markdown (*.md *.markdown *.mdown);;"
         "HTML (*.html *.htm);;"
         "JSON (*.json);;"
         "XML (*.xml);;"
+        "Office 文档 (*.docx *.xlsx *.csv);;"
         "PDF (*.pdf);;"
         "图片 (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg);;"
         "视频 (*.mp4 *.m4v *.mov *.webm *.avi *.mkv *.wmv);;"
         "纯文本 (*.txt);;"
         "所有文件 (*)");
+    if (!pluginFileTypes().isEmpty()) {
+        QString patterns;
+        for (const QString& suffix : pluginFileTypes()) {
+            patterns += QStringLiteral(" *.%1").arg(suffix);
+        }
+        filter.replace(
+            QStringLiteral(" *.pdf "),
+            patterns + QStringLiteral(" *.pdf "));
+    }
+    return filter;
 }
 
 QString normalizedFileName(const QString& name,
@@ -293,6 +333,15 @@ DocumentWorkspace::Type fromId(
         || value == QStringLiteral("skills")) {
         return DocumentWorkspace::Type::AiExtensions;
     }
+    if (value == QStringLiteral("web-extension")) {
+        return DocumentWorkspace::Type::WebExtension;
+    }
+    if (value == QStringLiteral("office-document")) {
+        return DocumentWorkspace::Type::OfficeDocument;
+    }
+    if (value == QStringLiteral("plugin-document")) {
+        return DocumentWorkspace::Type::PluginDocument;
+    }
     if (value == QStringLiteral("settings")) {
         return DocumentWorkspace::Type::Settings;
     }
@@ -324,6 +373,14 @@ DocumentWorkspace::Type fromPath(
     }
     if (suffix == QStringLiteral("pdf")) {
         return DocumentWorkspace::Type::Pdf;
+    }
+    if (suffix == QStringLiteral("docx")
+        || suffix == QStringLiteral("xlsx")
+        || suffix == QStringLiteral("csv")) {
+        return DocumentWorkspace::Type::OfficeDocument;
+    }
+    if (isPluginFileType(suffix)) {
+        return DocumentWorkspace::Type::PluginDocument;
     }
     if (suffix == QStringLiteral("png")
         || suffix == QStringLiteral("jpg")
@@ -369,6 +426,10 @@ bool isSupportedExtension(const QString& path)
         || suffix == QStringLiteral("text")
         || suffix == QStringLiteral("json")
         || suffix == QStringLiteral("xml")
+        || suffix == QStringLiteral("docx")
+        || suffix == QStringLiteral("xlsx")
+        || suffix == QStringLiteral("csv")
+        || isPluginFileType(suffix)
         || suffix == QStringLiteral("pdf")
         || suffix == QStringLiteral("png")
         || suffix == QStringLiteral("jpg")
@@ -384,6 +445,30 @@ bool isSupportedExtension(const QString& path)
         || suffix == QStringLiteral("avi")
         || suffix == QStringLiteral("mkv")
         || suffix == QStringLiteral("wmv");
+}
+
+void registerPluginFileTypes(const QStringList& extensions)
+{
+    pluginFileTypes().clear();
+    for (QString extension : extensions) {
+        extension = extension.trimmed().toLower();
+        if (extension.startsWith(QLatin1Char('.'))) {
+            extension.remove(0, 1);
+        }
+        if (!extension.isEmpty()
+            && !pluginFileTypes().contains(extension)) {
+            pluginFileTypes().append(extension);
+        }
+    }
+}
+
+bool isPluginFileType(const QString& extension)
+{
+    QString suffix = extension.trimmed().toLower();
+    if (suffix.startsWith(QLatin1Char('.'))) {
+        suffix.remove(0, 1);
+    }
+    return pluginFileTypes().contains(suffix);
 }
 
 } // namespace DocumentTypes

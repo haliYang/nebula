@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-canvas",
+  "name": "Nebula Canvas",
+  "version": "1.0.0",
+  "description": "一个轻量的矢量画布插件示例，可绘制、复制 SVG、保存 SVG 或把图片插入当前 Markdown 文档。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "clipboard.write",
+    "file.save",
+    "document.insertMarkdown"
+  ],
+  "categories": [
+    "绘图",
+    "示例"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-nebula-canvas",
+        "label": "打开 Nebula Canvas",
+        "contexts": ["any"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-nebula-canvas" }
+    ]
+  }
+}

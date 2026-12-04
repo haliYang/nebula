@@ -69,7 +69,8 @@ int DocumentWorkspace::add(
     Type type,
     const QString& conversationId,
     bool loading,
-    const QFont& font)
+    const QFont& font,
+    const QString& extensionId)
 {
     auto* tab = new Tab;
     tab->id = m_nextTabId++;
@@ -79,13 +80,23 @@ int DocumentWorkspace::add(
     tab->document->setDefaultFont(font);
     tab->type = type;
     tab->conversationId = conversationId;
+    tab->extensionId = extensionId;
     tab->filePath = filePath;
     tab->savedContent = content;
     tab->loading = loading;
     if (type == Type::AiConversation) {
         tab->title = tr("NEBULA");
     } else if (type == Type::AiExtensions) {
-        tab->title = tr("AI 扩展");
+        tab->title = tr("扩展中心");
+    } else if (type == Type::WebExtension) {
+        tab->title = title.isEmpty()
+            ? tr("插件") : title;
+    } else if (type == Type::OfficeDocument) {
+        tab->title = title.isEmpty()
+            ? tr("Office 文档") : title;
+    } else if (type == Type::PluginDocument) {
+        tab->title = title.isEmpty()
+            ? tr("插件文档") : title;
     } else if (type == Type::RelationshipGraph) {
         tab->title = tr("关系图谱");
     } else if (type == Type::Settings) {
@@ -154,6 +165,7 @@ DocumentWorkspace::Tab* DocumentWorkspace::resetTab(
     tab->title = nextUntitledTitle();
     tab->type = Type::Markdown;
     tab->conversationId.clear();
+    tab->extensionId.clear();
     tab->dirty = false;
     tab->cursorPosition = 0;
     tab->scrollValue = 0;

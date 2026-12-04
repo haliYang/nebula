@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-table",
+  "name": "Markdown Table Editor",
+  "version": "1.0.0",
+  "description": "图形化编辑 Markdown 表格，并安全替换原表格。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "plugin.storage",
+    "document.insertMarkdown",
+    "document.replace"
+  ],
+  "categories": ["表格", "Markdown"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-table-editor",
+        "label": "编辑当前 Markdown 表格",
+        "contexts": ["markdown"],
+        "availability": "markdown-table"
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-table-editor" }
+    ]
+  }
+}

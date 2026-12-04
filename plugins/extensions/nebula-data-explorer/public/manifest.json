@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-data-explorer",
+  "name": "Data Explorer",
+  "version": "1.0.0",
+  "description": "浏览和分析 CSV、Excel、JSON 数据，支持搜索、排序、列统计、分组汇总与图表导出。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "file.save",
+    "document.insertMarkdown"
+  ],
+  "categories": ["数据", "表格", "图表"],
+  "contributes": {
+    "fileTypes": [
+      { "extension": "tsv", "name": "制表符分隔数据" },
+      { "extension": "jsonl", "name": "JSON Lines 数据" }
+    ],
+    "commands": [
+      {
+        "id": "open-data-explorer",
+        "label": "用 Data Explorer 分析数据",
+        "contexts": ["any"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-data-explorer" }
+    ]
+  }
+}

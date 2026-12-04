@@ -28,6 +28,7 @@ struct UiThemeDefinition {
     QString backgroundImage;
     QString backgroundImageFit;
     int backgroundImageOpacity = -1;
+    int backgroundImageBlur = -1;
     int panelOpacity = -1;
 };
 
@@ -59,7 +60,8 @@ struct ThemeStyleOptions {
     QString backgroundImagePath;
     QString backgroundImageFit = QStringLiteral("cover");
     int backgroundImageOpacity = 80;
-    int panelOpacity = 82;
+    int backgroundImageBlur = 16;
+    int panelOpacity = 90;
 };
 
 /**
@@ -108,6 +110,7 @@ public:
     QString backgroundImagePath() const;
     QString backgroundImageFit() const;
     int backgroundImageOpacity() const;
+    int backgroundImageBlur() const;
     int panelOpacity() const;
     bool hasBackgroundImage() const;
     /**
@@ -176,7 +179,8 @@ private:
     QString m_backgroundImagePath;
     QString m_backgroundImageFit = QStringLiteral("cover");
     int m_backgroundImageOpacity = 80;
-    int m_panelOpacity = 82;
+    int m_backgroundImageBlur = 16;
+    int m_panelOpacity = 90;
     QFileSystemWatcher* m_styleWatcher;
     QTimer* m_styleReloadTimer;
     bool m_usingExternalStyle = false;

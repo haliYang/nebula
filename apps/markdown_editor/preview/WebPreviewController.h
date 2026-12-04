@@ -6,6 +6,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QPoint>
 #include <QPointer>
 #include <QStringList>
 #include <QUrl>
@@ -15,6 +16,7 @@ class MarkdownRuntime;
 class QTextBrowser;
 class QWebEngineView;
 class QWidget;
+class QEvent;
 
 class WebPreviewController final
     : public QObject
@@ -76,8 +78,16 @@ signals:
     void linkActivated(const QUrl& url);
     void wikiLinkActivated(const QString& target);
     void documentLinkActivated(const QString& target);
+    void tableEditorRequested(int tableIndex);
+    void textSelectionChanged(
+        const QString& text,
+        const QPoint& globalPosition);
 
 private:
+    void installSelectionEventFilters();
+    bool eventFilter(
+        QObject* watched, QEvent* event) override;
+    void captureTextSelection();
     bool renderHtml(
         const QString& html,
         const QUrl& baseUrl,

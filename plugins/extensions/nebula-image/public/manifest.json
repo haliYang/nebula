@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-image",
+  "name": "Image Annotator",
+  "version": "1.0.0",
+  "description": "在图片上添加矩形、箭头、画笔和文字标注，并插入 Markdown。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "file.save",
+    "document.insertMarkdown"
+  ],
+  "categories": ["图片", "标注"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "annotate-current-image",
+        "label": "标注当前图片",
+        "contexts": ["image"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "annotate-current-image" }
+    ]
+  }
+}

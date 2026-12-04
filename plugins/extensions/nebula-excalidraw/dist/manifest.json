@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-excalidraw",
+  "name": "Excalidraw",
+  "version": "0.18.1",
+  "description": "基于官方 @excalidraw/excalidraw 0.18.1 的离线白板插件，支持打开、保存、PNG 导出和插入 Markdown。",
+  "publisher": "Excalidraw · Nebula adapter",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "clipboard.write",
+    "file.save",
+    "document.insertMarkdown"
+  ],
+  "categories": [
+    "绘图",
+    "白板",
+    "官方适配"
+  ],
+  "contributes": {
+    "fileTypes": [
+      {
+        "extension": "excalidraw",
+        "name": "Excalidraw Scene"
+      }
+    ],
+    "commands": [
+      {
+        "id": "open-excalidraw",
+        "label": "打开 Excalidraw",
+        "contexts": ["any"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-excalidraw" }
+    ]
+  }
+}

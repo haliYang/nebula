@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Markdown Table Editor</title>
+  <script>
+    if (!Object.hasOwn) {
+      Object.hasOwn = (object, property) =>
+        Object.prototype.hasOwnProperty.call(object, property);
+    }
+  </script>
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Markdown 表格</strong>
+      <span id="status" class="status">就绪</span>
+      <span class="spacer"></span>
+      <button id="addRow">加行</button>
+      <button id="addColumn">加列</button>
+      <button id="removeRow">删末行</button>
+      <button id="removeColumn">删末列</button>
+      <button id="align">切换对齐</button>
+      <button id="insert" class="primary">插入 Markdown</button>
+      <button id="replace">替换原表格</button>
+    </header>
+    <section class="workspace">
+      <div class="grid-pane">
+        <div id="grid" class="grid"></div>
+      </div>
+      <aside class="source-pane">
+        <div class="source-heading">
+          <strong>Markdown 源码</strong>
+          <button id="parse">从源码导入</button>
+          <button id="refresh">刷新源码</button>
+        </div>
+        <textarea id="markdownSource" spellcheck="false"></textarea>
+        <p>支持粘贴表格后点击“从源码导入”。</p>
+      </aside>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

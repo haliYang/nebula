@@ -758,9 +758,9 @@ QString PreviewDocumentBuilder::webDocument(
         QStringLiteral(
             "<style>"
             ".markdown-content{"
-            "max-width:900px!important;"
+            "max-width:780px!important;"
             "margin:0 auto!important;"
-            "padding:24px 40px 32px 40px!important;}"
+            "padding:24px 56px 32px 56px!important;}"
             ".markdown-content>:first-child{margin-top:0!important;}"
             ".markdown-content>a:first-child+h1,"
             ".markdown-content>a:first-child+h2,"
@@ -866,9 +866,9 @@ QString PreviewDocumentBuilder::fastWebDocument(
         QStringLiteral("</style>"),
         QStringLiteral(
             ".markdown-content{"
-            "max-width:900px!important;"
+            "max-width:780px!important;"
             "margin:0 auto!important;"
-            "padding:24px 40px 32px 40px!important;}"
+            "padding:24px 56px 32px 56px!important;}"
             ".markdown-content>:first-child{margin-top:0!important;}"
             ".markdown-content>a:first-child+h1,"
             ".markdown-content>a:first-child+h2,"

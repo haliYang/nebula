@@ -15,6 +15,7 @@ struct ThemePackTheme {
     QString backgroundImagePath;
     QString backgroundImageFit = QStringLiteral("cover");
     int backgroundImageOpacity = -1;
+    int backgroundImageBlur = -1;
     int panelOpacity = -1;
     QString packId;
 };

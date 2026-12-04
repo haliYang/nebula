@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+  <title>Marp Slides</title>
+  <script>
+    if (!Object.hasOwn) {
+      Object.hasOwn = (object, property) =>
+        Object.prototype.hasOwnProperty.call(object, property);
+    }
+  </script>
+  <script type="module" crossorigin src="./assets/index-NPxal8MJ.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-TfNJMq2D.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Marp Slides</strong>
+      <span id="status" class="status">就绪</span>
+      <span id="slideCount" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="refresh">刷新幻灯片</button>
+      <button id="export">导出 HTML</button>
+    </header>
+    <section class="workspace">
+      <textarea id="source" spellcheck="false"></textarea>
+      <div id="preview" class="preview"></div>
+    </section>
+  </main>
+</body>
+</html>

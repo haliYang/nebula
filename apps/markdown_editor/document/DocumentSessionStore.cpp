@@ -71,6 +71,8 @@ bool DocumentSessionStore::load(
         tab.type = object.value(QStringLiteral("type")).toString();
         tab.conversationId =
             object.value(QStringLiteral("conversationId")).toString();
+        tab.extensionId =
+            object.value(QStringLiteral("extensionId")).toString();
         tab.title = object.value(QStringLiteral("title")).toString();
         tab.filePath =
             object.value(QStringLiteral("filePath")).toString();
@@ -104,6 +106,8 @@ bool DocumentSessionStore::save(
         object.insert(QStringLiteral("type"), tab.type);
         object.insert(
             QStringLiteral("conversationId"), tab.conversationId);
+        object.insert(
+            QStringLiteral("extensionId"), tab.extensionId);
         object.insert(QStringLiteral("title"), tab.title);
         object.insert(QStringLiteral("filePath"), tab.filePath);
         if (!tab.content.isNull() || !tab.savedContent.isNull()) {

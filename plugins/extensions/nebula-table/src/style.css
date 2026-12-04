@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", sans-serif;
+  --surface: #f5f7fb;
+  --panel: rgba(255, 255, 255, .96);
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: rgba(31, 41, 55, .15);
+  --accent: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #11151d; --panel: rgba(24, 30, 41, .96);
+    --text: #e8edf7; --muted: #9aa7b8;
+    --border: rgba(203, 213, 225, .17); --accent: #6da8ff;
+  }
+}
+* { box-sizing: border-box; }
+html, body, .shell { width: 100%; height: 100%; margin: 0; }
+body { overflow: hidden; background: var(--surface); color: var(--text); }
+.shell { display: grid; grid-template-rows: 38px minmax(0, 1fr); }
+.toolbar {
+  display: flex; align-items: center; gap: 7px; padding: 5px 10px;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+}
+.toolbar .status { color: var(--muted); font-size: 12px; }
+.toolbar .status[data-error="true"] { color: #e5484d; }
+.toolbar .spacer { flex: 1; }
+button {
+  height: 28px; padding: 0 9px; border: 1px solid var(--border);
+  border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { border-color: var(--accent); background: var(--accent); color: white; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, .6fr); min-height: 0; }
+.grid-pane { overflow: auto; padding: 18px; }
+.grid table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.grid input {
+  width: 100%; min-width: 130px; height: 34px; padding: 4px 7px;
+  border: 0; outline: 0; background: transparent; color: var(--text);
+}
+.grid th, .grid td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.grid th { background: var(--panel); font-weight: 600; }
+.grid tr:first-child th { border-top: 1px solid var(--border); }
+.grid th:first-child, .grid td:first-child { border-left: 1px solid var(--border); }
+.grid input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.source-pane { display: grid; grid-template-rows: 34px minmax(0, 1fr) auto; border-left: 1px solid var(--border); background: var(--panel); }
+.source-heading { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.source-heading strong { margin-right: auto; }
+.source-pane textarea {
+  width: 100%; height: 100%; padding: 12px; resize: none; border: 0; outline: 0;
+  background: transparent; color: var(--text);
+  font: 12px/1.6 Consolas, "Cascadia Code", monospace;
+}
+.source-pane p { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--border); }

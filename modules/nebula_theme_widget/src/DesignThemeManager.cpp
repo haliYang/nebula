@@ -455,6 +455,11 @@ int DesignThemeManager::backgroundImageOpacity() const
     return m_backgroundImageOpacity;
 }
 
+int DesignThemeManager::backgroundImageBlur() const
+{
+    return m_backgroundImageBlur;
+}
+
 int DesignThemeManager::panelOpacity() const
 {
     return m_panelOpacity;
@@ -757,6 +762,8 @@ bool DesignThemeManager::saveCustomThemeInternal(
                        options.backgroundImageFit);
     customStyle.insert(QStringLiteral("backgroundImageOpacity"),
                        qBound(0, options.backgroundImageOpacity, 100));
+    customStyle.insert(QStringLiteral("backgroundImageBlur"),
+                       qBound(0, options.backgroundImageBlur, 40));
     customStyle.insert(QStringLiteral("panelOpacity"),
                        qBound(35, options.panelOpacity, 100));
 
@@ -896,6 +903,10 @@ bool DesignThemeManager::loadManifest()
             object.contains(QStringLiteral("backgroundImageOpacity"))
                 ? object.value(QStringLiteral("backgroundImageOpacity")).toInt()
                 : -1;
+        definition.backgroundImageBlur =
+            object.contains(QStringLiteral("backgroundImageBlur"))
+                ? object.value(QStringLiteral("backgroundImageBlur")).toInt()
+                : -1;
         definition.panelOpacity =
             object.contains(QStringLiteral("panelOpacity"))
                 ? object.value(QStringLiteral("panelOpacity")).toInt()
@@ -948,6 +959,7 @@ void DesignThemeManager::loadThemePacks()
         definition.backgroundImage = packed.backgroundImagePath;
         definition.backgroundImageFit = packed.backgroundImageFit;
         definition.backgroundImageOpacity = packed.backgroundImageOpacity;
+        definition.backgroundImageBlur = packed.backgroundImageBlur;
         definition.panelOpacity = packed.panelOpacity;
 
         auto existing = std::find_if(
@@ -1078,9 +1090,13 @@ bool DesignThemeManager::loadTheme(const UiThemeDefinition& definition)
         ? definition.backgroundImageOpacity
         : customStyle.value(QStringLiteral("backgroundImageOpacity"))
             .toInt(80);
+    m_backgroundImageBlur = definition.backgroundImageBlur >= 0
+        ? definition.backgroundImageBlur
+        : customStyle.value(QStringLiteral("backgroundImageBlur"))
+            .toInt(16);
     m_panelOpacity = definition.panelOpacity >= 0
         ? definition.panelOpacity
-        : customStyle.value(QStringLiteral("panelOpacity")).toInt(82);
+        : customStyle.value(QStringLiteral("panelOpacity")).toInt(90);
     m_designSystem->setCurrentMode(mode);
     // ensureSemanticTokens() 会用 m_currentMode 补齐缺失的字体、尺寸和
     // 派生颜色。必须先切换到目标 mode，否则只提供颜色的精简主题会把

@@ -12,15 +12,19 @@
 #include "document/DocumentDropTarget.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentTypes.h"
+#include "extensions/WebExtensionPage.h"
 #include "graph/RelationshipGraphPageController.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/PreviewCoordinator.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
+#include <nebula/extensions/ExtensionRuntime.h>
 #include <nebula/mcp/McpRuntime.h>
 #include <nebula/skills/SkillRuntime.h>
 #include <nebula/settings/widget/SettingsDialog.h>
 
+#include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -29,6 +33,8 @@
 #include <QGridLayout>
 #include <QMessageBox>
 #include <QStatusBar>
+#include <QTemporaryFile>
+#include <QTextCursor>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
@@ -273,13 +279,486 @@ int MarkdownEditorWindow::ensureAiExtensionsTab(bool activate)
         DocumentTabType::AiExtensions);
     if (extensionsIndex < 0) {
         extensionsIndex = addDocumentTab(
-            QString(), QString(), tr("AI 扩展"), false,
+            QString(), QString(), tr("扩展中心"), false,
             DocumentTabType::AiExtensions);
     }
     if (activate) {
         m_documentTabsController->selectTab(extensionsIndex);
     }
     return extensionsIndex;
+}
+
+int MarkdownEditorWindow::openWebExtension(
+    const QString& id,
+    const QString& commandId)
+{
+    if (!m_extensionRuntime || !m_workspaceLayout) {
+        return -1;
+    }
+    QString error;
+    m_extensionRuntime->refresh(&error);
+    const Nebula::Extensions::Extension* extension =
+        m_extensionRuntime->find(id);
+    if (!extension || !extension->enabled) {
+        statusBar()->showMessage(
+            error.isEmpty()
+                ? tr("插件不存在或已停用：%1").arg(id)
+                : error,
+            4000);
+        return -1;
+    }
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        const DocumentTab* tab =
+            m_documentWorkspace->at(index);
+        if (tab
+            && tab->type == DocumentTabType::WebExtension
+            && tab->extensionId == id) {
+            closeDocumentTab(index);
+            break;
+        }
+    }
+
+    quint64 anchorTabId = 0;
+    DocumentTab* anchorTab = nullptr;
+    const DocumentTab* current =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (current
+        && current->type == DocumentTabType::Markdown) {
+        anchorTabId = current->id;
+            anchorTab =
+                m_documentWorkspace->at(
+                    m_documentWorkspace->currentIndex());
+    } else {
+        for (int index = m_documentWorkspace->count() - 1;
+             index >= 0; --index) {
+            const DocumentTab* tab =
+                m_documentWorkspace->at(index);
+            if (tab
+                && tab->type == DocumentTabType::Markdown) {
+                anchorTabId = tab->id;
+                anchorTab =
+                    m_documentWorkspace->at(index);
+                break;
+            }
+        }
+    }
+
+    QUrl sourceUrl;
+    QString sourceName;
+    DocumentTab* sourceTab = nullptr;
+    if (current
+        && current->type != DocumentTabType::WebExtension
+        && current->type != DocumentTabType::AiExtensions
+        && current->type != DocumentTabType::Settings
+        && current->type != DocumentTabType::RelationshipGraph
+        && current->type != DocumentTabType::AiConversation
+        && (!current->filePath.isEmpty()
+            || current->type == DocumentTabType::Markdown)) {
+        sourceTab = m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    }
+    if (!sourceTab) {
+        sourceTab = anchorTab;
+    }
+    int anchorPosition = -1;
+    int selectionStart = -1;
+    int selectionEnd = -1;
+    if (anchorTab) {
+        QTextCursor cursor(anchorTab->document);
+        if (anchorTab == current) {
+            cursor = m_editor->textCursor();
+        } else {
+            cursor.setPosition(qBound(
+                0,
+                anchorTab->cursorPosition,
+                qMax(0, anchorTab->document->characterCount() - 1)));
+        }
+        anchorPosition = cursor.position();
+        if (cursor.hasSelection()) {
+            selectionStart =
+                qMin(cursor.anchor(), cursor.position());
+            selectionEnd =
+                qMax(cursor.anchor(), cursor.position());
+        }
+    }
+    if (sourceTab) {
+        if (!sourceTab->filePath.isEmpty()
+            && QFileInfo::exists(sourceTab->filePath)) {
+            sourceUrl =
+                QUrl::fromLocalFile(sourceTab->filePath);
+            sourceName =
+                QFileInfo(sourceTab->filePath).fileName();
+        } else if (sourceTab == anchorTab) {
+            const QString inboxDirectory =
+                QDir(
+                    m_extensionRuntime->dataDirectoryFor(id))
+                    .filePath(QStringLiteral("inbox"));
+            QDir().mkpath(inboxDirectory);
+            auto* snapshot = new QTemporaryFile(
+                QDir(inboxDirectory).filePath(
+                    QStringLiteral("document-XXXXXX.md")),
+                this);
+            snapshot->setAutoRemove(true);
+            if (snapshot->open()) {
+                snapshot->write(
+                    sourceTab->document->toPlainText().toUtf8());
+                snapshot->flush();
+                snapshot->close();
+                sourceUrl =
+                    QUrl::fromLocalFile(snapshot->fileName());
+                sourceName = sourceTab->title.isEmpty()
+                    ? QStringLiteral("untitled.md")
+                    : sourceTab->title;
+            } else {
+                snapshot->deleteLater();
+            }
+        }
+    }
+
+    const int index = addDocumentTab(
+        QString(), QString(), extension->name, false,
+        DocumentTabType::WebExtension, QString(), false, id);
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab) {
+        return -1;
+    }
+    auto* page = new WebExtensionPage(
+        extension->id,
+        extension->name,
+        m_extensionRuntime->entryUrl(extension->id),
+        extension->directory,
+        m_extensionRuntime->dataDirectoryFor(extension->id),
+        extension->permissions,
+        m_workspaceLayout->parentWidget(),
+        sourceUrl,
+        sourceName,
+        commandId,
+        anchorPosition,
+        selectionStart,
+        selectionEnd);
+    page->hide();
+    m_workspaceLayout->addWidget(page, 0, 0);
+    m_extensionPages.insert(tab->id, page);
+    connect(
+        page, &WebExtensionPage::titleChanged,
+        this, [this, tabId = tab->id](const QString& title) {
+            const int index =
+                m_documentWorkspace->indexOfId(tabId);
+            if (index < 0) {
+                return;
+            }
+            m_documentWorkspace->at(index)->title = title;
+            m_documentTabsController->updateTab(index);
+            updateToolbarDocumentName();
+            updateWindowTitle();
+        });
+    connect(
+        page, &WebExtensionPage::markdownInsertionRequested,
+        this, [this, anchorTabId](const QString& markdown) {
+            insertExtensionMarkdown(anchorTabId, markdown);
+        });
+    connect(
+        page, &WebExtensionPage::documentReplacementRequested,
+        this,
+        [this, anchorTabId](
+            int start,
+            int end,
+            const QString& hash,
+            const QString& replacement) {
+            replaceExtensionDocumentRange(
+                anchorTabId, start, end, hash, replacement);
+        });
+    connect(
+        page, &WebExtensionPage::statusMessage,
+        this, [this](const QString& message) {
+            statusBar()->showMessage(message, 4000);
+        });
+    m_documentTabsController->selectTab(index);
+    return index;
+}
+
+int MarkdownEditorWindow::openOfficeDocument(
+    const QString& filePath)
+{
+    if (!m_extensionRuntime || !m_workspaceLayout
+        || filePath.isEmpty()) {
+        return -1;
+    }
+    const QFileInfo fileInfo(filePath);
+    const QString absolutePath =
+        fileInfo.canonicalFilePath().isEmpty()
+        ? fileInfo.absoluteFilePath()
+        : fileInfo.canonicalFilePath();
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        const DocumentTab* tab =
+            m_documentWorkspace->at(index);
+        if (tab
+            && tab->type == DocumentTabType::OfficeDocument
+            && QFileInfo(tab->filePath).absoluteFilePath()
+                == absolutePath) {
+            m_documentTabsController->selectTab(index);
+            return index;
+        }
+    }
+
+    QString error;
+    m_extensionRuntime->refresh(&error);
+    const Nebula::Extensions::Extension* extension =
+        m_extensionRuntime->find(QStringLiteral("nebula-office"));
+    if (!extension || !extension->enabled) {
+        statusBar()->showMessage(
+            error.isEmpty()
+                ? tr("Office Preview 插件不可用。")
+                : error,
+            4500);
+        return -1;
+    }
+
+    quint64 anchorTabId = 0;
+    const DocumentTab* current =
+        m_documentWorkspace->at(
+            m_documentWorkspace->currentIndex());
+    if (current
+        && current->type == DocumentTabType::Markdown) {
+        anchorTabId = current->id;
+    } else {
+        for (int index = m_documentWorkspace->count() - 1;
+             index >= 0; --index) {
+            const DocumentTab* tab =
+                m_documentWorkspace->at(index);
+            if (tab
+                && tab->type == DocumentTabType::Markdown) {
+                anchorTabId = tab->id;
+                break;
+            }
+        }
+    }
+
+    const int index = addDocumentTab(
+        QString(), absolutePath, fileInfo.fileName(), false,
+        DocumentTabType::OfficeDocument, QString(), false,
+        extension->id);
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab) {
+        return -1;
+    }
+    auto* page = new WebExtensionPage(
+        extension->id,
+        extension->name,
+        m_extensionRuntime->entryUrl(extension->id),
+        extension->directory,
+        m_extensionRuntime->dataDirectoryFor(extension->id),
+        extension->permissions,
+        m_workspaceLayout->parentWidget(),
+        QUrl::fromLocalFile(absolutePath),
+        fileInfo.fileName());
+    page->hide();
+    m_workspaceLayout->addWidget(page, 0, 0);
+    m_extensionPages.insert(tab->id, page);
+    connect(
+        page, &WebExtensionPage::markdownInsertionRequested,
+        this, [this, anchorTabId](const QString& markdown) {
+            insertExtensionMarkdown(anchorTabId, markdown);
+        });
+    connect(
+        page, &WebExtensionPage::statusMessage,
+        this, [this](const QString& message) {
+            statusBar()->showMessage(message, 4000);
+        });
+    m_documentTabsController->selectTab(index);
+    statusBar()->showMessage(
+        tr("正在使用 Office Preview 打开 %1")
+            .arg(fileInfo.fileName()),
+        3000);
+    return index;
+}
+
+int MarkdownEditorWindow::openPluginDocument(
+    const QString& extensionId,
+    const QString& filePath)
+{
+    if (!m_extensionRuntime || !m_workspaceLayout
+        || extensionId.isEmpty() || filePath.isEmpty()) {
+        return -1;
+    }
+    const QFileInfo fileInfo(filePath);
+    const QString absolutePath =
+        fileInfo.canonicalFilePath().isEmpty()
+        ? fileInfo.absoluteFilePath()
+        : fileInfo.canonicalFilePath();
+    for (int index = 0;
+         index < m_documentWorkspace->count(); ++index) {
+        const DocumentTab* tab =
+            m_documentWorkspace->at(index);
+        if (tab
+            && tab->type == DocumentTabType::PluginDocument
+            && tab->extensionId == extensionId
+            && QFileInfo(tab->filePath).absoluteFilePath()
+                == absolutePath) {
+            m_documentTabsController->selectTab(index);
+            return index;
+        }
+    }
+
+    QString error;
+    m_extensionRuntime->refresh(&error);
+    const Nebula::Extensions::Extension* extension =
+        m_extensionRuntime->find(extensionId);
+    if (!extension || !extension->enabled) {
+        statusBar()->showMessage(
+            error.isEmpty()
+                ? tr("插件不可用：%1").arg(extensionId)
+                : error,
+            4500);
+        return -1;
+    }
+
+    quint64 anchorTabId = 0;
+    for (int index = m_documentWorkspace->count() - 1;
+         index >= 0; --index) {
+        const DocumentTab* tab =
+            m_documentWorkspace->at(index);
+        if (tab
+            && tab->type == DocumentTabType::Markdown) {
+            anchorTabId = tab->id;
+            break;
+        }
+    }
+
+    const int index = addDocumentTab(
+        QString(), absolutePath, fileInfo.fileName(), false,
+        DocumentTabType::PluginDocument, QString(), false,
+        extension->id);
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab) {
+        return -1;
+    }
+    auto* page = new WebExtensionPage(
+        extension->id,
+        extension->name,
+        m_extensionRuntime->entryUrl(extension->id),
+        extension->directory,
+        m_extensionRuntime->dataDirectoryFor(extension->id),
+        extension->permissions,
+        m_workspaceLayout->parentWidget(),
+        QUrl::fromLocalFile(absolutePath),
+        fileInfo.fileName());
+    page->hide();
+    m_workspaceLayout->addWidget(page, 0, 0);
+    m_extensionPages.insert(tab->id, page);
+    connect(
+        page, &WebExtensionPage::markdownInsertionRequested,
+        this, [this, anchorTabId](const QString& markdown) {
+            insertExtensionMarkdown(anchorTabId, markdown);
+        });
+    connect(
+        page, &WebExtensionPage::documentReplacementRequested,
+        this,
+        [this, anchorTabId](
+            int start,
+            int end,
+            const QString& hash,
+            const QString& replacement) {
+            replaceExtensionDocumentRange(
+                anchorTabId, start, end, hash, replacement);
+        });
+    connect(
+        page, &WebExtensionPage::statusMessage,
+        this, [this](const QString& message) {
+            statusBar()->showMessage(message, 4000);
+        });
+    m_documentTabsController->selectTab(index);
+    return index;
+}
+
+void MarkdownEditorWindow::insertExtensionMarkdown(
+    quint64 anchorTabId,
+    const QString& markdown)
+{
+    int target = m_documentWorkspace->indexOfId(anchorTabId);
+    if (target < 0
+        || !m_documentWorkspace->at(target)
+        || m_documentWorkspace->at(target)->type
+            != DocumentTabType::Markdown) {
+        target = -1;
+        for (int index = 0;
+             index < m_documentWorkspace->count(); ++index) {
+            if (m_documentWorkspace->at(index)->type
+                == DocumentTabType::Markdown) {
+                target = index;
+                break;
+            }
+        }
+    }
+    if (target < 0) {
+        QApplication::clipboard()->setText(markdown);
+        statusBar()->showMessage(
+            tr("没有可插入的 Markdown 文档，内容已复制到剪贴板。"),
+            4000);
+        return;
+    }
+    m_documentTabsController->selectTab(target);
+    QTextCursor cursor = m_editor->textCursor();
+    cursor.insertText(markdown);
+    m_editor->setTextCursor(cursor);
+    m_editor->setFocus();
+    statusBar()->showMessage(
+        tr("插件内容已插入 Markdown 文档。"), 2500);
+}
+
+void MarkdownEditorWindow::replaceExtensionDocumentRange(
+    quint64 anchorTabId,
+    int start,
+    int end,
+    const QString& expectedSha256,
+    const QString& replacement)
+{
+    const int target = m_documentWorkspace->indexOfId(anchorTabId);
+    DocumentTab* tab = m_documentWorkspace->at(target);
+    if (!tab || tab->type != DocumentTabType::Markdown) {
+        statusBar()->showMessage(
+            tr("插件关联的 Markdown 文档已经关闭，无法替换。"),
+            4000);
+        return;
+    }
+    const int maximum = qMax(
+        0, tab->document->characterCount() - 1);
+    if (start < 0 || end < start || end > maximum) {
+        statusBar()->showMessage(
+            tr("插件提交的替换范围无效。"), 4000);
+        return;
+    }
+    QTextCursor range(tab->document);
+    range.setPosition(start);
+    range.setPosition(end, QTextCursor::KeepAnchor);
+    QString current = range.selectedText();
+    current.replace(
+        QChar::ParagraphSeparator, QLatin1Char('\n'));
+    current.replace(
+        QChar::LineSeparator, QLatin1Char('\n'));
+    const QString actualHash = QString::fromLatin1(
+        QCryptographicHash::hash(
+            current.toUtf8(), QCryptographicHash::Sha256)
+            .toHex());
+    if (actualHash != expectedSha256.toLower()) {
+        statusBar()->showMessage(
+            tr("Markdown 原文已经变化，已拒绝插件的过期替换。"),
+            4500);
+        return;
+    }
+    range.insertText(replacement);
+    tab->dirty = true;
+    if (target == m_documentWorkspace->currentIndex()) {
+        m_editor->setTextCursor(range);
+    }
+    m_documentTabsController->updateTab(target);
+    updateWindowTitle();
+    updateDocumentStatus();
+    statusBar()->showMessage(
+        tr("插件已替换 Markdown 原选区。"), 3000);
 }
 
 QStringList MarkdownEditorWindow::notebookRootPaths() const

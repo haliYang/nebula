@@ -1,5 +1,7 @@
 #include "MarkdownTextEdit.h"
 
+#include <QImage>
+#include <QMimeData>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTextBlock>
@@ -50,6 +52,20 @@ MarkdownTextEdit::MarkdownTextEdit(QWidget* parent)
 
     updateLineNumberAreaWidth();
     highlightCurrentLine();
+}
+
+void MarkdownTextEdit::insertFromMimeData(
+    const QMimeData* source)
+{
+    if (source && source->hasImage() && !source->hasText()) {
+        const QImage image =
+            qvariant_cast<QImage>(source->imageData());
+        if (!image.isNull()) {
+            emit imagePasteRequested(image);
+            return;
+        }
+    }
+    QPlainTextEdit::insertFromMimeData(source);
 }
 
 int MarkdownTextEdit::lineNumberAreaWidth() const

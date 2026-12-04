@@ -7,6 +7,7 @@
 struct DocumentSessionTab {
     QString type;
     QString conversationId;
+    QString extensionId;
     QString title;
     QString filePath;
     QString content;

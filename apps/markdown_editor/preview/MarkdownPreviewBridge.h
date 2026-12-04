@@ -38,6 +38,11 @@ public slots:
         emit documentLinkActivated(target);
     }
 
+    void openTableEditor(int tableIndex)
+    {
+        emit tableEditorRequested(tableIndex);
+    }
+
     void reportCurrentHeading(int headingIndex)
     {
         emit currentHeadingChanged(headingIndex);
@@ -57,4 +62,5 @@ signals:
     void morePreviewContentRequested();
     void wikiLinkActivated(const QString& target);
     void documentLinkActivated(const QString& target);
+    void tableEditorRequested(int tableIndex);
 };

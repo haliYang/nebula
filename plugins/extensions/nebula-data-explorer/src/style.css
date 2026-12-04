@@ -1,0 +1,108 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --surface: #f5f7fb;
+  --panel: #ffffff;
+  --panel-alt: #eef2f7;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: rgba(31, 41, 55, .14);
+  --accent: #0f766e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #11151d;
+    --panel: #181e29;
+    --panel-alt: #202736;
+    --text: #e8edf7;
+    --muted: #9aa7b8;
+    --border: rgba(203, 213, 225, .16);
+    --accent: #2dd4bf;
+  }
+}
+* { box-sizing: border-box; }
+html, body, .shell { width: 100%; height: 100%; margin: 0; }
+body { overflow: hidden; background: var(--surface); color: var(--text); }
+.shell { display: grid; grid-template-rows: 42px minmax(0, 1fr); }
+.toolbar {
+  display: flex; align-items: center; gap: 8px; padding: 6px 11px;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+}
+.toolbar strong { white-space: nowrap; }
+.spacer { flex: 1; }
+.status, .muted, .placeholder { color: var(--muted); font-size: 12px; }
+.status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status[data-error="true"] { color: #ef4444; }
+button, select, input[type="search"] {
+  height: 29px; padding: 0 9px; border: 1px solid var(--border);
+  border-radius: 6px; background: transparent; color: var(--text);
+}
+button { cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+input[type="search"] { min-width: 150px; flex: 0 1 230px; }
+.hidden { display: none !important; }
+.workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+  min-height: 0;
+}
+.data-panel {
+  display: grid; grid-template-rows: 38px minmax(0, 1fr);
+  min-width: 0; min-height: 0; border-right: 1px solid var(--border);
+}
+.table-header {
+  display: flex; align-items: center; gap: 9px; padding: 5px 10px;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+}
+.table-header > span:first-child { font-size: 13px; font-weight: 600; }
+.table-scroll { overflow: auto; min-height: 0; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+thead th {
+  position: sticky; top: 0; z-index: 1; padding: 7px 9px;
+  border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  background: var(--panel-alt); text-align: left; white-space: nowrap;
+  cursor: pointer;
+}
+tbody th, tbody td {
+  max-width: 360px; padding: 6px 9px; overflow: hidden;
+  border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  text-overflow: ellipsis; white-space: nowrap;
+}
+tbody tr:hover { background: var(--panel); }
+.row-index { width: 52px; color: var(--muted); text-align: right; }
+.table-note, .table-placeholder {
+  padding: 20px !important; color: var(--muted); text-align: center;
+}
+.insights { overflow: auto; min-height: 0; background: var(--panel); }
+.insight-section {
+  display: flex; flex-direction: column; gap: 9px; padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.insight-section > header {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+  font-weight: 600;
+}
+.insight-section > header select { margin-left: auto; height: 27px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 7px; }
+.stat-card {
+  display: flex; flex-direction: column; gap: 3px; padding: 9px;
+  border: 1px solid var(--border); border-radius: 7px;
+  background: var(--panel-alt); font-size: 11px;
+}
+.stat-card strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.stat-card span { color: var(--muted); }
+.controls { display: grid; grid-template-columns: 1fr 1fr 85px; gap: 6px; }
+.controls select { min-width: 0; width: 100%; }
+.group-result { max-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
+.group-result .placeholder { display: block; padding: 14px; text-align: center; }
+.group-result table { font-size: 11px; }
+.group-result thead th { cursor: default; }
+.chart-section > header span { margin-right: auto; }
+.chart {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 190px; overflow: auto; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface);
+}
+.chart svg { display: block; width: 100%; height: auto; }
+.chart-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chart-actions button { flex: 1; }

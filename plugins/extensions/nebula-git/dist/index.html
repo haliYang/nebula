@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Git History</title>
+  <script type="module" crossorigin src="./assets/index-DEq4OMnl.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-77ElCfsm.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="toolbar">
+      <strong>Git 文档历史</strong>
+      <span id="fileLabel" class="muted"></span>
+      <span id="status" class="status">正在检测仓库…</span>
+      <span class="spacer"></span>
+      <button id="working" type="button">未提交改动</button>
+      <button id="refresh" type="button">刷新</button>
+    </header>
+    <section class="workspace">
+      <aside class="history-pane">
+        <div class="pane-title">
+          <span>提交历史</span>
+          <span id="commitCount" class="muted"></span>
+        </div>
+        <div id="commits" class="commits"></div>
+      </aside>
+      <section class="detail-pane">
+        <header class="detail-toolbar">
+          <div id="commitTitle" class="commit-title">选择一条提交</div>
+          <span class="spacer"></span>
+          <button id="restore" type="button" disabled>另存历史版本</button>
+        </header>
+        <div id="diff" class="diff empty-diff">
+          <div class="empty-state">
+            <strong>浏览文档历史</strong>
+            <span>选择左侧提交查看差异；恢复时会另存为新文件，不覆盖当前文档。</span>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

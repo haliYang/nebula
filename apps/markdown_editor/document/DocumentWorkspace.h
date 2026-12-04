@@ -28,6 +28,9 @@ public:
         Video,
         AiConversation,
         AiExtensions,
+        WebExtension,
+        OfficeDocument,
+        PluginDocument,
         RelationshipGraph,
         Settings
     };
@@ -40,6 +43,7 @@ public:
         StructuredDataHighlighter* structuredHighlighter = nullptr;
         Type type = Type::Markdown;
         QString conversationId;
+        QString extensionId;
         QString filePath;
         QString savedContent;
         QString title;
@@ -63,7 +67,8 @@ public:
             Type type,
             const QString& conversationId,
             bool loading,
-            const QFont& font);
+            const QFont& font,
+            const QString& extensionId = QString());
     void removeAt(int index);
     void clear();
     Tab* resetTab(int index, const QFont& font);

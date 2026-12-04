@@ -3,8 +3,13 @@
 #include <QColor>
 #include <QPlainTextEdit>
 
+class QImage;
+class QMimeData;
+
 class MarkdownTextEdit : public QPlainTextEdit
 {
+    Q_OBJECT
+
 public:
     explicit MarkdownTextEdit(QWidget* parent = nullptr);
 
@@ -17,7 +22,11 @@ public:
     int currentLineNumber() const;
     int currentColumnNumber() const;
 
+signals:
+    void imagePasteRequested(const QImage& image);
+
 protected:
+    void insertFromMimeData(const QMimeData* source) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:

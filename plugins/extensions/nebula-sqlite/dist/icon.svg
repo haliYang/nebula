@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="5" y="5" width="54" height="54" rx="14" fill="#0891b2"/>
+  <ellipse cx="32" cy="18" rx="16" ry="7" fill="none" stroke="#fff" stroke-width="3"/>
+  <path d="M16 18v14c0 3.9 7.2 7 16 7s16-3.1 16-7V18M16 32v14c0 3.9 7.2 7 16 7s16-3.1 16-7V32" fill="none" stroke="#fff" stroke-width="3"/>
+</svg>

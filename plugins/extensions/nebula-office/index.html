@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob: qrc:; script-src 'self' 'unsafe-inline' qrc:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:">
+  <title>Office Preview</title>
+</head>
+<body>
+  <div id="app">
+    <header class="toolbar">
+      <strong>Office Preview</strong>
+      <span id="fileName" class="file-name">未选择文件</span>
+      <span class="spacer"></span>
+      <span id="status" class="status">就绪</span>
+      <label class="zoom">缩放
+        <input id="zoom" type="range" min="70" max="180" value="100">
+        <span id="zoomValue">100%</span>
+      </label>
+      <button id="open">打开文档</button>
+      <input id="file" type="file"
+             accept=".docx,.xlsx,.csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+    </header>
+    <main id="viewport">
+      <section id="empty" class="empty">
+        <h1>Office 只读预览</h1>
+        <p>支持 Word `.docx`、Excel `.xlsx` 和 `.csv`。</p>
+        <p>文件仅在本地沙箱中解析，不会上传。</p>
+        <button id="emptyOpen">选择本地文档</button>
+      </section>
+      <section id="spreadsheet" class="spreadsheet hidden">
+        <nav id="sheets" class="sheets"></nav>
+        <div class="table-wrap">
+          <table id="sheetTable"></table>
+        </div>
+        <button id="moreRows" class="more-rows hidden">显示更多行</button>
+      </section>
+      <article id="docx" class="docx hidden"></article>
+    </main>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

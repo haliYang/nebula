@@ -295,10 +295,27 @@ Nebula::ProviderRuntime   ChatCore + PluginHost，插件优先的统一请求入
 - `Nebula::ToolHost`：进程隔离 JSON-RPC 工具插件，包含请求 ID 校验和超时终止。
 - `Nebula::McpRuntime`：本地 stdio MCP Server 配置、连接、工具发现和手动调用。
 - `Nebula::SkillMarket`：静态 Skill 索引、下载和 SHA-256 校验。
+- `Nebula::ExtensionRuntime`：沙箱 Web 插件的发现、安装、更新、启停和卸载。
+- `Nebula::ExtensionMarket`：扩展市场索引、下载和 SHA-256 校验。
+- `plugins/extensions/nebula-excalidraw/`：基于官方 Excalidraw 0.18.1 的离线
+  官方适配插件。
+- `plugins/extensions/nebula-office/`：离线只读 Word、Excel 和 CSV 文档预览插件。
+- `plugins/extensions/nebula-mermaid/`：Mermaid 图表编辑器。
+- `plugins/extensions/nebula-table/`：Markdown 表格编辑器。
+- `plugins/extensions/nebula-markmap/`：Markdown 思维导图插件。
+- `plugins/extensions/nebula-kanban/`：Markdown 任务看板插件。
+- `plugins/extensions/nebula-sqlite/`：离线只读 SQLite 数据库查看插件。
+- `plugins/extensions/nebula-marp/`：Marp Slides 幻灯片预览与 HTML 导出插件。
+- `plugins/extensions/nebula-image/`：图片矩形、箭头、画笔和文字标注插件。
+- `plugins/extensions/nebula-calendar/`：月历和每日笔记插件。
+- `plugins/extensions/nebula-structured/`：JSON、YAML、TOML 图形化编辑插件。
+- `plugins/extensions/nebula-data-explorer/`：CSV、Excel 和 JSON 数据分析插件。
+- `plugins/extensions/nebula-git/`：当前文档 Git 历史、差异和版本另存插件。
 
 Tool 协议见 [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)。
 MCP 配置与安全边界见 [MCP 扩展](docs/MCP.md)。
 Skill 市场与包格式见 [Skill 市场](docs/SKILL_MARKET.md)。
+Web 插件协议、权限、市场与包格式见 [Nebula Web 扩展](docs/EXTENSIONS.md)。
 Skill 参考文件与按需读取见
 [Skill References 与资源](docs/SKILL_REFERENCES.md)。
 文档 Skill 的交互、范围与写回保护见
@@ -326,6 +343,8 @@ Skill 参考文件与按需读取见
 | `modules/nebula_provider_runtime/` | 插件优先、内置客户端回退的统一请求层 |
 | `modules/nebula_skill_runtime/` | 本地和内置 Skill 发现、安装、启停与提示词上下文 |
 | `modules/nebula_skill_market/` | 静态 Skill 市场索引、下载和完整性校验 |
+| `modules/nebula_extension_runtime/` | 沙箱 Web 插件发现、安装、更新与权限元数据 |
+| `modules/nebula_extension_market/` | Web 插件市场索引、下载与完整性校验 |
 | `modules/nebula_relationship_graph/` | Markdown Wiki 链接与关系图谱解析 |
 | `plugins/provider_openai_compatible/` | OpenAI-compatible 动态 Provider 插件 |
 | `plugins/markdown_md4c/` | md4c Markdown HTML 动态渲染插件 |
@@ -378,10 +397,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 `
 - [进程隔离 Tool 插件](docs/TOOL_PLUGINS.md)
 - [MCP 扩展](docs/MCP.md)
 - [Skill 市场](docs/SKILL_MARKET.md)
+- [Nebula Web 扩展](docs/EXTENSIONS.md)
 - [Skill References 与资源](docs/SKILL_REFERENCES.md)
 - [在 Markdown 文档中使用 Skill](docs/DOCUMENT_SKILLS.md)
 - [应用自动更新](docs/UPDATE_SYSTEM.md)
 - [反链与出链关系面板](docs/BACKLINKS_OUTLINKS.md)
+- [选中文本翻译](docs/SELECTION_TRANSLATION.md)
 - [第三方组件与许可证](THIRD_PARTY_NOTICES.md)
 
 当前版本包含本地 stdio MCP，但仍不包含 HTTP/SSE MCP、代码工作区索引、

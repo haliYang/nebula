@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' data: blob: qrc:; script-src 'self' 'unsafe-inline' qrc:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: qrc:; connect-src 'none'">
+  <title>Nebula Canvas</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --surface: #f7f8fb;
+      --panel: rgba(255, 255, 255, .92);
+      --text: #202632;
+      --muted: #697386;
+      --border: rgba(30, 41, 59, .14);
+      --accent: #3b82f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #11151d;
+        --panel: rgba(24, 30, 41, .94);
+        --text: #e9eef8;
+        --muted: #9aa7b8;
+        --border: rgba(203, 213, 225, .16);
+        --accent: #6da8ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--surface);
+      color: var(--text);
+      font: 13px/1.4 "Segoe UI", sans-serif;
+    }
+    body {
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+    .toolbar .spacer { flex: 1; }
+    label {
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+      color: var(--muted);
+    }
+    input[type="color"] {
+      width: 34px;
+      height: 28px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: transparent;
+    }
+    input[type="range"] { width: 96px; accent-color: var(--accent); }
+    button {
+      height: 30px;
+      padding: 0 11px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+    .canvas-wrap {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .hint {
+      position: absolute;
+      left: 16px;
+      bottom: 14px;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      background: var(--panel);
+      pointer-events: none;
+    }
+    .status {
+      min-width: 100px;
+      color: var(--muted);
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <label>颜色 <input id="color" type="color" value="#3b82f6"></label>
+    <label>粗细 <input id="width" type="range" min="1" max="24" value="4"></label>
+    <button id="clear">清空</button>
+    <span class="spacer"></span>
+    <span id="status" class="status">就绪</span>
+    <button id="copy">复制 SVG</button>
+    <button id="save">保存 SVG</button>
+    <button id="insert" class="primary">插入 Markdown</button>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="canvas"></canvas>
+    <div class="hint">按住鼠标拖动即可绘制</div>
+  </div>
+
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script>
+    (() => {
+      const canvas = document.getElementById("canvas");
+      const context = canvas.getContext("2d");
+      const colorInput = document.getElementById("color");
+      const widthInput = document.getElementById("width");
+      const status = document.getElementById("status");
+      const strokes = [];
+      let activeStroke = null;
+      let bridge = null;
+
+      if (window.qt && qt.webChannelTransport
+          && typeof QWebChannel === "function") {
+        new QWebChannel(qt.webChannelTransport, channel => {
+          bridge = channel.objects.nebula || null;
+          window.nebula = bridge;
+        });
+      }
+
+      function resize() {
+        const ratio = Math.max(1, window.devicePixelRatio || 1);
+        const rect = canvas.getBoundingClientRect();
+        const snapshot = canvas.width > 0
+          ? context.getImageData(0, 0, canvas.width, canvas.height)
+          : null;
+        canvas.width = Math.max(1, Math.floor(rect.width * ratio));
+        canvas.height = Math.max(1, Math.floor(rect.height * ratio));
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        if (snapshot) {
+          context.putImageData(snapshot, 0, 0);
+        }
+        redraw();
+      }
+
+      function pointer(event) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top
+        };
+      }
+
+      function drawStroke(stroke) {
+        if (!stroke.points.length) return;
+        context.strokeStyle = stroke.color;
+        context.lineWidth = stroke.width;
+        context.beginPath();
+        context.moveTo(stroke.points[0].x, stroke.points[0].y);
+        for (let index = 1; index < stroke.points.length; index += 1) {
+          context.lineTo(stroke.points[index].x, stroke.points[index].y);
+        }
+        if (stroke.points.length === 1) {
+          context.lineTo(
+            stroke.points[0].x + 0.1,
+            stroke.points[0].y + 0.1);
+        }
+        context.stroke();
+      }
+
+      function redraw() {
+        const rect = canvas.getBoundingClientRect();
+        context.clearRect(0, 0, rect.width, rect.height);
+        for (const stroke of strokes) drawStroke(stroke);
+        if (activeStroke) drawStroke(activeStroke);
+      }
+
+      function svgText() {
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.max(1, Math.round(rect.width));
+        const height = Math.max(1, Math.round(rect.height));
+        const paths = strokes.map(stroke => {
+          const points = stroke.points
+            .map(point => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+            .join(" ");
+          return `<polyline points="${points}" fill="none" stroke="${stroke.color}" stroke-width="${stroke.width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }).join("");
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths}</svg>`;
+      }
+
+      function notify(message) {
+        status.textContent = message;
+        window.clearTimeout(notify.timer);
+        notify.timer = window.setTimeout(() => {
+          status.textContent = `${strokes.length} 条路径`;
+        }, 2200);
+      }
+
+      function svgBase64() {
+        const bytes = new TextEncoder().encode(svgText());
+        let binary = "";
+        bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+        return btoa(binary);
+      }
+
+      canvas.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        canvas.setPointerCapture(event.pointerId);
+        activeStroke = {
+          color: colorInput.value,
+          width: Number(widthInput.value),
+          points: [pointer(event)]
+        };
+      });
+      canvas.addEventListener("pointermove", event => {
+        if (!activeStroke) return;
+        activeStroke.points.push(pointer(event));
+        redraw();
+      });
+      canvas.addEventListener("pointerup", event => {
+        if (!activeStroke) return;
+        canvas.releasePointerCapture(event.pointerId);
+        strokes.push(activeStroke);
+        activeStroke = null;
+        redraw();
+        notify(`已添加第 ${strokes.length} 条路径`);
+      });
+      canvas.addEventListener("pointercancel", () => {
+        activeStroke = null;
+        redraw();
+      });
+
+      document.getElementById("clear").addEventListener("click", () => {
+        strokes.length = 0;
+        activeStroke = null;
+        redraw();
+        notify("画布已清空");
+      });
+      document.getElementById("copy").addEventListener("click", () => {
+        if (window.nebula) {
+          window.nebula.copyText(svgText());
+          notify("SVG 已复制");
+        } else {
+          notify("宿主桥接尚未就绪");
+        }
+      });
+      document.getElementById("save").addEventListener("click", () => {
+        if (window.nebula) {
+          window.nebula.saveFile(
+            "nebula-canvas.svg",
+            "image/svg+xml",
+            svgBase64());
+          notify("已请求保存 SVG");
+        } else {
+          notify("宿主桥接尚未就绪");
+        }
+      });
+      document.getElementById("insert").addEventListener("click", () => {
+        if (window.nebula) {
+          window.nebula.insertMarkdown(
+            `![Nebula Canvas](data:image/svg+xml;base64,${svgBase64()})`);
+          notify("已请求插入 Markdown");
+        } else {
+          notify("宿主桥接尚未就绪");
+        }
+      });
+
+      window.addEventListener("resize", resize);
+      resize();
+      status.textContent = "就绪";
+    })();
+  </script>
+</body>
+</html>

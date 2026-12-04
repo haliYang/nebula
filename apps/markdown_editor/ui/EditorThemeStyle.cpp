@@ -153,6 +153,9 @@ EditorThemeStyle EditorThemeStyle::load()
     style.stylesheet.replace(
         QStringLiteral("@ROOT_BG@"), rootBackground);
     style.stylesheet.replace(
+        QStringLiteral("@BACKGROUND@"),
+        style.background.name());
+    style.stylesheet.replace(
         QStringLiteral("@TOOLBAR_BG@"), toolbarSurface);
     style.stylesheet.replace(
         QStringLiteral("@CHROME_BG@"), chromeSurface);

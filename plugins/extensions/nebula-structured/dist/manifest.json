@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-structured",
+  "name": "Structured Data Editor",
+  "version": "1.0.0",
+  "description": "图形化查看和编辑 JSON、YAML、TOML，并安全替换 Markdown 代码块。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "clipboard.write",
+    "file.save",
+    "plugin.storage",
+    "document.replace"
+  ],
+  "categories": ["JSON", "YAML", "TOML", "开发工具"],
+  "contributes": {
+    "fileTypes": [
+      { "extension": "yaml", "name": "YAML 文档" },
+      { "extension": "yml", "name": "YAML 文档" },
+      { "extension": "toml", "name": "TOML 文档" }
+    ],
+    "commands": [
+      {
+        "id": "open-structured-editor",
+        "label": "可视化编辑 JSON/YAML/TOML",
+        "contexts": ["markdown", "json", "plugin-document:nebula-structured"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-structured-editor" }
+    ]
+  }
+}

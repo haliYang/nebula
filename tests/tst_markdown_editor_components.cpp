@@ -5,6 +5,7 @@
 #include "app/SingleInstanceController.h"
 #include "HtmlHighlighter.h"
 #include "MarkdownHighlighter.h"
+#include "MarkdownTextEdit.h"
 #include "StructuredDataHighlighter.h"
 #include "document/DocumentSessionStore.h"
 #include "document/DocumentDropTarget.h"
@@ -15,6 +16,9 @@
 #include "document/TabNavigationHistory.h"
 #include "editor/MarkdownEditorCommands.h"
 #include "editor/WebEngineMarkdownEditor.h"
+#include "extensions/ExtensionMarketPage.h"
+#include "extensions/ExtensionBridge.h"
+#include "extensions/WebExtensionPage.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
 #include "notebooks/NewNoteDialog.h"
@@ -25,18 +29,24 @@
 #include "preview/PreviewThemeStyle.h"
 #include "preview/PreviewWebTheme.h"
 #include "preview/SafeMarkdownWebPage.h"
+#include "preview/WebPreviewController.h"
+#include "ui/ContentZoom.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
+#include "translation/SelectionTranslationController.h"
 #include "webengine_suite/WebEngineSuiteLoader.h"
 
 #include <nebula/markdown/MarkdownRenderer.h>
 #include <nebula/markdown/MarkdownRuntime.h>
+#include <nebula/extensions/ExtensionRuntime.h>
+#include <nebula/extensions/ExtensionMarket.h>
 #include <nebula/relationship_graph/RelationshipGraphViewPlugin.h>
 #include <nebula/skills/SkillRuntime.h>
 
 #include <QAction>
 #include <QActionGroup>
+#include <QBuffer>
 #include <QComboBox>
 #include <QColor>
 #include <QCoreApplication>
@@ -49,10 +59,13 @@
 #include <QJsonObject>
 #include <QMainWindow>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocalServer>
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWidget>
@@ -70,6 +83,7 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QTextDocument>
 
 #include <algorithm>
@@ -85,6 +99,12 @@
 #include <QWidgetAction>
 
 namespace {
+class ClipboardImageTextEdit final : public MarkdownTextEdit
+{
+public:
+    using MarkdownTextEdit::insertFromMimeData;
+};
+
 QTextCharFormat formatAt(
     QTextDocument* document, int blockNumber, int offset)
 {
@@ -100,6 +120,38 @@ QTextCharFormat formatAt(
         }
     }
     return result;
+}
+
+bool waitForWebCondition(
+    QWebEngineView* view,
+    const QString& script,
+    int timeoutMs = 8000)
+{
+    if (!view || !view->page()) {
+        return false;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeoutMs) {
+        bool inspected = false;
+        bool result = false;
+        view->page()->runJavaScript(
+            script,
+            [&inspected, &result](const QVariant& value) {
+                result = value.toBool();
+                inspected = true;
+            });
+        QElapsedTimer callbackTimer;
+        callbackTimer.start();
+        while (!inspected && callbackTimer.elapsed() < 1000) {
+            QTest::qWait(10);
+        }
+        if (inspected && result) {
+            return true;
+        }
+        QTest::qWait(80);
+    }
+    return false;
 }
 
 QByteArray minimalPdfDocument()
@@ -169,6 +221,23 @@ private slots:
     void loadsWebEngineSuitePlugin();
     void loadsPreviewResources();
     void lazilyCreatesWebEnginePreview();
+    void appliesDefaultContentZoom();
+    void reportsTextPreviewSelection();
+    void reportsWebPreviewSelection();
+    void rendersBase64ImagesInWebPreview();
+    void insertsClipboardImageWithoutHijackingRichText();
+    void opensTableEditorFromPreviewDoubleClick();
+    void loadsBuiltInWebExtension();
+    void loadsOfficialExcalidrawExtension();
+    void loadsOfficialOfficePreviewExtension();
+    void loadsOfficeWordDocument();
+    void loadsOfficeSpreadsheetDocument();
+    void controlsExtensionStorageAndReplacement();
+    void loadsMarkdownProductivityPlugins();
+    void loadsNewOfficialWebExtensions();
+    void loadsSqliteViewerExtension();
+    void readsSafeGitHistory();
+    void listsBuiltInWebExtensionForOpen();
     void loadsPreviewThemeStyle();
     void loadsEditorThemeStyle();
     void stylesDockSeparators();
@@ -201,6 +270,8 @@ private slots:
     void controlsDocumentTabs();
     void buildsDocumentActionMenu();
     void tracksTabNavigationHistory();
+    void showsSelectionTranslationPopup();
+    void showsSelectionTranslationPopupForPreview();
     void buildsEditorViewActions();
     void buildsFormattingToolbar();
     void loadsBuiltInSkillResources();
@@ -607,18 +678,18 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
     QVERIFY(document.contains(
         QStringLiteral("nebulaReplaceMarkdownContent")));
     QVERIFY(document.contains(QStringLiteral(
-        "max-width:900px!important")));
+        "max-width:780px!important")));
     QVERIFY(document.contains(QStringLiteral(
-        "padding:24px 40px 32px 40px!important")));
+        "padding:24px 56px 32px 56px!important")));
 
     const QString fast =
         PreviewDocumentBuilder::fastWebDocument(QString());
     QVERIFY(fast.contains(
         QStringLiteral("nebulaAppendMarkdownContent")));
     QVERIFY(fast.contains(QStringLiteral(
-        "max-width:900px!important")));
+        "max-width:780px!important")));
     QVERIFY(fast.contains(QStringLiteral(
-        "padding:24px 40px 32px 40px!important")));
+        "padding:24px 56px 32px 56px!important")));
 }
 
 void MarkdownEditorComponentsTest::lazilyCreatesWebEnginePreview()
@@ -634,6 +705,1086 @@ void MarkdownEditorComponentsTest::lazilyCreatesWebEnginePreview()
         coordinator.backend(),
         MarkdownRenderer::Backend::Md4c);
     QVERIFY(coordinator.widget()->findChild<QWebEngineView*>() == nullptr);
+}
+
+void MarkdownEditorComponentsTest::appliesDefaultContentZoom()
+{
+    QWidget parent;
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    WebPreviewController preview(&runtime, &parent);
+    auto* view = qobject_cast<QWebEngineView*>(
+        preview.view());
+    QVERIFY(view);
+    QCOMPARE(
+        view->zoomFactor(),
+        ContentZoom::kDefaultFactor);
+}
+
+void MarkdownEditorComponentsTest::reportsTextPreviewSelection()
+{
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(720, 520);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    PreviewCoordinator coordinator(&runtime, nullptr, &parent);
+    coordinator.widget()->setGeometry(parent.rect());
+    coordinator.widget()->show();
+    coordinator.renderRichTextFallback(
+        QStringLiteral("Hello Qt preview"),
+        MarkdownRenderer::RenderOptions{},
+        PreviewThemeStyle::load(true),
+        0.0);
+
+    auto* preview = coordinator.widget()->findChild<QTextBrowser*>(
+        QStringLiteral("MarkdownPreview"));
+    QVERIFY(preview);
+    QTextCursor selection =
+        preview->document()->find(QStringLiteral("Qt preview"));
+    QVERIFY(!selection.isNull());
+    preview->setTextCursor(selection);
+
+    QSignalSpy selectionSpy(
+        &coordinator,
+        &PreviewCoordinator::textSelectionChanged);
+    QMouseEvent release(
+        QEvent::MouseButtonRelease,
+        QPointF(20, 20),
+        Qt::LeftButton,
+        Qt::NoButton,
+        Qt::NoModifier);
+    QApplication::sendEvent(preview->viewport(), &release);
+    QTRY_COMPARE_WITH_TIMEOUT(selectionSpy.count(), 1, 1000);
+    const QList<QVariant> arguments = selectionSpy.takeFirst();
+    QCOMPARE(arguments.at(0).toString(), QStringLiteral("Qt preview"));
+    QVERIFY(!arguments.at(1).toPoint().isNull());
+}
+
+void MarkdownEditorComponentsTest::reportsWebPreviewSelection()
+{
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(720, 520);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    WebPreviewController preview(&runtime, &parent);
+    auto* view = qobject_cast<QWebEngineView*>(preview.view());
+    QVERIFY(view);
+    view->setGeometry(parent.rect());
+    view->show();
+
+    QSignalSpy readySpy(
+        &preview, &WebPreviewController::ready);
+    QSignalSpy selectionSpy(
+        &preview,
+        &WebPreviewController::textSelectionChanged);
+    preview.renderHtmlDocument(
+        QStringLiteral(
+            "<!doctype html><html><body>"
+            "<p id=\"selection\">Hello web preview</p>"
+            "</body></html>"),
+        QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(readySpy.count() > 0, 5000);
+
+    bool selected = false;
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const element=document.getElementById('selection');"
+            "if(!element){return false;}"
+            "const range=document.createRange();"
+            "range.selectNodeContents(element);"
+            "const selection=window.getSelection();"
+            "selection.removeAllRanges();"
+            "selection.addRange(range);"
+            "return selection.toString()==='Hello web preview';})()"),
+        [&selected](const QVariant& value) {
+            selected = value.toBool();
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(selected, 3000);
+
+    QMouseEvent release(
+        QEvent::MouseButtonRelease,
+        QPointF(20, 20),
+        Qt::LeftButton,
+        Qt::NoButton,
+        Qt::NoModifier);
+    QApplication::sendEvent(view, &release);
+    QTRY_COMPARE_WITH_TIMEOUT(selectionSpy.count(), 1, 3000);
+    const QList<QVariant> arguments = selectionSpy.takeFirst();
+    QCOMPARE(
+        arguments.at(0).toString(),
+        QStringLiteral("Hello web preview"));
+    QVERIFY(!arguments.at(1).toPoint().isNull());
+}
+
+void MarkdownEditorComponentsTest::rendersBase64ImagesInWebPreview()
+{
+    QImage image(4, 3, QImage::Format_ARGB32);
+    image.fill(Qt::red);
+    QByteArray imageBytes;
+    QBuffer buffer(&imageBytes);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+    const QString dataUrl =
+        QStringLiteral("data:image/png;base64,%1")
+            .arg(QString::fromLatin1(imageBytes.toBase64()));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(820, 560);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    PreviewCoordinator coordinator(&runtime, nullptr, &parent);
+    coordinator.widget()->setGeometry(parent.rect());
+    coordinator.widget()->show();
+    coordinator.setBackend(
+        MarkdownRenderer::Backend::WebEngine);
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+    coordinator.render(
+        QStringLiteral("![Embedded](%1)").arg(dataUrl),
+        options,
+        PreviewThemeStyle::load(false),
+        0.0,
+        PreviewContentType::Markdown);
+
+    auto* view = coordinator.widget()->findChild<QWebEngineView*>(
+        QStringLiteral("WebMarkdownPreview"));
+    QVERIFY(view);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "(()=>{const image=document.querySelector("
+            "'.markdown-content img');"
+            "return Boolean(image&&image.complete"
+            "&&image.naturalWidth===4&&image.naturalHeight===3);})()"),
+        12000));
+}
+
+void MarkdownEditorComponentsTest::
+    insertsClipboardImageWithoutHijackingRichText()
+{
+    ClipboardImageTextEdit editor;
+    QSignalSpy imageSpy(
+        &editor, &MarkdownTextEdit::imagePasteRequested);
+
+    QImage image(6, 4, QImage::Format_ARGB32);
+    image.fill(Qt::magenta);
+    QMimeData imageOnly;
+    imageOnly.setImageData(image);
+    editor.insertFromMimeData(&imageOnly);
+    QCOMPARE(imageSpy.count(), 1);
+    QCOMPARE(
+        qvariant_cast<QImage>(
+            imageSpy.takeFirst().at(0)).size(),
+        QSize(6, 4));
+    QVERIFY(editor.toPlainText().isEmpty());
+
+    QMimeData richContent;
+    richContent.setText(QStringLiteral("plain clipboard text"));
+    richContent.setHtml(
+        QStringLiteral("<b>rich clipboard text</b>"));
+    richContent.setImageData(image);
+    editor.insertFromMimeData(&richContent);
+    QCOMPARE(imageSpy.count(), 0);
+    QCOMPARE(
+        editor.toPlainText(),
+        QStringLiteral("plain clipboard text"));
+}
+
+void MarkdownEditorComponentsTest::
+    opensTableEditorFromPreviewDoubleClick()
+{
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(720, 520);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    WebPreviewController preview(&runtime, &parent);
+    auto* view = qobject_cast<QWebEngineView*>(preview.view());
+    QVERIFY(view);
+    view->setGeometry(parent.rect());
+    view->show();
+    QSignalSpy readySpy(
+        &preview, &WebPreviewController::ready);
+    QSignalSpy tableSpy(
+        &preview, &WebPreviewController::tableEditorRequested);
+    preview.renderHtmlDocument(
+        PreviewDocumentBuilder::webDocument(
+            QStringLiteral(
+                "<table><tbody><tr><td>Cell</td></tr></tbody></table>")),
+        QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(readySpy.count() > 0, 8000);
+    bool dispatched = false;
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const table=document.querySelector('table');"
+            "if(!table)return false;"
+            "table.dispatchEvent(new MouseEvent('dblclick',"
+            " {bubbles:true,cancelable:true}));"
+            "return true;})()"),
+        [&dispatched](const QVariant& value) {
+            dispatched = value.toBool();
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(dispatched, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(tableSpy.count(), 1, 3000);
+    QCOMPARE(tableSpy.takeFirst().at(0).toInt(), 0);
+}
+
+void MarkdownEditorComponentsTest::loadsBuiltInWebExtension()
+{
+    Nebula::Extensions::Runtime runtime(
+        QStringLiteral(":/markdown-editor/resources/extensions"),
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-canvas"));
+    QVERIFY(extension);
+    QCOMPARE(extension->name, QStringLiteral("Nebula Canvas"));
+    QVERIFY(extension->enabled);
+    QVERIFY(runtime.entryUrl(extension->id).isValid());
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions);
+    page.resize(720, 480);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QSignalSpy loaded(view, &QWebEngineView::loadFinished);
+    if (loaded.isEmpty()) {
+        QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 5000);
+    }
+    QVERIFY(loaded.takeLast().at(0).toBool());
+
+    bool inspected = false;
+    QString title;
+    view->page()->runJavaScript(
+        QStringLiteral("document.title"),
+        [&inspected, &title](const QVariant& value) {
+            title = value.toString();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QCOMPARE(title, QStringLiteral("Nebula Canvas"));
+
+    bool bridgeReady = false;
+    for (int attempt = 0; attempt < 20 && !bridgeReady; ++attempt) {
+        bool bridgeInspected = false;
+        bool bridgePresent = false;
+        view->page()->runJavaScript(
+            QStringLiteral(
+                "Boolean(window.nebula"
+                " && typeof window.nebula.saveFile === 'function')"),
+            [&bridgeInspected, &bridgePresent](
+                const QVariant& value) {
+                bridgePresent = value.toBool();
+                bridgeInspected = true;
+            });
+        QTRY_VERIFY_WITH_TIMEOUT(bridgeInspected, 1000);
+        bridgeReady = bridgePresent;
+        if (!bridgeReady) {
+            QTest::qWait(50);
+        }
+    }
+    QVERIFY(bridgeReady);
+}
+
+void MarkdownEditorComponentsTest::loadsOfficialExcalidrawExtension()
+{
+    const QString extensionDirectory =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-excalidraw/dist");
+    QVERIFY(QFileInfo::exists(
+        extensionDirectory + QStringLiteral("/manifest.json")));
+    Nebula::Extensions::Runtime runtime(
+        extensionDirectory,
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-excalidraw"));
+    QVERIFY(extension);
+    QCOMPARE(extension->version, QStringLiteral("0.18.1"));
+    QCOMPARE(extension->fileTypes.size(), 1);
+    QCOMPARE(
+        extension->fileTypes.at(0).extension,
+        QStringLiteral("excalidraw"));
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    QTemporaryDir sceneDirectory;
+    QVERIFY(sceneDirectory.isValid());
+    const QString scenePath = sceneDirectory.filePath(
+        QStringLiteral("opened.excalidraw"));
+    QFile sceneFile(scenePath);
+    QVERIFY(sceneFile.open(QIODevice::WriteOnly | QIODevice::Text));
+    sceneFile.write(
+        "{\"type\":\"excalidraw\",\"version\":2,"
+        "\"elements\":[],\"appState\":{},\"files\":{}}");
+    sceneFile.close();
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions,
+        nullptr,
+        QUrl::fromLocalFile(scenePath),
+        QStringLiteral("opened.excalidraw"));
+    page.resize(1024, 720);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QSignalSpy loaded(view, &QWebEngineView::loadFinished);
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 10000);
+    QVERIFY(loaded.takeLast().at(0).toBool());
+
+    bool pathInspected = false;
+    QString assetPath;
+    view->page()->runJavaScript(
+        QStringLiteral("window.location.href + '|' + window.EXCALIDRAW_ASSET_PATH"),
+        [&pathInspected, &assetPath](const QVariant& value) {
+            assetPath = value.toString();
+            pathInspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(pathInspected, 1000);
+    QVERIFY2(
+        assetPath.contains(QStringLiteral("nebula-extension://")),
+        qPrintable(assetPath));
+    bool mounted = false;
+    for (int attempt = 0; attempt < 40 && !mounted; ++attempt) {
+        bool inspected = false;
+        bool present = false;
+        view->page()->runJavaScript(
+            QStringLiteral(
+                "Boolean(document.querySelector('.excalidraw')"
+                " && window.nebula)"),
+            [&inspected, &present](const QVariant& value) {
+                present = value.toBool();
+                inspected = true;
+            });
+        QTRY_VERIFY_WITH_TIMEOUT(inspected, 1000);
+        mounted = present;
+        if (!mounted) {
+            QTest::qWait(100);
+        }
+    }
+    QVERIFY(mounted);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "document.querySelector('.status')?.innerText"
+            ".includes('已打开 opened.excalidraw')"),
+        5000));
+}
+
+void MarkdownEditorComponentsTest::loadsOfficialOfficePreviewExtension()
+{
+    const QString extensionDirectory =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-office/dist");
+    QVERIFY(QFileInfo::exists(
+        extensionDirectory + QStringLiteral("/manifest.json")));
+    Nebula::Extensions::Runtime runtime(
+        extensionDirectory,
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-office"));
+    QVERIFY(extension);
+
+    QTemporaryDir documentDirectory;
+    QVERIFY(documentDirectory.isValid());
+    const QString csvPath =
+        documentDirectory.filePath(QStringLiteral("sample.csv"));
+    QFile csv(csvPath);
+    QVERIFY(csv.open(QIODevice::WriteOnly | QIODevice::Text));
+    QVERIFY(csv.write("Name,Value\nAlpha,1\nBeta,2\n") > 0);
+    csv.close();
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions,
+        nullptr,
+        QUrl::fromLocalFile(csvPath),
+        QStringLiteral("sample.csv"));
+    page.resize(960, 640);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QSignalSpy loaded(view, &QWebEngineView::loadFinished);
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 8000);
+    QVERIFY(loaded.takeLast().at(0).toBool());
+
+    bool rendered = false;
+    for (int attempt = 0; attempt < 50 && !rendered; ++attempt) {
+        bool inspected = false;
+        bool present = false;
+        view->page()->runJavaScript(
+            QStringLiteral(
+                "Boolean(window.nebula"
+                " && window.nebula.documentUrl"
+                " && document.querySelectorAll("
+                "'#sheetTable tbody tr').length >= 2)"),
+            [&inspected, &present](const QVariant& value) {
+                present = value.toBool();
+                inspected = true;
+            });
+        QTRY_VERIFY_WITH_TIMEOUT(inspected, 1000);
+        rendered = present;
+        if (!rendered) {
+            QTest::qWait(100);
+        }
+    }
+    if (!rendered) {
+        QString diagnostic;
+        bool inspected = false;
+        view->page()->runJavaScript(
+            QStringLiteral(
+                "JSON.stringify({"
+                "text:document.body.innerText.slice(0,500),"
+                "size:window.nebula?.documentSize,"
+                "rows:document.querySelectorAll("
+                "'#sheetTable tbody tr').length})"),
+            [&diagnostic, &inspected](const QVariant& value) {
+                diagnostic = value.toString();
+                inspected = true;
+            });
+        QTRY_VERIFY_WITH_TIMEOUT(inspected, 1000);
+        QVERIFY2(rendered, qPrintable(diagnostic));
+    }
+}
+
+void MarkdownEditorComponentsTest::loadsOfficeWordDocument()
+{
+    const QString extensionDirectory =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-office/dist");
+    const QString documentPath =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral("/tests/fixtures/office/sample.docx");
+    QVERIFY(QFileInfo::exists(documentPath));
+    Nebula::Extensions::Runtime runtime(
+        extensionDirectory,
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-office"));
+    QVERIFY(extension);
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions,
+        nullptr,
+        QUrl::fromLocalFile(documentPath),
+        QStringLiteral("sample.docx"));
+    page.resize(960, 640);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "Boolean(document.querySelector('#docx .document-wrapper')"
+            " && document.querySelector('#docx').innerText"
+            ".includes('Hello Word from Nebula'))"),
+        10000));
+}
+
+void MarkdownEditorComponentsTest::loadsOfficeSpreadsheetDocument()
+{
+    const QString extensionDirectory =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-office/dist");
+    const QString documentPath =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral("/tests/fixtures/office/sample.xlsx");
+    QVERIFY(QFileInfo::exists(documentPath));
+    Nebula::Extensions::Runtime runtime(
+        extensionDirectory,
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-office"));
+    QVERIFY(extension);
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions,
+        nullptr,
+        QUrl::fromLocalFile(documentPath),
+        QStringLiteral("sample.xlsx"));
+    page.resize(960, 640);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "Boolean(document.querySelectorAll("
+            "'#sheetTable tbody tr').length >= 3"
+            " && document.getElementById('sheetTable').innerText"
+            ".includes('Alpha'))"),
+        10000));
+}
+
+void MarkdownEditorComponentsTest::
+    controlsExtensionStorageAndReplacement()
+{
+    QTemporaryDir storageDirectory;
+    QVERIFY(storageDirectory.isValid());
+    ExtensionBridge bridge({
+        QStringLiteral("plugin.storage"),
+        QStringLiteral("document.replace")
+    });
+    bridge.setStorageDirectory(storageDirectory.path());
+
+    QSignalSpy changedSpy(
+        &bridge, &ExtensionBridge::storageChanged);
+    bridge.writeStorage(
+        QStringLiteral("state.json"),
+        QString::fromLatin1(
+            QByteArrayLiteral("{\"value\":42}").toBase64()));
+    QTRY_COMPARE_WITH_TIMEOUT(changedSpy.count(), 1, 1000);
+    QVERIFY(changedSpy.takeFirst().at(1).toBool());
+    QVERIFY(QFileInfo::exists(
+        storageDirectory.filePath(QStringLiteral("state.json"))));
+
+    QSignalSpy readSpy(
+        &bridge, &ExtensionBridge::storageReadFinished);
+    bridge.readStorage(
+        QStringLiteral("read-1"),
+        QStringLiteral("state.json"));
+    QTRY_COMPARE_WITH_TIMEOUT(readSpy.count(), 1, 1000);
+    const QList<QVariant> readResult = readSpy.takeFirst();
+    QVERIFY(readResult.at(2).toString().isEmpty());
+    QCOMPARE(
+        QByteArray::fromBase64(
+            readResult.at(1).toString().toLatin1()),
+        QByteArrayLiteral("{\"value\":42}"));
+
+    QSignalSpy replaceSpy(
+        &bridge,
+        &ExtensionBridge::documentReplacementRequested);
+    bridge.replaceDocumentRange(
+        2, 7, QString(64, QLatin1Char('a')), "replacement");
+    QTRY_COMPARE_WITH_TIMEOUT(replaceSpy.count(), 1, 1000);
+    const QList<QVariant> replacement = replaceSpy.takeFirst();
+    QCOMPARE(replacement.at(0).toInt(), 2);
+    QCOMPARE(replacement.at(1).toInt(), 7);
+    QCOMPARE(
+        replacement.at(3).toString(),
+        QStringLiteral("replacement"));
+}
+
+void MarkdownEditorComponentsTest::
+    loadsMarkdownProductivityPlugins()
+{
+    Nebula::Extensions::Runtime runtime{
+        QString(), QString(), QString(), QString()};
+    for (const QString& id : {
+             QStringLiteral("nebula-mermaid"),
+             QStringLiteral("nebula-table"),
+             QStringLiteral("nebula-markmap"),
+             QStringLiteral("nebula-kanban")}) {
+        runtime.addBuiltInDirectory(
+            QStringLiteral(TEST_SOURCE_DIR)
+            + QStringLiteral("/plugins/extensions/")
+            + id + QStringLiteral("/dist"));
+    }
+    QVERIFY(runtime.refresh());
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto checkPlugin =
+        [&](const QString& id,
+            const QString& fileName,
+            const QString& content,
+            const QString& condition,
+            int anchorPosition = -1) {
+            const QString documentPath =
+                directory.filePath(fileName);
+            QFile file(documentPath);
+            if (!file.open(
+                    QIODevice::WriteOnly
+                    | QIODevice::Truncate
+                    | QIODevice::Text)) {
+                return false;
+            }
+            file.write(content.toUtf8());
+            file.close();
+            const Nebula::Extensions::Extension* extension =
+                runtime.find(id);
+            if (!extension) {
+                return false;
+            }
+            QTemporaryDir dataDirectory;
+            if (!dataDirectory.isValid()) {
+                return false;
+            }
+            WebExtensionPage page(
+                extension->id,
+                extension->name,
+                runtime.entryUrl(extension->id),
+                extension->directory,
+                dataDirectory.path(),
+                extension->permissions,
+                nullptr,
+                QUrl::fromLocalFile(documentPath),
+                fileName,
+                QString(),
+                anchorPosition);
+            page.resize(960, 640);
+            page.setAttribute(Qt::WA_DontShowOnScreen, true);
+            page.show();
+            auto* view = page.findChild<QWebEngineView*>(
+                QStringLiteral("ExtensionWebView"));
+            const bool passed = view
+                && waitForWebCondition(view, condition, 12000);
+            if (!passed && view) {
+                bool inspected = false;
+                QString diagnostic;
+                view->page()->runJavaScript(
+                    QStringLiteral(
+                        "JSON.stringify({"
+                        "text:document.body.innerText.slice(0,600),"
+                        "html:document.body.innerHTML.slice(0,600),"
+                        "anchor:window.nebula?.documentAnchorPosition,"
+                        "firstInput:document.querySelector("
+                        "'#grid input')?.value})"),
+                    [&inspected, &diagnostic](
+                        const QVariant& value) {
+                        diagnostic = value.toString();
+                        inspected = true;
+                    });
+                QElapsedTimer timer;
+                timer.start();
+                while (!inspected && timer.elapsed() < 1000) {
+                    QTest::qWait(10);
+                }
+                qInfo().noquote() << id << diagnostic;
+            }
+            return passed;
+        };
+
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-mermaid"),
+        QStringLiteral("diagram.mmd"),
+        QStringLiteral(
+            "flowchart LR\n A --> B\n"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#preview svg'))")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-table"),
+        QStringLiteral("table.md"),
+        QStringLiteral(
+            "| First | Value |\n| --- | --- |\n| Alpha | 1 |\n\n"
+            "| Second | Value |\n| --- | --- |\n| Beta | 2 |\n"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#grid input')"
+            " && document.querySelector('#grid input').value"
+            " === 'Second')"),
+        48));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-markmap"),
+        QStringLiteral("outline.md"),
+        QStringLiteral("# Root\n## Branch\n### Leaf\n"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#mindmap g'))")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-kanban"),
+        QStringLiteral("tasks.md"),
+        QStringLiteral(
+            "## 待处理\n- [ ] First\n\n"
+            "## 进行中\n- [>] Second\n\n"
+            "## 已完成\n- [x] Third\n"),
+        QStringLiteral(
+            "document.querySelectorAll('.card').length >= 3"
+            " && document.body.innerText.includes('Second')")));
+}
+
+void MarkdownEditorComponentsTest::loadsNewOfficialWebExtensions()
+{
+    Nebula::Extensions::Runtime runtime{
+        QString(), QString(), QString(), QString()};
+    const QStringList ids = {
+        QStringLiteral("nebula-marp"),
+        QStringLiteral("nebula-image"),
+        QStringLiteral("nebula-calendar"),
+        QStringLiteral("nebula-structured"),
+        QStringLiteral("nebula-data-explorer"),
+        QStringLiteral("nebula-git")
+    };
+    for (const QString& id : ids) {
+        runtime.addBuiltInDirectory(
+            QStringLiteral(TEST_SOURCE_DIR)
+            + QStringLiteral("/plugins/extensions/")
+            + id + QStringLiteral("/dist"));
+    }
+    QVERIFY(runtime.refresh());
+    const auto checkPlugin =
+        [&runtime](const QString& id,
+                   const QString& condition) {
+            const Nebula::Extensions::Extension* extension =
+                runtime.find(id);
+            if (!extension) {
+                return false;
+            }
+            QTemporaryDir dataDirectory;
+            if (!dataDirectory.isValid()) {
+                return false;
+            }
+            WebExtensionPage page(
+                extension->id,
+                extension->name,
+                runtime.entryUrl(extension->id),
+                extension->directory,
+                dataDirectory.path(),
+                extension->permissions);
+            page.resize(960, 640);
+            page.setAttribute(Qt::WA_DontShowOnScreen, true);
+            page.show();
+            auto* view = page.findChild<QWebEngineView*>(
+                QStringLiteral("ExtensionWebView"));
+            const bool passed = view
+                && waitForWebCondition(view, condition, 15000);
+            if (!passed && view) {
+                bool inspected = false;
+                QString diagnostic;
+                view->page()->runJavaScript(
+                    QStringLiteral(
+                        "JSON.stringify({"
+                        "text:document.body?.innerText.slice(0,800),"
+                        "ready:document.readyState})"),
+                    [&inspected, &diagnostic](
+                        const QVariant& value) {
+                        diagnostic = value.toString();
+                        inspected = true;
+                    });
+                QElapsedTimer timer;
+                timer.start();
+                while (!inspected && timer.elapsed() < 1200) {
+                    QTest::qWait(10);
+                }
+                qInfo().noquote() << id << diagnostic;
+            }
+            return passed;
+        };
+
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-marp"),
+        QStringLiteral(
+            "document.querySelectorAll('#preview section').length >= 2")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-image"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#empty'))"
+            " && document.body.innerText.includes('打开图片')")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-calendar"),
+        QStringLiteral(
+            "document.querySelectorAll('#days .day').length === 42")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-structured"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#tree .node'))"
+            " && document.getElementById('status').innerText"
+            ".includes('成功')")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-data-explorer"),
+        QStringLiteral(
+            "Boolean(document.querySelector('#dataTable'))"
+            " && document.body.innerText.includes('Data Explorer')")));
+    QVERIFY(checkPlugin(
+        QStringLiteral("nebula-git"),
+        QStringLiteral(
+            "document.getElementById('status').innerText"
+            ".includes('尚未保存')")));
+}
+
+void MarkdownEditorComponentsTest::loadsSqliteViewerExtension()
+{
+    const QString extensionDirectory =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-sqlite/dist");
+    const QString documentPath =
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral("/tests/fixtures/office/sample.sqlite");
+    QVERIFY(QFileInfo::exists(documentPath));
+    Nebula::Extensions::Runtime runtime(
+        extensionDirectory,
+        QString(), QString(), QString());
+    QVERIFY(runtime.refresh());
+    const Nebula::Extensions::Extension* extension =
+        runtime.find(QStringLiteral("nebula-sqlite"));
+    QVERIFY(extension);
+    QCOMPARE(extension->fileTypes.size(), 3);
+
+    QTemporaryDir dataDirectory;
+    QVERIFY(dataDirectory.isValid());
+    WebExtensionPage page(
+        extension->id,
+        extension->name,
+        runtime.entryUrl(extension->id),
+        extension->directory,
+        dataDirectory.path(),
+        extension->permissions,
+        nullptr,
+        QUrl::fromLocalFile(documentPath),
+        QStringLiteral("sample.sqlite"));
+    page.resize(960, 640);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+    auto* view = page.findChild<QWebEngineView*>(
+        QStringLiteral("ExtensionWebView"));
+    QVERIFY(view);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "Boolean(document.querySelector('.object-button')"
+            " && document.getElementById('result').innerText"
+            ".includes('Nebula'))"),
+        12000));
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "document.getElementById('query').value ="
+            " 'DELETE FROM projects';"
+            "document.getElementById('queryForm').dispatchEvent("
+            " new Event('submit',"
+            " {bubbles:true,cancelable:true}));"));
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "document.getElementById('status').innerText"
+            ".includes('仅允许')"),
+        2000));
+}
+
+void MarkdownEditorComponentsTest::listsBuiltInWebExtensionForOpen()
+{
+    Nebula::Extensions::Runtime runtime(
+        QStringLiteral(":/markdown-editor/resources/extensions"),
+        QString(), QString(), QString());
+    runtime.addBuiltInDirectory(
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-excalidraw/dist"));
+    runtime.addBuiltInDirectory(
+        QStringLiteral(TEST_SOURCE_DIR)
+        + QStringLiteral(
+            "/plugins/extensions/nebula-office/dist"));
+    const QStringList officialExtensions = {
+        QStringLiteral("nebula-mermaid"),
+        QStringLiteral("nebula-table"),
+        QStringLiteral("nebula-markmap"),
+        QStringLiteral("nebula-kanban"),
+        QStringLiteral("nebula-sqlite"),
+        QStringLiteral("nebula-marp"),
+        QStringLiteral("nebula-image"),
+        QStringLiteral("nebula-calendar"),
+        QStringLiteral("nebula-structured"),
+        QStringLiteral("nebula-data-explorer"),
+        QStringLiteral("nebula-git")
+    };
+    for (const QString& id : officialExtensions) {
+        runtime.addBuiltInDirectory(
+            QStringLiteral(TEST_SOURCE_DIR)
+            + QStringLiteral("/plugins/extensions/")
+            + id + QStringLiteral("/dist"));
+    }
+    Nebula::Extensions::MarketClient market(&runtime);
+    ExtensionMarketPage page(&runtime, &market);
+    page.setAttribute(Qt::WA_DontShowOnScreen, true);
+    page.show();
+
+    auto* list = page.findChild<QListWidget*>(
+        QStringLiteral("ExtensionMarketList"));
+    QVERIFY(list);
+    QTRY_VERIFY_WITH_TIMEOUT(list->count() >= 14, 1000);
+    QListWidgetItem* canvasItem = nullptr;
+    for (int index = 0; index < list->count(); ++index) {
+        QListWidgetItem* item = list->item(index);
+        if (item->data(Qt::UserRole).toString()
+            == QStringLiteral("nebula-canvas")) {
+            canvasItem = item;
+            break;
+        }
+    }
+    QVERIFY(canvasItem);
+    list->setCurrentItem(canvasItem);
+
+    auto* openButton = page.findChild<QPushButton*>(
+        QStringLiteral("ExtensionOpenButton"));
+    QVERIFY(openButton);
+    QVERIFY(openButton->isEnabled());
+    QSignalSpy openSpy(
+        &page, &ExtensionMarketPage::openExtensionRequested);
+    openButton->click();
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(
+        openSpy.takeFirst().at(0).toString(),
+        QStringLiteral("nebula-canvas"));
+
+    bool foundExcalidraw = false;
+    for (int index = 0; index < list->count(); ++index) {
+        if (list->item(index)->data(Qt::UserRole).toString()
+            == QStringLiteral("nebula-excalidraw")) {
+            foundExcalidraw = true;
+            break;
+        }
+    }
+    QVERIFY(foundExcalidraw);
+    bool foundOffice = false;
+    for (int index = 0; index < list->count(); ++index) {
+        if (list->item(index)->data(Qt::UserRole).toString()
+            == QStringLiteral("nebula-office")) {
+            foundOffice = true;
+            break;
+        }
+    }
+    QVERIFY(foundOffice);
+    for (const QString& id : officialExtensions) {
+        bool found = false;
+        for (int index = 0; index < list->count(); ++index) {
+            if (list->item(index)->data(Qt::UserRole).toString()
+                == id) {
+                found = true;
+                break;
+            }
+        }
+        QVERIFY2(found, qPrintable(id));
+    }
+}
+
+void MarkdownEditorComponentsTest::readsSafeGitHistory()
+{
+    QProcess version;
+    version.start(QStringLiteral("git"), {QStringLiteral("--version")});
+    if (!version.waitForFinished(3000)
+        || version.exitCode() != 0) {
+        QSKIP("Git executable is not available");
+    }
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString documentPath =
+        directory.filePath(QStringLiteral("note.md"));
+    QFile document(documentPath);
+    QVERIFY(document.open(QIODevice::WriteOnly));
+    document.write("# Initial\n");
+    document.close();
+
+    const auto runGit = [&directory](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(directory.path());
+        QProcessEnvironment environment =
+            QProcessEnvironment::systemEnvironment();
+        for (const QString& name : environment.keys()) {
+            if (name.startsWith(QStringLiteral("GIT_"))) {
+                environment.remove(name);
+            }
+        }
+        process.setProcessEnvironment(environment);
+        process.start(QStringLiteral("git"), arguments);
+        if (!process.waitForStarted(3000)
+            || !process.waitForFinished(5000)) {
+            return false;
+        }
+        return
+            process.exitStatus() == QProcess::NormalExit
+            && process.exitCode() == 0;
+    };
+    QVERIFY(runGit({QStringLiteral("init"), QStringLiteral("-q")}));
+    QVERIFY(runGit({
+        QStringLiteral("add"), QStringLiteral("--"),
+        QStringLiteral("note.md")}));
+    QVERIFY(runGit({
+        QStringLiteral("-c"),
+        QStringLiteral("user.name=Nebula Test"),
+        QStringLiteral("-c"),
+        QStringLiteral("user.email=nebula@example.invalid"),
+        QStringLiteral("commit"), QStringLiteral("-q"),
+        QStringLiteral("-m"), QStringLiteral("initial history")}));
+
+    ExtensionBridge bridge({QStringLiteral("git.read")});
+    bridge.setDocument(
+        QUrl::fromLocalFile(documentPath).toString(),
+        QStringLiteral("note.md"),
+        documentPath);
+    QSignalSpy finished(
+        &bridge, &ExtensionBridge::gitOperationFinished);
+    bridge.requestGitOperation(
+        QStringLiteral("git-history-test"),
+        QStringLiteral("history"),
+        QStringLiteral("{\"limit\":10}"));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() == 1, 8000);
+    const QList<QVariant> arguments = finished.takeFirst();
+    QCOMPARE(
+        arguments.at(0).toString(),
+        QStringLiteral("git-history-test"));
+    QVERIFY2(
+        arguments.at(2).toString().isEmpty(),
+        qPrintable(arguments.at(2).toString()));
+    QVERIFY(
+        arguments.at(1).toString().contains(
+            QStringLiteral("initial history")));
+
+    bridge.requestGitOperation(
+        QStringLiteral("git-unsafe-test"),
+        QStringLiteral("reset"),
+        QStringLiteral("{}"));
+    QTRY_VERIFY_WITH_TIMEOUT(finished.count() == 1, 3000);
+    const QList<QVariant> rejected = finished.takeFirst();
+    QCOMPARE(
+        rejected.at(0).toString(),
+        QStringLiteral("git-unsafe-test"));
+    QVERIFY(!rejected.at(2).toString().isEmpty());
 }
 
 void MarkdownEditorComponentsTest::loadsPreviewThemeStyle()
@@ -674,6 +1825,16 @@ void MarkdownEditorComponentsTest::loadsPreviewThemeStyle()
     QVERIFY(css.contains(custom.surface.name()));
     QVERIFY(css.contains(QStringLiteral("Theme Sans")));
     QVERIFY(css.contains(QStringLiteral("color-scheme:light")));
+
+    PreviewStyle imageBackground = custom;
+    imageBackground.backgroundImagePath =
+        QStringLiteral(":/themes/backgrounds/test.svg");
+    const QString imageCss =
+        PreviewWebTheme::css(imageBackground);
+    QVERIFY(imageCss.contains(QStringLiteral(
+        "html,body{background-color:transparent!important;"
+        "background-image:none!important;}")));
+    QVERIFY(!imageCss.contains(QStringLiteral("test.svg")));
 }
 
 void MarkdownEditorComponentsTest::loadsEditorThemeStyle()
@@ -928,6 +2089,33 @@ void MarkdownEditorComponentsTest::recognizesDocumentTypes()
     QCOMPARE(
         DocumentTypes::fromPath(QStringLiteral("layout.xml")),
         DocumentWorkspace::Type::Xml);
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("report.docx")),
+        DocumentWorkspace::Type::OfficeDocument);
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("budget.xlsx")),
+        DocumentWorkspace::Type::OfficeDocument);
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("table.csv")),
+        DocumentWorkspace::Type::OfficeDocument);
+    QVERIFY(!DocumentTypes::isEditable(
+        DocumentWorkspace::Type::OfficeDocument));
+    QVERIFY(DocumentTypes::isReadOnlyFile(
+        DocumentWorkspace::Type::OfficeDocument));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.docx")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.xlsx")));
+    DocumentTypes::registerPluginFileTypes(
+        {QStringLiteral("mmd")});
+    QCOMPARE(
+        DocumentTypes::fromPath(QStringLiteral("diagram.mmd")),
+        DocumentWorkspace::Type::PluginDocument);
+    QVERIFY(DocumentTypes::isSupportedExtension(
+        QStringLiteral("diagram.mmd")));
+    QVERIFY(DocumentTypes::fileFilter().contains(
+        QStringLiteral("*.mmd")));
+    DocumentTypes::registerPluginFileTypes({});
     QVERIFY(DocumentTypes::isStructuredSource(
         DocumentWorkspace::Type::Json));
     QVERIFY(DocumentTypes::isStructuredSource(
@@ -1251,6 +2439,9 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
     parent.setAttribute(Qt::WA_DontShowOnScreen, true);
     parent.show();
     WebEngineMarkdownEditor editor(&parent);
+    QCOMPARE(
+        editor.view()->zoomFactor(),
+        ContentZoom::kDefaultFactor);
     editor.widget()->setGeometry(parent.rect());
     editor.widget()->show();
     QSignalSpy ready(
@@ -2390,6 +3581,103 @@ void MarkdownEditorComponentsTest::tracksTabNavigationHistory()
     QCOMPARE(history.entries().at(1), quint64(5));
     QVERIFY(history.canGoBack());
     QCOMPARE(history.goBack(), quint64(1));
+}
+
+void MarkdownEditorComponentsTest::showsSelectionTranslationPopup()
+{
+    QWidget parent;
+    parent.resize(640, 420);
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    MarkdownTextEdit editor(&parent);
+    editor.setGeometry(parent.rect());
+    editor.setPlainText(QStringLiteral("Hello translation"));
+    parent.show();
+    editor.show();
+
+    SelectionTranslationController controller(
+        &editor,
+        &parent,
+        [] {
+            return Nebula::Translation::
+                SelectionTranslationConfig{};
+        });
+    controller.setEnabled(true);
+    QTextCursor cursor = editor.textCursor();
+    cursor.setPosition(0);
+    cursor.setPosition(
+        5, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+    const QPoint releasePosition =
+        editor.cursorRect(cursor).center();
+    QMouseEvent release(
+        QEvent::MouseButtonRelease,
+        QPointF(releasePosition),
+        Qt::LeftButton,
+        Qt::NoButton,
+        Qt::NoModifier);
+    QApplication::sendEvent(
+        editor.viewport(), &release);
+
+    auto* popup = parent.findChild<QWidget*>(
+        QStringLiteral("SelectionTranslationPopup"));
+    QVERIFY(popup);
+    QTRY_VERIFY_WITH_TIMEOUT(popup->isVisible(), 1000);
+    const QString screenshotPath =
+        qEnvironmentVariable("NEBULA_TRANSLATION_SCREENSHOT");
+    if (!screenshotPath.isEmpty()) {
+        popup->grab().save(screenshotPath);
+    }
+    auto* button = popup->findChild<QPushButton*>(
+        QStringLiteral("SelectionTranslationPrimary"));
+    QVERIFY(button);
+    QCOMPARE(button->text(), QStringLiteral("翻译成中文"));
+
+    controller.setEnabled(false);
+    QVERIFY(!popup->isVisible());
+}
+
+void MarkdownEditorComponentsTest::
+    showsSelectionTranslationPopupForPreview()
+{
+    QWidget parent;
+    parent.resize(640, 420);
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+
+    SelectionTranslationController controller(
+        nullptr,
+        &parent,
+        [] {
+            return Nebula::Translation::
+                SelectionTranslationConfig{};
+        });
+    controller.setEnabled(true);
+    controller.showPopupForText(
+        QStringLiteral("Hello preview"),
+        parent.mapToGlobal(QPoint(80, 80)),
+        false);
+
+    auto* popup = parent.findChild<QWidget*>(
+        QStringLiteral("SelectionTranslationPopup"));
+    QVERIFY(popup);
+    QTRY_VERIFY_WITH_TIMEOUT(popup->isVisible(), 1000);
+    auto* translateButton = popup->findChild<QPushButton*>(
+        QStringLiteral("SelectionTranslationPrimary"));
+    QVERIFY(translateButton);
+    QCOMPARE(translateButton->text(), QStringLiteral("翻译成中文"));
+
+    const auto secondaryButtons =
+        popup->findChildren<QPushButton*>(
+            QStringLiteral("SelectionTranslationSecondary"));
+    QCOMPARE(secondaryButtons.size(), 2);
+    for (QPushButton* button : secondaryButtons) {
+        if (button->text() == QStringLiteral("替换原文")) {
+            QVERIFY(button->isHidden());
+        }
+    }
+
+    controller.setEnabled(false);
+    QVERIFY(!popup->isVisible());
 }
 
 void MarkdownEditorComponentsTest::buildsEditorViewActions()

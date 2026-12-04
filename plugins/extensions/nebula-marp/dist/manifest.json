@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-marp",
+  "name": "Marp Slides",
+  "version": "1.0.0",
+  "description": "将当前 Markdown 转换为 Marp 幻灯片并导出 HTML。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "file.save",
+    "plugin.storage"
+  ],
+  "categories": ["幻灯片", "Markdown"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-marp-slides",
+        "label": "以幻灯片查看当前文档",
+        "contexts": ["markdown"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-marp-slides" }
+    ]
+  }
+}

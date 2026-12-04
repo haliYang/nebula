@@ -15,6 +15,10 @@ namespace Nebula::Skills {
 class Runtime;
 }
 
+namespace Nebula::Extensions {
+class Runtime;
+}
+
 namespace Nebula::Mcp {
 class Runtime;
 }
@@ -26,6 +30,7 @@ class AiExtensionsPage final : public QWidget
 public:
     explicit AiExtensionsPage(
         Nebula::Skills::Runtime* runtime,
+        Nebula::Extensions::Runtime* extensionRuntime,
         Nebula::Mcp::Runtime* mcpRuntime,
         QWidget* parent = nullptr);
 
@@ -35,6 +40,7 @@ public:
 
 signals:
     void statusMessage(const QString& message);
+    void openExtensionRequested(const QString& id);
 
 private:
     void refreshSkillList();
@@ -52,6 +58,7 @@ private:
     void editMcpToolPermissions();
 
     Nebula::Skills::Runtime* m_runtime = nullptr;
+    Nebula::Extensions::Runtime* m_extensionRuntime = nullptr;
     Nebula::Mcp::Runtime* m_mcpRuntime = nullptr;
     QStringList m_workspaceSkillDirectories;
     QListWidget* m_skillList = nullptr;

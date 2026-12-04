@@ -176,12 +176,12 @@ EditorViewActions::EditorViewActions(QObject* parent)
             this, &EditorViewActions::relationshipGraphRequested);
 
     m_aiExtensionsAction = addIconAction(
-        tr("AI 扩展"),
+        tr("扩展中心"),
         QStringLiteral("ic_fluent_puzzle_piece_20_regular"), 18);
     m_aiExtensionsAction->setObjectName(
         QStringLiteral("AiExtensionsAction"));
     m_aiExtensionsAction->setToolTip(
-        tr("管理 Skills 与 MCP 扩展"));
+        tr("管理 Skills、Web 插件与 MCP 扩展"));
     connect(m_aiExtensionsAction, &QAction::triggered,
             this, &EditorViewActions::aiExtensionsRequested);
 

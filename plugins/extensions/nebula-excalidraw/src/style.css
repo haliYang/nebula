@@ -1,0 +1,78 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.shell {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent);
+  background: color-mix(in srgb, Canvas 94%, CanvasText 6%);
+}
+
+.toolbar strong {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.toolbar .spacer {
+  flex: 1;
+}
+
+.toolbar .status {
+  overflow: hidden;
+  color: GrayText;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar button {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: CanvasText;
+  cursor: pointer;
+}
+
+.toolbar button:hover {
+  border-color: #3b82f6;
+}
+
+.toolbar button.primary {
+  border-color: #3b82f6;
+  background: #3b82f6;
+  color: white;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.canvas {
+  min-height: 0;
+}

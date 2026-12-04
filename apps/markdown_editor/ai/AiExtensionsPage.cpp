@@ -3,7 +3,10 @@
 #include "McpServerDialog.h"
 #include "McpToolPermissionDialog.h"
 #include "SkillMarketPage.h"
+#include "../extensions/ExtensionMarketPage.h"
 
+#include <nebula/extensions/ExtensionMarket.h>
+#include <nebula/extensions/ExtensionRuntime.h>
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/mcp/McpRuntime.h>
 #include <nebula/skills/SkillRuntime.h>
@@ -47,10 +50,12 @@ QString sourceBadge(Nebula::Skills::Source source)
 
 AiExtensionsPage::AiExtensionsPage(
     Nebula::Skills::Runtime* runtime,
+    Nebula::Extensions::Runtime* extensionRuntime,
     Nebula::Mcp::Runtime* mcpRuntime,
     QWidget* parent)
     : QWidget(parent)
     , m_runtime(runtime)
+    , m_extensionRuntime(extensionRuntime)
     , m_mcpRuntime(mcpRuntime)
 {
     setObjectName(QStringLiteral("AiExtensionsPage"));
@@ -60,10 +65,10 @@ AiExtensionsPage::AiExtensionsPage(
     layout->setSpacing(10);
 
     auto* heading = new QHBoxLayout;
-    auto* title = new QLabel(tr("AI 扩展"), this);
+    auto* title = new QLabel(tr("扩展中心"), this);
     title->setObjectName(QStringLiteral("AiExtensionsTitle"));
     m_statusLabel = new QLabel(
-        tr("管理本地 Skills，并为后续 MCP 工具连接预留统一入口。"),
+        tr("管理 Skills、Web 插件与 MCP 工具。"),
         this);
     m_statusLabel->setObjectName(
         QStringLiteral("AiExtensionsStatus"));
@@ -214,6 +219,21 @@ AiExtensionsPage::AiExtensionsPage(
         marketPage, &SkillMarketPage::statusMessage,
         this, &AiExtensionsPage::statusMessage);
     tabs->addTab(marketPage, tr("Skill 市场"));
+
+    auto* extensionMarket =
+        new Nebula::Extensions::MarketClient(
+            m_extensionRuntime, this);
+    auto* extensionPage = new ExtensionMarketPage(
+        m_extensionRuntime, extensionMarket, tabs);
+    connect(
+        extensionPage,
+        &ExtensionMarketPage::statusMessage,
+        this, &AiExtensionsPage::statusMessage);
+    connect(
+        extensionPage,
+        &ExtensionMarketPage::openExtensionRequested,
+        this, &AiExtensionsPage::openExtensionRequested);
+    tabs->addTab(extensionPage, tr("插件市场"));
 
     connect(m_refreshButton, &QToolButton::clicked,
             this, &AiExtensionsPage::refresh);
@@ -388,6 +408,9 @@ void AiExtensionsPage::setWorkspaceSkillDirectories(
 
 void AiExtensionsPage::refresh()
 {
+    if (m_extensionRuntime) {
+        m_extensionRuntime->refresh();
+    }
     QString error;
     if (!m_runtime->refresh(
             m_workspaceSkillDirectories, &error)

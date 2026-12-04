@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "nebula-sqlite",
+  "name": "SQLite Viewer",
+  "version": "1.0.0",
+  "description": "离线浏览 SQLite 数据库、表和视图，并执行只读 SQL 查询。",
+  "publisher": "Nebula",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "permissions": [
+    "clipboard.write",
+    "file.save",
+    "plugin.storage",
+    "document.insertMarkdown"
+  ],
+  "categories": ["数据库", "SQLite", "只读查看"],
+  "contributes": {
+    "fileTypes": [
+      { "extension": "sqlite", "name": "SQLite 数据库" },
+      { "extension": "sqlite3", "name": "SQLite 数据库" },
+      { "extension": "db", "name": "SQLite 数据库" }
+    ],
+    "commands": [
+      {
+        "id": "open-sqlite-viewer",
+        "label": "浏览当前 SQLite 数据库",
+        "contexts": ["plugin-document:nebula-sqlite"]
+      }
+    ],
+    "menus": [
+      { "location": "more-options", "command": "open-sqlite-viewer" }
+    ]
+  }
+}

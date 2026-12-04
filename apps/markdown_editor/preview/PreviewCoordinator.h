@@ -5,11 +5,13 @@
 #include <QColor>
 #include <QImage>
 #include <QObject>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 
 class MarkdownRuntime;
 class QLabel;
+class QEvent;
 class QLineEdit;
 class QVBoxLayout;
 class QQuickView;
@@ -137,10 +139,17 @@ signals:
     void taskToggleRequested(int taskIndex);
     void mermaidExportRequested(
         const QString& svg, const QString& suggestedName);
+    void textSelectionChanged(
+        const QString& text,
+        const QPoint& globalPosition);
     void linkActivated(const QUrl& url);
     void wikiLinkActivated(const QString& target);
     void documentLinkActivated(const QString& target);
+    void tableEditorRequested(int tableIndex);
 private:
+    bool eventFilter(
+        QObject* watched, QEvent* event) override;
+    void emitTextPreviewSelection();
     bool ensureWebPreview();
     void updateScrollRatio(qreal ratio);
     void connectWebPreview();

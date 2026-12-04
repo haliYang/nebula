@@ -106,6 +106,7 @@ private:
     QLineEdit* m_backgroundImage;
     QComboBox* m_backgroundFit;
     QSpinBox* m_backgroundImageOpacity;
+    QSpinBox* m_backgroundImageBlur;
     QSpinBox* m_panelOpacity;
     QLabel* m_imagePreview;
     QPushButton* m_saveThemeButton;
