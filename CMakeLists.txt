@@ -473,7 +473,14 @@ if(BUILD_TESTING)
 
     add_executable(nebula_settings_tests
         tests/tst_settingsdialog.cpp
+        apps/markdown_editor/app/AppLanguage.cpp
+        apps/markdown_editor/app/AppLanguage.h
     )
+    target_include_directories(
+        nebula_settings_tests PRIVATE apps/markdown_editor)
+    target_compile_definitions(
+        nebula_settings_tests PRIVATE
+        TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/apps/markdown_editor")
     target_link_libraries(nebula_settings_tests
         PRIVATE
             nebula_core

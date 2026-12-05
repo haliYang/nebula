@@ -1,10 +1,16 @@
 ﻿#include "nebula/settings/widget/SettingsDialog.h"
 
+#include <QComboBox>
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QStackedWidget>
+#include <QTemporaryDir>
+#include <QTranslator>
 #include <QtTest>
+
+#include "app/AppLanguage.h"
 
 class SettingsDialogTest : public QObject
 {
@@ -12,6 +18,7 @@ class SettingsDialogTest : public QObject
 
 private slots:
     void providesRoomForMarkdownRendererRow();
+    void persistsInterfaceLanguagePreference();
 };
 
 void SettingsDialogTest::providesRoomForMarkdownRendererRow()
@@ -36,6 +43,39 @@ void SettingsDialogTest::providesRoomForMarkdownRendererRow()
     QCOMPARE(categories->count(), 4);
     QCOMPARE(pages->count(), 4);
 
+    auto* language = dialog.findChild<QComboBox*>(
+        QStringLiteral("InterfaceLanguageSelector"));
+    QVERIFY(language);
+    QCOMPARE(language->count(), 3);
+    QCOMPARE(language->itemData(0).toString(), QStringLiteral("system"));
+    QCOMPARE(language->itemData(1).toString(), QStringLiteral("zh_CN"));
+    QCOMPARE(language->itemData(2).toString(), QStringLiteral("en_US"));
+    QCOMPARE(AppPresets::normalizeInterfaceLanguage(
+                 QStringLiteral("EN-us")),
+             QStringLiteral("en_US"));
+    QCOMPARE(AppPresets::normalizeInterfaceLanguage(
+                 QStringLiteral("zh-hans")),
+             QStringLiteral("zh_CN"));
+
+    qputenv("NEBULA_TRANSLATIONS_DIR", TEST_TRANSLATIONS_DIR);
+    QTranslator translator;
+    QVERIFY(AppLanguage::install(translator, QStringLiteral("en_US")));
+    QCOMPARE(QCoreApplication::translate(
+                 "SettingsDialog", "设置"),
+             QStringLiteral("Settings"));
+    QVERIFY(QCoreApplication::removeTranslator(&translator));
+
+    AppConfig configuredLanguage;
+    configuredLanguage.interfaceLanguage = QStringLiteral("en_US");
+    SettingsDialog englishDialog(configuredLanguage);
+    auto* englishLanguage = englishDialog.findChild<QComboBox*>(
+        QStringLiteral("InterfaceLanguageSelector"));
+    QVERIFY(englishLanguage);
+    QCOMPARE(englishLanguage->currentData().toString(),
+             QStringLiteral("en_US"));
+    QCOMPARE(englishDialog.config().interfaceLanguage,
+             QStringLiteral("en_US"));
+
     QStringList themeActions;
     for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
         themeActions.append(button->text());
@@ -44,6 +84,25 @@ void SettingsDialogTest::providesRoomForMarkdownRendererRow()
             || themeActions.contains(QStringLiteral("保存为自定义主题")));
     QVERIFY(themeActions.contains(QStringLiteral("新增主题")));
     QVERIFY(themeActions.contains(QStringLiteral("删除主题")));
+}
+
+void SettingsDialogTest::persistsInterfaceLanguagePreference()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QSettings::Format previousFormat = QSettings::defaultFormat();
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(
+        QSettings::IniFormat, QSettings::UserScope,
+        directory.path());
+
+    AppConfig saved;
+    saved.interfaceLanguage = QStringLiteral("en_US");
+    saveAppConfig(saved);
+    QCOMPARE(loadAppConfig().interfaceLanguage,
+             QStringLiteral("en_US"));
+
+    QSettings::setDefaultFormat(previousFormat);
 }
 
 QTEST_MAIN(SettingsDialogTest)

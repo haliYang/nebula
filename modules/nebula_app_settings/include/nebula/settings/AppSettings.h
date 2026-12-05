@@ -16,6 +16,8 @@ struct AppConfig {
     QString model;
     QString apiKey;
     QString systemPrompt;
+    /// Interface language preference: system, zh_CN, or en_US.
+    QString interfaceLanguage = QStringLiteral("system");
     /// Markdown 渲染后端：md4c、qt、qml 或 webengine。
     QString markdownRenderer = QStringLiteral("md4c");
     bool stream = true;
@@ -31,6 +33,9 @@ QString providerLabel(const QString& id);
 QUrl defaultEndpoint(const QString& provider);
 QString defaultModel(const QString& provider);
 QStringList suggestedModels(const QString& provider);
+QStringList interfaceLanguageIds();
+QString interfaceLanguageLabel(const QString& id);
+QString normalizeInterfaceLanguage(const QString& preference);
 }
 
 /// 从 QSettings 读取配置，并补全首次启动所需的默认值。

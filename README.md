@@ -127,6 +127,10 @@ flowchart LR
 3. Markdown 渲染
 4. 外观与背景
 
+外观与背景页还提供“界面语言”选择，可跟随系统、使用简体中文或 English。
+语言选择保存在本机设置中，重新启动编辑器后应用。英文界面由内置 Qt
+翻译资源提供，未覆盖的插件内容会安全回退为原始语言。
+
 ![Markdown Editor 设置页](docs/markdown-editor-settings.png)
 
 设置与主程序共享 `QSettings("Nebula", "Nebula Chat")`。保存后会同步连接参数、

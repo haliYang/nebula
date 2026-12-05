@@ -76,6 +76,7 @@ private:
     QComboBox* m_provider;
     QLineEdit* m_endpoint;
     QComboBox* m_model;
+    QComboBox* m_language;
     QComboBox* m_markdownRenderer;
     QLineEdit* m_apiKey;
     QCheckBox* m_rememberKey;

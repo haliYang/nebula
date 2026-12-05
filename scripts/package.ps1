@@ -65,6 +65,17 @@ Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildUpdaterExe -Destination $dist -Force
 $markdownRuntimeDir = Split-Path -Parent $buildMarkdownEditorExe
+New-Item -ItemType Directory -Force `
+    -Path (Join-Path $dist "translations") | Out-Null
+$markdownTranslations = @(Get-ChildItem -LiteralPath `
+    (Join-Path $markdownRuntimeDir "translations") -Filter "*.qm" -File)
+if ($markdownTranslations.Count -eq 0) {
+    throw "Cannot find Markdown editor translation resources in $markdownRuntimeDir."
+}
+foreach ($translation in $markdownTranslations) {
+    Copy-Item -LiteralPath $translation.FullName `
+        -Destination (Join-Path $dist "translations") -Force
+}
 $tlsDlls = @()
 foreach ($pattern in @("libssl-*.dll", "libcrypto-*.dll")) {
     $matches = @(Get-ChildItem -LiteralPath $markdownRuntimeDir `

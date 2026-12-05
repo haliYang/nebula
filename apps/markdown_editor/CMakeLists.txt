@@ -29,10 +29,10 @@ if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
 endif()
 find_package(
     QT NAMES Qt6 Qt5 REQUIRED
-    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS})
+    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS} LinguistTools)
 find_package(
     Qt${QT_VERSION_MAJOR} REQUIRED
-    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS})
+    COMPONENTS ${NEBULA_MARKDOWN_EDITOR_QT_COMPONENTS} LinguistTools)
 
 option(NEBULA_USE_INSTALLED_PACKAGES
     "Consume installed Nebula packages instead of source directories" OFF)
@@ -270,6 +270,8 @@ target_link_libraries(nebula_update_service
 )
 
 add_executable(nebula_markdown_editor
+    app/AppLanguage.cpp
+    app/AppLanguage.h
     app/SingleInstanceController.cpp
     app/SingleInstanceController.h
     app/StartupTrace.cpp
@@ -392,6 +394,34 @@ add_executable(nebula_markdown_editor
     qml/MarkdownPreview.qml
     qml/VideoViewer.qml
 )
+
+set(NEBULA_MARKDOWN_EDITOR_TRANSLATIONS
+    "${CMAKE_CURRENT_SOURCE_DIR}/translations/nebula_markdown_editor_en_US.ts")
+if(QT_VERSION_MAJOR GREATER_EQUAL 6)
+    qt6_add_translation(
+        NEBULA_MARKDOWN_EDITOR_QM_FILES
+        ${NEBULA_MARKDOWN_EDITOR_TRANSLATIONS})
+else()
+    qt5_add_translation(
+        NEBULA_MARKDOWN_EDITOR_QM_FILES
+        ${NEBULA_MARKDOWN_EDITOR_TRANSLATIONS})
+endif()
+if(NEBULA_MARKDOWN_EDITOR_QM_FILES)
+    add_custom_target(
+        nebula_markdown_editor_translations
+        DEPENDS ${NEBULA_MARKDOWN_EDITOR_QM_FILES})
+    add_dependencies(
+        nebula_markdown_editor
+        nebula_markdown_editor_translations)
+    add_custom_command(TARGET nebula_markdown_editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/translations"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${NEBULA_MARKDOWN_EDITOR_QM_FILES}
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/translations"
+        COMMENT "Bundling Markdown editor translations"
+    )
+endif()
 
 if(NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
     target_sources(nebula_markdown_editor PRIVATE

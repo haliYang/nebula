@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.9.0 - 2026-12-05
+
+### Markdown Editor
+
+- Added an interface language preference with Follow System, Simplified
+  Chinese, and English options.
+- Added Qt translation loading, shared-setting persistence, and localized
+  English resources for settings, navigation, menus, tabs, toolbars, and common
+  editor status messages.
+- Localized the settings module through Qt's translation system and added
+  regression coverage for language selection, normalization, persistence, and
+  translation loading.
+- Packaged the compiled translation catalog with the editor and documented the
+  language workflow.
+
 ## v1.8.0 - 2026-12-04
 
 ### Markdown Editor

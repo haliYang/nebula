@@ -1,6 +1,7 @@
 #include "MarkdownEditorWindow.h"
 
 #include "MarkdownTextEdit.h"
+#include "app/AppLanguage.h"
 #include "app/StartupTrace.h"
 #include "ai/AiExtensionsPage.h"
 #include "ai/AiTranscriptBuilder.h"
@@ -217,6 +218,11 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
         connect(m_settingsPage, &SettingsDialog::embeddedAccepted,
                 this, [this, closeSettingsTab] {
                     const AppConfig config = m_settingsPage->config();
+                    const bool languageChanged =
+                        AppLanguage::normalizePreference(
+                            config.interfaceLanguage)
+                        != AppLanguage::normalizePreference(
+                            m_aiConfig.interfaceLanguage);
                     SharedAiConfig::save(config);
                     m_aiConfig = SharedAiConfig::load();
                     m_conversationController->setConfig(m_aiConfig);
@@ -227,7 +233,10 @@ int MarkdownEditorWindow::ensureSettingsTab(bool activate)
                         MarkdownRenderer::backendFromId(
                             m_aiConfig.markdownRenderer));
                     statusBar()->showMessage(
-                        tr("设置已保存"), 2500);
+                        languageChanged
+                            ? tr("语言已保存，重新启动程序后生效。")
+                            : tr("设置已保存"),
+                        languageChanged ? 5000 : 2500);
                 });
     }
 

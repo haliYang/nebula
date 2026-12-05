@@ -74,6 +74,10 @@ AppConfig SharedAiConfig::load()
     config.systemPrompt = settings.value(
         QStringLiteral("systemPrompt"),
         defaultSystemPrompt()).toString();
+    config.interfaceLanguage = AppPresets::normalizeInterfaceLanguage(
+        settings.value(
+            QStringLiteral("interfaceLanguage"),
+            QStringLiteral("system")).toString());
     config.markdownRenderer = settings.value(
         QStringLiteral("markdownRenderer"),
         QStringLiteral("webengine")).toString();
@@ -101,6 +105,10 @@ void SharedAiConfig::save(const AppConfig& config)
     settings.setValue(QStringLiteral("model"), config.model);
     settings.setValue(
         QStringLiteral("systemPrompt"), config.systemPrompt);
+    settings.setValue(
+        QStringLiteral("interfaceLanguage"),
+        AppPresets::normalizeInterfaceLanguage(
+            config.interfaceLanguage));
     settings.setValue(
         QStringLiteral("markdownRenderer"), config.markdownRenderer);
     settings.setValue(QStringLiteral("stream"), config.stream);

@@ -172,6 +172,7 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     , m_provider(nullptr)
     , m_endpoint(nullptr)
     , m_model(nullptr)
+    , m_language(nullptr)
     , m_markdownRenderer(nullptr)
     , m_apiKey(nullptr)
     , m_rememberKey(nullptr)
@@ -208,7 +209,7 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     , m_newThemeButton(nullptr)
     , m_deleteThemeButton(nullptr)
 {
-    setWindowTitle(QStringLiteral("设置"));
+    setWindowTitle(tr("设置"));
     setObjectName(QStringLiteral("settingsDialog"));
     setModal(true);
     resize(1120, 760);
@@ -224,11 +225,11 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     auto* headerLayout = new QVBoxLayout(header);
     headerLayout->setContentsMargins(30, 20, 30, 15);
     headerLayout->setSpacing(4);
-    auto* title = new QLabel(QStringLiteral("设置"), header);
+    auto* title = new QLabel(tr("设置"), header);
     title->setObjectName(QStringLiteral("dialogTitle"));
     headerLayout->addWidget(title);
     headerLayout->addWidget(pageDescription(
-        QStringLiteral("管理连接、对话行为、Markdown 渲染以及完整界面主题。"),
+        tr("管理连接、对话行为、Markdown 渲染以及完整界面主题。"),
         header));
     root->addWidget(header);
 
@@ -243,7 +244,7 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     auto* navigationLayout = new QVBoxLayout(navigation);
     navigationLayout->setContentsMargins(0, 0, 0, 12);
     navigationLayout->setSpacing(8);
-    auto* navigationTitle = new QLabel(QStringLiteral("设置类别"), navigation);
+    auto* navigationTitle = new QLabel(tr("设置类别"), navigation);
     navigationTitle->setObjectName(QStringLiteral("settingsNavTitle"));
     navigationLayout->addWidget(navigationTitle);
 
@@ -252,10 +253,10 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     m_categoryList->setFrameShape(QFrame::NoFrame);
     m_categoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_categoryList->addItems({
-        QStringLiteral("连接与模型"),
-        QStringLiteral("对话行为"),
-        QStringLiteral("Markdown 渲染"),
-        QStringLiteral("外观与背景")
+        tr("连接与模型"),
+        tr("对话行为"),
+        tr("Markdown 渲染"),
+        tr("外观与背景")
     });
     navigationLayout->addWidget(m_categoryList, 1);
     body->addWidget(navigation);
@@ -275,13 +276,13 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
     footerLayout->setContentsMargins(30, 12, 30, 16);
     footerLayout->setSpacing(12);
     footerLayout->addWidget(pageDescription(
-        QStringLiteral("设置仅保存在本机。"), footer), 1);
+        tr("设置仅保存在本机。"), footer), 1);
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Cancel | QDialogButtonBox::Save, footer);
-    buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("保存设置"));
+    buttons->button(QDialogButtonBox::Save)->setText(tr("保存设置"));
     buttons->button(QDialogButtonBox::Save)->setObjectName(
         QStringLiteral("primaryButton"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("取消"));
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     footerLayout->addWidget(buttons);
@@ -324,28 +325,28 @@ QWidget* SettingsDialog::createConnectionPage()
 {
     QVBoxLayout* layout = nullptr;
     auto* page = settingsPageHost(m_pages, layout);
-    layout->addWidget(pageTitle(QStringLiteral("连接与模型"), page));
+    layout->addWidget(pageTitle(tr("连接与模型"), page));
     layout->addWidget(pageDescription(
-        QStringLiteral("支持 DeepSeek、Ollama 以及任何 OpenAI Chat "
-                       "Completions 兼容接口。"), page));
+        tr("支持 DeepSeek、Ollama 以及任何 OpenAI Chat "
+           "Completions 兼容接口。"), page));
 
-    auto* group = settingsGroup(QStringLiteral("服务连接"), page);
+    auto* group = settingsGroup(tr("服务连接"), page);
     auto* form = settingsForm();
     m_provider = new QComboBox(group);
     for (const QString& provider : AppPresets::providerIds()) {
         m_provider->addItem(AppPresets::providerLabel(provider), provider);
     }
-    form->addRow(QStringLiteral("服务"), m_provider);
+    form->addRow(tr("服务"), m_provider);
 
     m_endpoint = new QLineEdit(group);
     m_endpoint->setPlaceholderText(
-        QStringLiteral("例如 https://api.deepseek.com/chat/completions"));
-    form->addRow(QStringLiteral("接口地址"), m_endpoint);
+        tr("例如 https://api.deepseek.com/chat/completions"));
+    form->addRow(tr("接口地址"), m_endpoint);
 
     m_model = new QComboBox(group);
     m_model->setEditable(true);
     m_model->setInsertPolicy(QComboBox::NoInsert);
-    form->addRow(QStringLiteral("模型"), m_model);
+    form->addRow(tr("模型"), m_model);
 
     auto* keyRow = new QWidget(group);
     auto* keyLayout = new QHBoxLayout(keyRow);
@@ -357,7 +358,7 @@ QWidget* SettingsDialog::createConnectionPage()
     keyLayout->addWidget(m_apiKey, 1);
     auto* reveal = new QToolButton(keyRow);
     reveal->setObjectName(QStringLiteral("secondaryButton"));
-    reveal->setText(QStringLiteral("显示"));
+    reveal->setText(tr("显示"));
     reveal->setCheckable(true);
     connect(reveal, &QToolButton::toggled, m_apiKey, [this](bool shown) {
         m_apiKey->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
@@ -366,14 +367,14 @@ QWidget* SettingsDialog::createConnectionPage()
     form->addRow(QStringLiteral("API Key"), keyRow);
 
     m_rememberKey = new QCheckBox(
-        QStringLiteral("在本机设置中保存 API Key（明文）"), group);
+        tr("在本机设置中保存 API Key（明文）"), group);
     form->addRow(QString(), m_rememberKey);
     group->setLayout(form);
     layout->addWidget(group);
 
     auto* hint = pageDescription(
-        QStringLiteral("未保存时也可通过 DEEPSEEK_API_KEY 或 "
-                       "OPENAI_API_KEY 环境变量提供密钥。Ollama 通常不需要密钥。"),
+        tr("未保存时也可通过 DEEPSEEK_API_KEY 或 "
+           "OPENAI_API_KEY 环境变量提供密钥。Ollama 通常不需要密钥。"),
         page);
     hint->setObjectName(QStringLiteral("hintText"));
     layout->addWidget(hint);
@@ -385,34 +386,34 @@ QWidget* SettingsDialog::createConversationPage()
 {
     QVBoxLayout* layout = nullptr;
     auto* page = settingsPageHost(m_pages, layout);
-    layout->addWidget(pageTitle(QStringLiteral("对话行为"), page));
+    layout->addWidget(pageTitle(tr("对话行为"), page));
     layout->addWidget(pageDescription(
-        QStringLiteral("定义助手的默认行为，以及每次请求的采样参数。"), page));
+        tr("定义助手的默认行为，以及每次请求的采样参数。"), page));
 
-    auto* promptGroup = settingsGroup(QStringLiteral("系统提示词"), page);
+    auto* promptGroup = settingsGroup(tr("系统提示词"), page);
     auto* promptLayout = new QVBoxLayout(promptGroup);
     m_systemPrompt = new QPlainTextEdit(promptGroup);
     m_systemPrompt->setPlaceholderText(
-        QStringLiteral("定义助手的行为、语言和输出约束"));
+        tr("定义助手的行为、语言和输出约束"));
     m_systemPrompt->setMinimumHeight(220);
     promptLayout->addWidget(m_systemPrompt);
     layout->addWidget(promptGroup, 1);
 
-    auto* behaviorGroup = settingsGroup(QStringLiteral("生成参数"), page);
+    auto* behaviorGroup = settingsGroup(tr("生成参数"), page);
     auto* form = settingsForm();
-    m_stream = new QCheckBox(QStringLiteral("流式输出"), behaviorGroup);
-    form->addRow(QStringLiteral("输出方式"), m_stream);
+    m_stream = new QCheckBox(tr("流式输出"), behaviorGroup);
+    form->addRow(tr("输出方式"), m_stream);
 
     m_temperature = new QDoubleSpinBox(behaviorGroup);
     m_temperature->setRange(0.0, 2.0);
     m_temperature->setSingleStep(0.1);
     m_temperature->setDecimals(1);
-    form->addRow(QStringLiteral("温度"), m_temperature);
+    form->addRow(tr("温度"), m_temperature);
 
     m_maxTokens = new QSpinBox(behaviorGroup);
     m_maxTokens->setRange(256, 32768);
     m_maxTokens->setSingleStep(512);
-    form->addRow(QStringLiteral("最大输出 tokens"), m_maxTokens);
+    form->addRow(tr("最大输出 tokens"), m_maxTokens);
     behaviorGroup->setLayout(form);
     layout->addWidget(behaviorGroup);
     return page;
@@ -422,39 +423,39 @@ QWidget* SettingsDialog::createMarkdownPage()
 {
     QVBoxLayout* layout = nullptr;
     auto* page = settingsPageHost(m_pages, layout);
-    layout->addWidget(pageTitle(QStringLiteral("Markdown 渲染"), page));
+    layout->addWidget(pageTitle(tr("Markdown 渲染"), page));
     layout->addWidget(pageDescription(
-        QStringLiteral("选择解析和排版后端。切换后会重建当前会话的消息视图。"),
+        tr("选择解析和排版后端。切换后会重建当前会话的消息视图。"),
         page));
 
-    auto* group = settingsGroup(QStringLiteral("渲染后端"), page);
+    auto* group = settingsGroup(tr("渲染后端"), page);
     auto* form = settingsForm();
     m_markdownRenderer = new QComboBox(group);
     m_markdownRenderer->addItem(
         QStringLiteral("md4c + QTextDocument"),
         MarkdownRenderer::backendId(MarkdownRenderer::Backend::Md4c));
     m_markdownRenderer->addItem(
-        QStringLiteral("Qt 原生 Markdown"),
+        tr("Qt 原生 Markdown"),
         MarkdownRenderer::backendId(MarkdownRenderer::Backend::QtMarkdown));
     m_markdownRenderer->addItem(
-        QStringLiteral("QML 原生块渲染（Widget 混合界面）"),
+        tr("QML 原生块渲染（Widget 混合界面）"),
         MarkdownRenderer::backendId(MarkdownRenderer::Backend::QmlNative));
     m_markdownRenderer->addItem(
-        QStringLiteral("Qt WebEngine（网页排版）"),
+        tr("Qt WebEngine（网页排版）"),
         MarkdownRenderer::backendId(MarkdownRenderer::Backend::WebEngine));
-    form->addRow(QStringLiteral("渲染方案"), m_markdownRenderer);
+    form->addRow(tr("渲染方案"), m_markdownRenderer);
     group->setLayout(form);
     layout->addWidget(group);
 
-    auto* noteGroup = settingsGroup(QStringLiteral("适用场景"), page);
+    auto* noteGroup = settingsGroup(tr("适用场景"), page);
     auto* noteLayout = new QVBoxLayout(noteGroup);
     auto* note = pageDescription(
-        QStringLiteral("QTextDocument 启动快、资源占用低；WebEngine 支持 "
-                       "highlight.js 语法高亮、KaTeX 公式和更完整的网页排版，"
-                       "但会显著增加内存和发布包体积。QML 原生块渲染会在 "
-                       "Widget 主窗口中嵌入一个共享的 Quick 消息流，消息正文、"
-                       "代码和表格不使用 WebEngine。独立 QML 前端固定使用 "
-                       "该原生渲染方案，不受此下拉框影响。"),
+        tr("QTextDocument 启动快、资源占用低；WebEngine 支持 "
+           "highlight.js 语法高亮、KaTeX 公式和更完整的网页排版，"
+           "但会显著增加内存和发布包体积。QML 原生块渲染会在 "
+           "Widget 主窗口中嵌入一个共享的 Quick 消息流，消息正文、"
+           "代码和表格不使用 WebEngine。独立 QML 前端固定使用 "
+           "该原生渲染方案，不受此下拉框影响。"),
         noteGroup);
     noteLayout->addWidget(note);
     layout->addWidget(noteGroup);
@@ -472,24 +473,40 @@ QWidget* SettingsDialog::createAppearancePage()
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(36, 28, 48, 34);
     layout->setSpacing(16);
-    layout->addWidget(pageTitle(QStringLiteral("外观与背景"), page));
+    layout->addWidget(pageTitle(tr("外观与背景"), page));
     layout->addWidget(pageDescription(
-        QStringLiteral("调整语义颜色、字体、圆角和全局背景图片，然后保存为"
-                       "新的自定义主题。"), page));
+        tr("调整语义颜色、字体、圆角和全局背景图片，然后保存为"
+           "新的自定义主题。"), page));
+
+    auto* languageGroup = settingsGroup(tr("界面语言"), page);
+    auto* languageForm = settingsForm();
+    m_language = new QComboBox(languageGroup);
+    m_language->setObjectName(
+        QStringLiteral("InterfaceLanguageSelector"));
+    for (const QString& language :
+         AppPresets::interfaceLanguageIds()) {
+        m_language->addItem(
+            AppPresets::interfaceLanguageLabel(language), language);
+    }
+    m_language->setToolTip(
+        tr("语言更改将在重新启动程序后生效。"));
+    languageForm->addRow(tr("语言"), m_language);
+    languageGroup->setLayout(languageForm);
+    layout->addWidget(languageGroup);
 
     m_currentThemeLabel = new QLabel(page);
     m_currentThemeLabel->setObjectName(QStringLiteral("currentThemeSummary"));
     layout->addWidget(m_currentThemeLabel);
 
-    auto* identityGroup = settingsGroup(QStringLiteral("主题身份"), page);
+    auto* identityGroup = settingsGroup(tr("主题身份"), page);
     auto* identityForm = settingsForm();
     m_themeName = new QLineEdit(identityGroup);
-    m_themeName->setPlaceholderText(QStringLiteral("例如：午夜霓虹"));
-    identityForm->addRow(QStringLiteral("新主题名称"), m_themeName);
+    m_themeName->setPlaceholderText(tr("例如：午夜霓虹"));
+    identityForm->addRow(tr("新主题名称"), m_themeName);
     identityGroup->setLayout(identityForm);
     layout->addWidget(identityGroup);
 
-    auto* colorGroup = settingsGroup(QStringLiteral("语义颜色"), page);
+    auto* colorGroup = settingsGroup(tr("语义颜色"), page);
     auto* colorGrid = new QGridLayout(colorGroup);
     colorGrid->setHorizontalSpacing(14);
     colorGrid->setVerticalSpacing(10);
@@ -510,59 +527,59 @@ QWidget* SettingsDialog::createAppearancePage()
         connect(button, &QPushButton::clicked, this,
             [this, button, title]() { chooseColor(button, title); });
     };
-    addColor(QStringLiteral("应用背景"), m_backgroundColor, 0, 0);
-    addColor(QStringLiteral("侧栏"), m_sidebarColor, 0, 1);
-    addColor(QStringLiteral("消息表面"), m_surfaceColor, 0, 2);
-    addColor(QStringLiteral("用户消息"), m_userSurfaceColor, 1, 0);
-    addColor(QStringLiteral("代码区域"), m_codeSurfaceColor, 1, 1);
-    addColor(QStringLiteral("正文文字"), m_textColor, 1, 2);
-    addColor(QStringLiteral("强调色"), m_accentColor, 2, 0);
-    addColor(QStringLiteral("成功色"), m_successColor, 2, 1);
-    addColor(QStringLiteral("错误色"), m_errorColor, 2, 2);
+    addColor(tr("应用背景"), m_backgroundColor, 0, 0);
+    addColor(tr("侧栏"), m_sidebarColor, 0, 1);
+    addColor(tr("消息表面"), m_surfaceColor, 0, 2);
+    addColor(tr("用户消息"), m_userSurfaceColor, 1, 0);
+    addColor(tr("代码区域"), m_codeSurfaceColor, 1, 1);
+    addColor(tr("正文文字"), m_textColor, 1, 2);
+    addColor(tr("强调色"), m_accentColor, 2, 0);
+    addColor(tr("成功色"), m_successColor, 2, 1);
+    addColor(tr("错误色"), m_errorColor, 2, 2);
     layout->addWidget(colorGroup);
 
-    auto* typeGroup = settingsGroup(QStringLiteral("字体与圆角"), page);
+    auto* typeGroup = settingsGroup(tr("字体与圆角"), page);
     auto* typeRow = new QHBoxLayout(typeGroup);
     typeRow->setSpacing(22);
     auto* typeForm = settingsForm();
     m_sansFont = new QFontComboBox(typeGroup);
     m_sansFont->setObjectName(QStringLiteral("SansFontSelector"));
-    typeForm->addRow(QStringLiteral("界面字体"), m_sansFont);
+    typeForm->addRow(tr("界面字体"), m_sansFont);
     m_monoFont = new QFontComboBox(typeGroup);
     m_monoFont->setObjectName(QStringLiteral("MonoFontSelector"));
     m_monoFont->setFontFilters(QFontComboBox::MonospacedFonts);
-    typeForm->addRow(QStringLiteral("等宽字体"), m_monoFont);
+    typeForm->addRow(tr("等宽字体"), m_monoFont);
     m_bodySize = new QSpinBox(typeGroup);
     m_bodySize->setRange(8, 28);
     m_bodySize->setSuffix(QStringLiteral(" pt"));
-    typeForm->addRow(QStringLiteral("正文字号"), m_bodySize);
+    typeForm->addRow(tr("正文字号"), m_bodySize);
     m_codeSize = new QSpinBox(typeGroup);
     m_codeSize->setRange(8, 28);
     m_codeSize->setSuffix(QStringLiteral(" pt"));
-    typeForm->addRow(QStringLiteral("代码字号"), m_codeSize);
+    typeForm->addRow(tr("代码字号"), m_codeSize);
     m_titleSize = new QSpinBox(typeGroup);
     m_titleSize->setRange(10, 36);
     m_titleSize->setSuffix(QStringLiteral(" pt"));
-    typeForm->addRow(QStringLiteral("标题字号"), m_titleSize);
+    typeForm->addRow(tr("标题字号"), m_titleSize);
 
     auto* radiusForm = settingsForm();
     m_radiusSmall = new QSpinBox(typeGroup);
     m_radiusSmall->setRange(0, 32);
     m_radiusSmall->setSuffix(QStringLiteral(" px"));
-    radiusForm->addRow(QStringLiteral("控件圆角"), m_radiusSmall);
+    radiusForm->addRow(tr("控件圆角"), m_radiusSmall);
     m_radiusCard = new QSpinBox(typeGroup);
     m_radiusCard->setRange(0, 40);
     m_radiusCard->setSuffix(QStringLiteral(" px"));
-    radiusForm->addRow(QStringLiteral("卡片圆角"), m_radiusCard);
+    radiusForm->addRow(tr("卡片圆角"), m_radiusCard);
     m_radiusPill = new QSpinBox(typeGroup);
     m_radiusPill->setRange(0, 40);
     m_radiusPill->setSuffix(QStringLiteral(" px"));
-    radiusForm->addRow(QStringLiteral("胶囊圆角"), m_radiusPill);
+    radiusForm->addRow(tr("胶囊圆角"), m_radiusPill);
     typeRow->addLayout(typeForm, 1);
     typeRow->addLayout(radiusForm, 1);
     layout->addWidget(typeGroup);
 
-    auto* imageGroup = settingsGroup(QStringLiteral("全局背景图片"), page);
+    auto* imageGroup = settingsGroup(tr("全局背景图片"), page);
     auto* imageLayout = new QVBoxLayout(imageGroup);
     auto* imageForm = settingsForm();
     auto* imageRow = new QWidget(imageGroup);
@@ -572,69 +589,69 @@ QWidget* SettingsDialog::createAppearancePage()
     m_backgroundImage = new QLineEdit(imageRow);
     m_backgroundImage->setReadOnly(true);
     m_backgroundImage->setPlaceholderText(
-        QStringLiteral("选择 JPG、PNG、WebP 等图片"));
+        tr("选择 JPG、PNG、WebP 等图片"));
     imageRowLayout->addWidget(m_backgroundImage, 1);
-    auto* browse = new QPushButton(QStringLiteral("选择图片"), imageRow);
+    auto* browse = new QPushButton(tr("选择图片"), imageRow);
     browse->setObjectName(QStringLiteral("secondaryButton"));
     connect(browse, &QPushButton::clicked,
             this, &SettingsDialog::browseBackgroundImage);
     imageRowLayout->addWidget(browse);
-    auto* clear = new QPushButton(QStringLiteral("清除"), imageRow);
+    auto* clear = new QPushButton(tr("清除"), imageRow);
     clear->setObjectName(QStringLiteral("secondaryButton"));
     connect(clear, &QPushButton::clicked,
             this, &SettingsDialog::clearBackgroundImage);
     imageRowLayout->addWidget(clear);
-    imageForm->addRow(QStringLiteral("图片"), imageRow);
+    imageForm->addRow(tr("图片"), imageRow);
 
     m_backgroundFit = new QComboBox(imageGroup);
-    m_backgroundFit->addItem(QStringLiteral("覆盖窗口"), QStringLiteral("cover"));
-    m_backgroundFit->addItem(QStringLiteral("完整显示"), QStringLiteral("contain"));
-    m_backgroundFit->addItem(QStringLiteral("平铺"), QStringLiteral("tile"));
-    imageForm->addRow(QStringLiteral("缩放方式"), m_backgroundFit);
+    m_backgroundFit->addItem(tr("覆盖窗口"), QStringLiteral("cover"));
+    m_backgroundFit->addItem(tr("完整显示"), QStringLiteral("contain"));
+    m_backgroundFit->addItem(tr("平铺"), QStringLiteral("tile"));
+    imageForm->addRow(tr("缩放方式"), m_backgroundFit);
 
     m_backgroundImageOpacity = new QSpinBox(imageGroup);
     m_backgroundImageOpacity->setRange(0, 100);
     m_backgroundImageOpacity->setSuffix(QStringLiteral(" %"));
-    imageForm->addRow(QStringLiteral("图片强度"), m_backgroundImageOpacity);
+    imageForm->addRow(tr("图片强度"), m_backgroundImageOpacity);
 
     m_backgroundImageBlur = new QSpinBox(imageGroup);
     m_backgroundImageBlur->setRange(0, 40);
     m_backgroundImageBlur->setSuffix(QStringLiteral(" px"));
-    imageForm->addRow(QStringLiteral("背景模糊"), m_backgroundImageBlur);
+    imageForm->addRow(tr("背景模糊"), m_backgroundImageBlur);
 
     m_panelOpacity = new QSpinBox(imageGroup);
     m_panelOpacity->setRange(35, 100);
     m_panelOpacity->setSuffix(QStringLiteral(" %"));
     imageForm->addRow(
-        QStringLiteral("编辑区/预览区不透明度"), m_panelOpacity);
+        tr("编辑区/预览区不透明度"), m_panelOpacity);
     imageLayout->addLayout(imageForm);
 
     m_imagePreview = new QLabel(imageGroup);
     m_imagePreview->setObjectName(QStringLiteral("backgroundImagePreview"));
     m_imagePreview->setMinimumHeight(150);
     m_imagePreview->setAlignment(Qt::AlignCenter);
-    m_imagePreview->setText(QStringLiteral("尚未选择背景图片"));
+    m_imagePreview->setText(tr("尚未选择背景图片"));
     imageLayout->addWidget(m_imagePreview);
 
     auto* themeActions = new QHBoxLayout;
     themeActions->setSpacing(8);
     themeActions->addStretch(1);
     m_deleteThemeButton = new QPushButton(
-        QStringLiteral("删除主题"), imageGroup);
+        tr("删除主题"), imageGroup);
     m_deleteThemeButton->setObjectName(QStringLiteral("dangerButton"));
     connect(m_deleteThemeButton, &QPushButton::clicked,
             this, &SettingsDialog::deleteCurrentTheme);
     themeActions->addWidget(m_deleteThemeButton);
 
     m_newThemeButton = new QPushButton(
-        QStringLiteral("新增主题"), imageGroup);
+        tr("新增主题"), imageGroup);
     m_newThemeButton->setObjectName(QStringLiteral("secondaryButton"));
     connect(m_newThemeButton, &QPushButton::clicked,
             this, &SettingsDialog::createNewTheme);
     themeActions->addWidget(m_newThemeButton);
 
     m_saveThemeButton = new QPushButton(
-        QStringLiteral("保存修改"), imageGroup);
+        tr("保存修改"), imageGroup);
     m_saveThemeButton->setObjectName(QStringLiteral("primaryButton"));
     connect(m_saveThemeButton, &QPushButton::clicked,
             this, &SettingsDialog::saveThemeChanges);
@@ -653,6 +670,7 @@ AppConfig SettingsDialog::config() const
     result.provider = m_provider->currentData().toString();
     result.endpoint = normalizedChatEndpoint(QUrl(m_endpoint->text().trimmed()));
     result.model = m_model->currentText().trimmed();
+    result.interfaceLanguage = m_language->currentData().toString();
     result.markdownRenderer = m_markdownRenderer->currentData().toString();
     result.apiKey = m_apiKey->text().trimmed();
     result.rememberApiKey = m_rememberKey->isChecked();
@@ -671,14 +689,14 @@ void SettingsDialog::accept()
             && endpoint.scheme() != QStringLiteral("https"))
         || endpoint.host().isEmpty()) {
         m_categoryList->setCurrentRow(0);
-        QMessageBox::warning(this, QStringLiteral("接口地址无效"),
-            QStringLiteral("请输入完整的 HTTP 或 HTTPS 接口地址。"));
+        QMessageBox::warning(this, tr("接口地址无效"),
+            tr("请输入完整的 HTTP 或 HTTPS 接口地址。"));
         return;
     }
     if (m_model->currentText().trimmed().isEmpty()) {
         m_categoryList->setCurrentRow(0);
-        QMessageBox::warning(this, QStringLiteral("缺少模型"),
-            QStringLiteral("请选择或填写模型名称。"));
+        QMessageBox::warning(this, tr("缺少模型"),
+            tr("请选择或填写模型名称。"));
         return;
     }
     if (m_embedded) {
@@ -704,6 +722,10 @@ void SettingsDialog::populateFromConfig(const AppConfig& config)
     m_provider->setCurrentIndex(providerIndex >= 0 ? providerIndex : 0);
     m_endpoint->setText(config.endpoint.toString());
     setModelSuggestions(config.provider, config.model);
+    const int languageIndex = m_language->findData(
+        AppPresets::normalizeInterfaceLanguage(
+            config.interfaceLanguage));
+    m_language->setCurrentIndex(languageIndex >= 0 ? languageIndex : 0);
     const int rendererIndex = m_markdownRenderer->findData(
         config.markdownRenderer);
     m_markdownRenderer->setCurrentIndex(rendererIndex >= 0 ? rendererIndex : 0);
@@ -723,19 +745,19 @@ void SettingsDialog::populateAppearance()
     DesignThemeManager* theme = DesignThemeManager::instance();
     const bool custom = theme->currentThemeIsCustom();
     m_currentThemeLabel->setText(custom
-        ? QStringLiteral("当前自定义主题：%1").arg(theme->currentThemeName())
-        : QStringLiteral("当前基础主题：%1 · 保存修改会创建自定义副本")
+        ? tr("当前自定义主题：%1").arg(theme->currentThemeName())
+        : tr("当前基础主题：%1 · 保存修改会创建自定义副本")
               .arg(theme->currentThemeName()));
     m_themeName->setText(custom
         ? theme->currentThemeName()
-        : QStringLiteral("%1 自定义").arg(theme->currentThemeName()));
+        : tr("%1 自定义").arg(theme->currentThemeName()));
     m_saveThemeButton->setText(custom
-        ? QStringLiteral("保存修改")
-        : QStringLiteral("保存为自定义主题"));
+        ? tr("保存修改")
+        : tr("保存为自定义主题"));
     m_deleteThemeButton->setEnabled(custom);
     m_deleteThemeButton->setToolTip(custom
-        ? QStringLiteral("删除当前自定义主题")
-        : QStringLiteral("内置主题不能删除"));
+        ? tr("删除当前自定义主题")
+        : tr("内置主题不能删除"));
     setColorButton(m_backgroundColor,
                    theme->color(QStringLiteral("appBackground")));
     setColorButton(m_sidebarColor,
@@ -855,9 +877,9 @@ QColor SettingsDialog::colorButtonValue(const QPushButton* button) const
 void SettingsDialog::browseBackgroundImage()
 {
     const QString fileName = QFileDialog::getOpenFileName(
-        this, QStringLiteral("选择界面背景图片"), QString(),
-        QStringLiteral("图片 (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;"
-                       "所有文件 (*.*)"));
+        this, tr("选择界面背景图片"), QString(),
+        tr("图片 (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;"
+           "所有文件 (*.*)"));
     if (fileName.isEmpty()) {
         return;
     }
@@ -877,7 +899,7 @@ void SettingsDialog::updateImagePreview()
     QPixmap preview(path);
     if (path.isEmpty() || preview.isNull()) {
         m_imagePreview->setPixmap(QPixmap());
-        m_imagePreview->setText(QStringLiteral("尚未选择背景图片"));
+        m_imagePreview->setText(tr("尚未选择背景图片"));
         return;
     }
     m_imagePreview->setText(QString());
@@ -929,14 +951,14 @@ void SettingsDialog::saveThemeChanges()
         saved = manager->saveCustomTheme(options, nullptr, &error);
     }
     if (!saved) {
-        QMessageBox::warning(this, QStringLiteral("主题保存失败"), error);
+        QMessageBox::warning(this, tr("主题保存失败"), error);
         return;
     }
 
     populateAppearance();
     QMessageBox::information(
-        this, QStringLiteral("主题已保存"),
-        QStringLiteral("“%1”的修改已保存并应用。")
+        this, tr("主题已保存"),
+        tr("“%1”的修改已保存并应用。")
             .arg(options.name));
 }
 
@@ -946,25 +968,25 @@ void SettingsDialog::createNewTheme()
     DesignThemeManager* manager = DesignThemeManager::instance();
     if (manager->currentThemeIsCustom()
         && options.name == manager->currentThemeName()) {
-        options.name += QStringLiteral(" 副本");
+        options.name += tr(" 副本");
         m_themeName->setText(options.name);
     }
     if (options.name.trimmed().isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("缺少主题名称"),
-            QStringLiteral("请先填写新主题名称。"));
+        QMessageBox::warning(this, tr("缺少主题名称"),
+            tr("请先填写新主题名称。"));
         return;
     }
 
     QString themeId;
     QString error;
     if (!manager->saveCustomTheme(options, &themeId, &error)) {
-        QMessageBox::warning(this, QStringLiteral("主题创建失败"), error);
+        QMessageBox::warning(this, tr("主题创建失败"), error);
         return;
     }
     populateAppearance();
     QMessageBox::information(
-        this, QStringLiteral("主题已新增"),
-        QStringLiteral("“%1”已创建并应用，可从侧栏主题列表继续切换。")
+        this, tr("主题已新增"),
+        tr("“%1”已创建并应用，可从侧栏主题列表继续切换。")
             .arg(options.name));
 }
 
@@ -976,9 +998,9 @@ void SettingsDialog::deleteCurrentTheme()
     }
     const QString name = manager->currentThemeName();
     if (QMessageBox::question(
-            this, QStringLiteral("删除主题"),
-            QStringLiteral("确定删除自定义主题“%1”吗？此操作会同时删除"
-                           "主题文件和复制到主题目录的背景图片。").arg(name),
+            this, tr("删除主题"),
+            tr("确定删除自定义主题“%1”吗？此操作会同时删除"
+               "主题文件和复制到主题目录的背景图片。").arg(name),
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No) != QMessageBox::Yes) {
         return;
@@ -986,13 +1008,13 @@ void SettingsDialog::deleteCurrentTheme()
 
     QString error;
     if (!manager->deleteCustomTheme(manager->currentThemeId(), &error)) {
-        QMessageBox::warning(this, QStringLiteral("删除失败"), error);
+        QMessageBox::warning(this, tr("删除失败"), error);
         return;
     }
     populateAppearance();
     QMessageBox::information(
-        this, QStringLiteral("主题已删除"),
-        QStringLiteral("“%1”已删除，界面已切换到内置主题“%2”。")
+        this, tr("主题已删除"),
+        tr("“%1”已删除，界面已切换到内置主题“%2”。")
             .arg(name, manager->currentThemeName()));
 }
 

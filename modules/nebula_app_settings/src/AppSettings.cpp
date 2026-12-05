@@ -1,5 +1,6 @@
 ﻿#include "nebula/settings/AppSettings.h"
 
+#include <QCoreApplication>
 #include <QSettings>
 
 namespace {
@@ -25,9 +26,10 @@ QString providerLabel(const QString& id)
         return QStringLiteral("DeepSeek API");
     }
     if (id == QStringLiteral("ollama")) {
-        return QStringLiteral("本地 Ollama");
+        return QCoreApplication::translate("AppPresets", "本地 Ollama");
     }
-    return QStringLiteral("自定义兼容接口");
+    return QCoreApplication::translate(
+        "AppPresets", "自定义兼容接口");
 }
 
 QUrl defaultEndpoint(const QString& provider)
@@ -70,6 +72,41 @@ QStringList suggestedModels(const QString& provider)
             QStringLiteral("deepseek-chat")};
 }
 
+QStringList interfaceLanguageIds()
+{
+    return {QStringLiteral("system"),
+            QStringLiteral("zh_CN"),
+            QStringLiteral("en_US")};
+}
+
+QString interfaceLanguageLabel(const QString& id)
+{
+    const QString normalized = normalizeInterfaceLanguage(id);
+    if (normalized == QStringLiteral("zh_CN")) {
+        return QStringLiteral("简体中文");
+    }
+    if (normalized == QStringLiteral("en_US")) {
+        return QStringLiteral("English");
+    }
+    return QCoreApplication::translate("AppPresets", "跟随系统");
+}
+
+QString normalizeInterfaceLanguage(const QString& preference)
+{
+    const QString value = preference.trimmed().toLower().replace(
+        QLatin1Char('-'), QLatin1Char('_'));
+    if (value == QStringLiteral("zh")
+        || value == QStringLiteral("zh_cn")
+        || value == QStringLiteral("zh_hans")) {
+        return QStringLiteral("zh_CN");
+    }
+    if (value == QStringLiteral("en")
+        || value == QStringLiteral("en_us")) {
+        return QStringLiteral("en_US");
+    }
+    return QStringLiteral("system");
+}
+
 } // namespace AppPresets
 
 AppConfig loadAppConfig()
@@ -97,6 +134,10 @@ AppConfig loadAppConfig()
     config.apiKey = settings.value(QStringLiteral("apiKey")).toString().trimmed();
     config.systemPrompt = settings.value(
         QStringLiteral("systemPrompt"), kDefaultSystemPrompt).toString();
+    config.interfaceLanguage = AppPresets::normalizeInterfaceLanguage(
+        settings.value(
+            QStringLiteral("interfaceLanguage"),
+            QStringLiteral("system")).toString());
     config.markdownRenderer = settings.value(
         QStringLiteral("markdownRenderer"), QStringLiteral("md4c")).toString();
     const QString rendererOverride =
@@ -123,6 +164,9 @@ void saveAppConfig(const AppConfig& config)
     settings.setValue(QStringLiteral("endpoint"), config.endpoint.toString());
     settings.setValue(QStringLiteral("model"), config.model);
     settings.setValue(QStringLiteral("systemPrompt"), config.systemPrompt);
+    settings.setValue(QStringLiteral("interfaceLanguage"),
+                      AppPresets::normalizeInterfaceLanguage(
+                          config.interfaceLanguage));
     settings.setValue(QStringLiteral("markdownRenderer"),
                       config.markdownRenderer);
     settings.setValue(QStringLiteral("stream"), config.stream);

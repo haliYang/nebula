@@ -1,6 +1,8 @@
 #include "MarkdownEditorWindow.h"
 
 #include "HeadingTreeWidget.h"
+#include "ai/SharedAiConfig.h"
+#include "app/AppLanguage.h"
 #include "app/SingleInstanceController.h"
 #include "app/StartupTrace.h"
 #include "document/DocumentTabsController.h"
@@ -27,6 +29,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QTranslator>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWidget>
@@ -43,6 +46,7 @@ QStringList documentPathsFromArguments(const QStringList& arguments)
 {
     static const QStringList valueOptions = {
         QStringLiteral("--theme"),
+        QStringLiteral("--language"),
         QStringLiteral("--switch-theme"),
         QStringLiteral("--write-app-icon"),
         QStringLiteral("--auto-close"),
@@ -210,8 +214,10 @@ int main(int argc, char* argv[])
     StartupTrace::mark(QStringLiteral("main.enter"));
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+    // Disable Qt's automatic high-DPI scaling so window sizing follows the
+    // native pixel dimensions instead of resolution-dependent adaptation.
+    // QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    // QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 #endif
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     if (qEnvironmentVariableIsEmpty(
@@ -227,6 +233,12 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName(QStringLiteral("Nebula Markdown Editor"));
     QCoreApplication::setApplicationVersion(QStringLiteral(NEBULA_VERSION));
     QCoreApplication::setOrganizationName(QStringLiteral("Nebula"));
+    const QString languageOverride =
+        argumentValue(app.arguments(), QStringLiteral("--language"));
+    const QString languagePreference = languageOverride.isEmpty()
+        ? SharedAiConfig::load().interfaceLanguage : languageOverride;
+    QTranslator applicationTranslator;
+    AppLanguage::install(applicationTranslator, languagePreference);
     app.setProperty(
         "nebula.markdownEditor.sessionEnabled",
         (!app.arguments().contains(QStringLiteral("--screenshot"))
