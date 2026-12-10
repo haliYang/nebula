@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.9.1 - 2026-12-10
+
+### Markdown Editor
+
+- Restored native DWM window shadows for the frameless Markdown Editor.
+- Preserved native Windows 11 rounded corners by removing the custom window
+  region on Windows 11.
+- Added a Windows 10 rounded-corner fallback with a click-through application
+  shadow layer that follows the main window while moving and resizing.
+- Kept custom window-frame behavior synchronized across show, resize, move,
+  maximize, restore, minimize, and theme changes.
+
 ## v1.9.0 - 2026-12-05
 
 ### Markdown Editor

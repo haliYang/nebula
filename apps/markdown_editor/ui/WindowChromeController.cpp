@@ -1,11 +1,14 @@
 #include "WindowChromeController.h"
 
 #include "WindowChrome.h"
+#include "../../shared/NativeWindowFrame.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/theme/widget/DesignThemeManager.h>
 
+#include <QEvent>
 #include <QMainWindow>
+#include <QOperatingSystemVersion>
 #include <QTimer>
 #include <QToolButton>
 
@@ -16,9 +19,6 @@
 #include <dwmapi.h>
 #include <windows.h>
 
-#ifndef DWMWA_BORDER_COLOR
-#define DWMWA_BORDER_COLOR 34
-#endif
 #endif
 
 namespace {
@@ -50,16 +50,48 @@ WindowChromeController::WindowChromeController(
             this, &WindowChromeController::toggleMaximized);
     connect(m_closeButton, &QToolButton::clicked,
             m_window, &QWidget::close);
+    m_window->installEventFilter(this);
+}
+
+WindowChromeController::~WindowChromeController()
+{
+    delete m_shadow;
+    m_shadow = nullptr;
 }
 
 void WindowChromeController::initialize()
 {
     m_overlay = new MarkdownWindowBorderOverlay(m_window);
+#ifdef Q_OS_WIN
+    m_shadow = new MarkdownWindowShadow(m_window);
+#endif
     updateOverlay();
     refreshIcons();
 #ifdef Q_OS_WIN
     applyNativeAppearance();
 #endif
+}
+
+bool WindowChromeController::eventFilter(
+    QObject* watched, QEvent* event)
+{
+    if (watched == m_window) {
+        switch (event->type()) {
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::Show:
+        case QEvent::Hide:
+        case QEvent::WindowActivate:
+        case QEvent::WindowStateChange:
+#ifdef Q_OS_WIN
+            updateNativeShadow();
+#endif
+            break;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void WindowChromeController::setDarkTheme(bool dark)
@@ -210,47 +242,19 @@ void WindowChromeController::applyNativeAppearance()
     if (!handle) {
         return;
     }
-    const int cornerPreference = DWMWCP_ROUND;
-    DwmSetWindowAttribute(
-        handle, DWMWA_WINDOW_CORNER_PREFERENCE,
-        &cornerPreference, sizeof(cornerPreference));
-    int applied = DWMWCP_DEFAULT;
-    const HRESULT queryResult = DwmGetWindowAttribute(
-        handle, DWMWA_WINDOW_CORNER_PREFERENCE,
-        &applied, sizeof(applied));
     const QColor borderColor =
         DesignThemeManager::instance()->color(
             QStringLiteral("appBorderStrong"),
             m_darkTheme
                 ? QColor(QStringLiteral("#4A586C"))
                 : QColor(QStringLiteral("#C9CED7")));
-    const COLORREF nativeBorder = RGB(
-        borderColor.red(), borderColor.green(), borderColor.blue());
-    const HRESULT borderResult = DwmSetWindowAttribute(
-        handle, DWMWA_BORDER_COLOR,
-        &nativeBorder, sizeof(nativeBorder));
-    const BOOL dark = m_darkTheme ? TRUE : FALSE;
-    DwmSetWindowAttribute(
-        handle, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        &dark, sizeof(dark));
-    const DWMNCRENDERINGPOLICY policy = DWMNCRP_ENABLED;
-    DwmSetWindowAttribute(
-        handle, DWMWA_NCRENDERING_POLICY,
-        &policy, sizeof(policy));
-
-    const bool nativeRounded =
-        SUCCEEDED(queryResult) && applied == DWMWCP_ROUND;
-    if (m_overlay) {
-        m_overlay->setVisible(
-            !nativeRounded && FAILED(borderResult)
-            && !m_window->isMaximized());
-    }
-
-    if (nativeRounded) {
-        SetWindowRgn(handle, nullptr, TRUE);
-    } else if (m_window->isMaximized()) {
-        SetWindowRgn(handle, nullptr, TRUE);
-    } else {
+    // Windows 11 的 DWM 负责圆角、边框和投影。自定义窗口区域会
+    // 覆盖系统圆角，因此只在 Win10 使用窗口区域兜底。
+    m_nativeDwmFrame =
+        QOperatingSystemVersion::current()
+        >= QOperatingSystemVersion(
+            QOperatingSystemVersion::Windows, 10, 0, 22000);
+    if (!m_nativeDwmFrame && !m_window->isMaximized()) {
         const qreal scale =
             qMax<qreal>(1.0, m_window->devicePixelRatioF());
         const int width = qRound(m_window->width() * scale);
@@ -261,6 +265,49 @@ void WindowChromeController::applyNativeAppearance()
             CreateRoundRectRgn(
                 0, 0, width + 1, height + 1, radius, radius),
             TRUE);
+    } else {
+        SetWindowRgn(handle, nullptr, TRUE);
     }
+    if (m_overlay) {
+        m_overlay->setVisible(
+            !m_nativeDwmFrame && !m_window->isMaximized());
+    }
+
+    // 在设置 Win10 圆角区域后再次启用 DWM 非客户区渲染，
+    // 让系统按新的窗口形状重新计算外阴影和边框。
+    nebula::ui::applyNativeWindowFrame(
+        reinterpret_cast<quintptr>(handle), borderColor);
+    const BOOL dark = m_darkTheme ? TRUE : FALSE;
+    DwmSetWindowAttribute(
+        handle, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark, sizeof(dark));
+    updateNativeShadow();
+}
+
+void WindowChromeController::updateNativeShadow()
+{
+    if (!m_shadow) {
+        return;
+    }
+    const bool visible =
+        !m_nativeDwmFrame
+        && m_window->isVisible()
+        && !m_window->isMaximized()
+        && !m_window->isMinimized();
+    if (!visible) {
+        m_shadow->hide();
+        return;
+    }
+
+    constexpr int margin = 20;
+    const QPoint topLeft =
+        m_window->mapToGlobal(QPoint(0, 0))
+        - QPoint(margin, margin);
+    m_shadow->setGeometry(QRect(
+        topLeft,
+        m_window->size() + QSize(margin * 2, margin * 2)));
+    m_shadow->show();
+    m_shadow->raise();
+    m_shadow->update();
 }
 #endif

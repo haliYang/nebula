@@ -3,7 +3,9 @@
 #include <QObject>
 
 class MarkdownWindowBorderOverlay;
+class MarkdownWindowShadow;
 class QMainWindow;
+class QEvent;
 class QShowEvent;
 class QResizeEvent;
 class QToolButton;
@@ -19,6 +21,7 @@ public:
         QToolButton* maximizeButton,
         QToolButton* closeButton,
         QObject* parent = nullptr);
+    ~WindowChromeController() override;
 
     void initialize();
     void setDarkTheme(bool dark);
@@ -43,9 +46,13 @@ public:
 #endif
 #endif
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
 #ifdef Q_OS_WIN
     void applyNativeAppearance();
+    void updateNativeShadow();
 #endif
 
     QMainWindow* m_window = nullptr;
@@ -53,5 +60,7 @@ private:
     QToolButton* m_maximizeButton = nullptr;
     QToolButton* m_closeButton = nullptr;
     MarkdownWindowBorderOverlay* m_overlay = nullptr;
+    MarkdownWindowShadow* m_shadow = nullptr;
     bool m_darkTheme = true;
+    bool m_nativeDwmFrame = true;
 };

@@ -350,3 +350,53 @@ void MarkdownWindowBorderOverlay::paintEvent(QPaintEvent* event)
         QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
         12, 12);
 }
+
+MarkdownWindowShadow::MarkdownWindowShadow(QWidget* parent)
+    : QWidget(parent)
+{
+    setObjectName(QStringLiteral("MarkdownWindowShadow"));
+    setWindowFlags(
+        Qt::Tool
+        | Qt::FramelessWindowHint
+        | Qt::WindowTransparentForInput
+        | Qt::WindowDoesNotAcceptFocus
+        | Qt::NoDropShadowWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+    setAttribute(Qt::WA_ShowWithoutActivating, true);
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+}
+
+void MarkdownWindowShadow::paintEvent(QPaintEvent* event)
+{
+    Q_UNUSED(event)
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(Qt::NoBrush);
+
+    constexpr int margin = 20;
+    constexpr int spread = 16;
+    const QRectF surface(
+        margin, margin + 3,
+        qMax(0, width() - margin * 2),
+        qMax(0, height() - margin * 2));
+    if (surface.isEmpty()) {
+        return;
+    }
+
+    for (int distance = spread; distance >= 1; --distance) {
+        const qreal progress =
+            1.0 - static_cast<qreal>(distance) / (spread + 1);
+        const int alpha = qRound(4.0 + progress * progress * 82.0);
+        painter.setPen(QPen(
+            QColor(0, 0, 0, alpha), 1.5));
+        painter.drawRoundedRect(
+            surface.adjusted(
+                -distance * 0.55,
+                -distance * 0.55,
+                distance * 0.55,
+                distance * 0.55),
+            12.0 + distance * 0.55,
+            12.0 + distance * 0.55);
+    }
+}

@@ -49,3 +49,12 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override;
 };
+
+class MarkdownWindowShadow final : public QWidget
+{
+public:
+    explicit MarkdownWindowShadow(QWidget* parent = nullptr);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+};
