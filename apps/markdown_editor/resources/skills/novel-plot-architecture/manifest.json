@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-plot-architecture",
+  "name": "小说情节架构",
+  "version": "1.0.0",
+  "description": "设计主线、支线、冲突升级、伏笔回收、时间线和因果链。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}

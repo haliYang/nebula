@@ -26,6 +26,7 @@
 #include "notebooks/NotebookPanel.h"
 #include "notebooks/NotebookWorkflow.h"
 #include "notebooks/NewNoteDialog.h"
+#include "novel/NovelWorkbenchPanel.h"
 #include "preview/MarkdownPreviewWidgets.h"
 #include "preview/OutlineParser.h"
 #include "preview/PreviewCoordinator.h"
@@ -368,7 +369,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     m_mcpRuntime =
         new Nebula::Mcp::Runtime(mcpConfigurationFile, this);
     m_mcpToolBridge = new McpToolBridge(
-        m_mcpRuntime, this, m_skillRuntime);
+        m_mcpRuntime, this, m_skillRuntime, &m_novelProject);
     StartupTrace::mark(QStringLiteral("window.primary_services"));
     setObjectName(QStringLiteral("MarkdownEditorWindow"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint
@@ -547,6 +548,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     createStatusBar();
     setupDocumentTabs();
     createDocumentSkillDock();
+    createNovelWorkbenchDock();
     createRelationDocks();
     StartupTrace::mark(QStringLiteral("window.shell_created"));
 
@@ -582,11 +584,53 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 statusBar()->showMessage(
                     tr("NEBULA：%1").arg(status), 2500);
                 m_conversationPanel->focusInput();
+                if (status == tr("完成")
+                    && m_novelWorkbenchPanel
+                    && m_novelWorkbenchPanel->autoApplyEnabled()) {
+                    m_novelWorkbenchPanel->
+                        applyActiveRunAutomatically();
+                }
+                if (m_novelWorkbenchPanel) {
+                    m_novelWorkbenchPanel->refresh();
+                }
             });
     connect(
         m_conversationController,
         &ConversationController::toolCallsRequested,
         m_mcpToolBridge, &McpToolBridge::execute);
+    connect(
+        m_conversationController,
+        &ConversationController::toolLimitStateChanged,
+        this, [this](bool paused) {
+            if (m_novelWorkbenchPanel) {
+                m_novelWorkbenchPanel->setCanContinue(paused);
+            }
+        });
+    connect(
+        m_conversationController,
+        &ConversationController::toolRoundLimitReached,
+        this,
+        [this](int completedRounds, int pendingCalls) {
+            statusBar()->showMessage(
+                tr("工具轮次达到 %1 轮，暂停时还有 %2 个调用待执行。")
+                    .arg(completedRounds)
+                    .arg(pendingCalls),
+                6000);
+            if (!m_novelWorkbenchPanel
+                || !m_novelWorkbenchPanel->autoContinueEnabled()) {
+                return;
+            }
+            if (m_autoToolContinuationCount >= 4) {
+                statusBar()->showMessage(
+                    tr("自动续跑已达到 4 次，请点击“继续上次 AI 运行”。"),
+                    7000);
+                return;
+            }
+            ++m_autoToolContinuationCount;
+            QTimer::singleShot(
+                0, this,
+                &MarkdownEditorWindow::continueNovelRun);
+        });
     connect(
         m_mcpToolBridge, &McpToolBridge::approvalRequested,
         this,
@@ -810,6 +854,14 @@ void MarkdownEditorWindow::createActions()
     }
     m_selectionTranslationAction->setToolTip(
         tr("选中英文时显示“翻译成中文”浮窗"));
+    m_novelWorkbenchAction = new QAction(tr("小说工作台"), this);
+    m_novelWorkbenchAction->setObjectName(
+        QStringLiteral("NovelWorkbenchAction"));
+    m_novelWorkbenchAction->setToolTip(
+        tr("创建、打开或继续 AI 小说项目"));
+    connect(
+        m_novelWorkbenchAction, &QAction::triggered,
+        this, &MarkdownEditorWindow::showNovelWorkbench);
 
     bindActionIcon(m_newAction,
                    QStringLiteral("ic_fluent_document_add_20_regular"));
@@ -842,6 +894,9 @@ void MarkdownEditorWindow::createActions()
     bindActionIcon(
         m_selectionTranslationAction,
         QStringLiteral("ic_fluent_translate_20_regular"));
+    bindActionIcon(
+        m_novelWorkbenchAction,
+        QStringLiteral("ic_fluent_book_open_20_regular"));
 }
 
 void MarkdownEditorWindow::createMenus()
@@ -913,6 +968,7 @@ void MarkdownEditorWindow::createMenus()
     viewMenu->addSeparator();
     viewMenu->addAction(m_viewActions->wrapAction());
     viewMenu->addAction(m_selectionTranslationAction);
+    viewMenu->addAction(m_novelWorkbenchAction);
     m_themeMenu = new QMenu(tr("主题"), this);
     m_themeMenu->setObjectName(QStringLiteral("ThemeMenu"));
     connect(m_themeMenu, &QMenu::aboutToShow, this, [this] {
@@ -958,6 +1014,7 @@ void MarkdownEditorWindow::createToolBars()
         m_viewActions->relationshipGraphAction());
     m_navigationActivityBar->addAction(
         m_viewActions->aiExtensionsAction());
+    m_navigationActivityBar->addAction(m_novelWorkbenchAction);
     auto* navigationSpacer = new QWidget(m_navigationActivityBar);
     navigationSpacer->setAttribute(Qt::WA_TransparentForMouseEvents);
     navigationSpacer->setSizePolicy(
@@ -1591,6 +1648,53 @@ void MarkdownEditorWindow::createDocumentSkillDock()
         tabifyDockWidget(openDocuments, m_documentSkillDock);
     }
     m_documentSkillDock->hide();
+}
+
+void MarkdownEditorWindow::createNovelWorkbenchDock()
+{
+    m_novelWorkbenchDock = new QDockWidget(tr("小说工作台"), this);
+    m_novelWorkbenchDock->setObjectName(
+        QStringLiteral("NovelWorkbenchDock"));
+    m_novelWorkbenchDock->setAllowedAreas(
+        Qt::RightDockWidgetArea | Qt::LeftDockWidgetArea);
+    m_novelWorkbenchDock->setFeatures(
+        QDockWidget::DockWidgetClosable
+        | QDockWidget::DockWidgetMovable
+        | QDockWidget::DockWidgetFloatable);
+    m_novelWorkbenchDock->setMinimumWidth(380);
+
+    m_novelWorkbenchPanel = new NovelWorkbenchPanel(
+        &m_novelProject, m_novelWorkbenchDock);
+    m_novelWorkbenchDock->setWidget(m_novelWorkbenchPanel);
+    connect(
+        m_novelWorkbenchPanel,
+        &NovelWorkbenchPanel::projectChanged,
+        this, &MarkdownEditorWindow::handleNovelProjectChanged);
+    connect(
+        m_novelWorkbenchPanel,
+        &NovelWorkbenchPanel::noteActivated,
+        this, &MarkdownEditorWindow::openMarkdownFile);
+    connect(
+        m_novelWorkbenchPanel,
+        &NovelWorkbenchPanel::startRequested,
+        this, &MarkdownEditorWindow::startNovelRun);
+    connect(
+        m_novelWorkbenchPanel,
+        &NovelWorkbenchPanel::continueRequested,
+        this, &MarkdownEditorWindow::continueNovelRun);
+    connect(
+        m_novelWorkbenchPanel,
+        &NovelWorkbenchPanel::statusMessage,
+        this, [this](const QString& message, int timeout) {
+            statusBar()->showMessage(message, timeout);
+        });
+
+    addDockWidget(Qt::RightDockWidgetArea, m_novelWorkbenchDock);
+    if (QDockWidget* openDocuments = findChild<QDockWidget*>(
+            QStringLiteral("OpenDocumentsDock"))) {
+        tabifyDockWidget(openDocuments, m_novelWorkbenchDock);
+    }
+    m_novelWorkbenchDock->hide();
 }
 
 void MarkdownEditorWindow::selectNavigationPage(int index)
@@ -4176,6 +4280,7 @@ void MarkdownEditorWindow::rebuildMoreOptionsMenu()
     m_moreOptionsMenu->clear();
     m_moreOptionsMenu->addAction(
         m_selectionTranslationAction);
+    m_moreOptionsMenu->addAction(m_novelWorkbenchAction);
     m_moreOptionsMenu->addSeparator();
     const auto appendExtensionCommands = [this] {
         if (!m_extensionRuntime) {

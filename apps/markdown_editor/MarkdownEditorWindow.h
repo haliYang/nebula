@@ -13,6 +13,7 @@
 
 #include <nebula/conversation/Conversation.h>
 #include <nebula/markdown/MarkdownRenderer.h>
+#include <nebula/novel/NovelProject.h>
 #include <nebula/settings/AppSettings.h>
 
 #include "preview/OutlineParser.h"
@@ -84,6 +85,7 @@ class VersionManagerDialog;
 class LinkRelationsPanel;
 class MarkdownRelationsController;
 class SelectionTranslationController;
+class NovelWorkbenchPanel;
 class WebExtensionPage;
 struct MarkdownRelationsResult;
 namespace Nebula::Skills {
@@ -139,6 +141,7 @@ private:
     void createWorkspace();
     void createOutlineDock();
     void createDocumentSkillDock();
+    void createNovelWorkbenchDock();
     void setupUpdateService();
     void handleUpdateButtonClicked();
     void refreshUpdateButton();
@@ -231,6 +234,13 @@ private:
     void setRelationshipGraphViewMode(int mode);
     void refreshAiExtensions();
     void applyAiExtensionContext();
+    void showNovelWorkbench();
+    void startNovelRun(
+        const QString& rootPath,
+        const QString& runId,
+        const QString& brief);
+    void continueNovelRun();
+    void handleNovelProjectChanged(const QString& rootPath);
     void applySkillToCurrentDocument();
     void applyDocumentSkillOutput(
         const QString& scope, const QString& markdown);
@@ -344,6 +354,7 @@ private:
     QAction* m_refreshNotebooksAction = nullptr;
     QAction* m_devToolsAction = nullptr;
     QAction* m_selectionTranslationAction = nullptr;
+    QAction* m_novelWorkbenchAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
 
     QLabel* m_documentLabel = nullptr;
@@ -384,6 +395,8 @@ private:
     QHash<quint64, WebExtensionPage*> m_extensionPages;
     QDockWidget* m_documentSkillDock = nullptr;
     DocumentSkillPanel* m_documentSkillPanel = nullptr;
+    QDockWidget* m_novelWorkbenchDock = nullptr;
+    NovelWorkbenchPanel* m_novelWorkbenchPanel = nullptr;
     quint64 m_documentSkillTabId = 0;
     QByteArray m_documentSkillSnapshotHash;
     QString m_documentSkillSelectionText;
@@ -409,6 +422,7 @@ private:
     DocumentTabsController* m_documentTabsController = nullptr;
 
     AppConfig m_aiConfig;
+    Nebula::Novel::Project m_novelProject;
     LayoutMode m_layoutMode = LayoutMode::Split;
     QVector<MarkdownOutline::Entry> m_outlineEntries;
     bool m_outlineNeedsRefresh = true;
@@ -422,4 +436,5 @@ private:
     bool m_themeSwitching = false;
     bool m_deferredServicesInitialized = false;
     bool m_updateRestartPending = false;
+    int m_autoToolContinuationCount = 0;
 };

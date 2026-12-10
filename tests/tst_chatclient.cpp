@@ -49,6 +49,11 @@ private slots:
     void reportsHttpErrors();
     void skipsFailedMessagesInRequestHistory();
     void streamsToolCallsAndSerializesToolProtocol();
+    void acceptsJsonWhenStreamingRequested();
+    void acceptsSseWhenNonStreamingRequested();
+    void parsesObjectToolArguments();
+    void reportsDetailedMalformedResponse();
+    void retriesEmptyTransportResponseOnce();
     void persistsToolMessages();
 };
 
@@ -307,6 +312,210 @@ void ChatClientTest::streamsToolCallsAndSerializesToolProtocol()
         messages.at(2).toObject()
             .value(QStringLiteral("tool_call_id")).toString(),
         QStringLiteral("call_0"));
+}
+
+void ChatClientTest::acceptsJsonWhenStreamingRequested()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray body = QByteArrayLiteral(
+        "{\"choices\":[{\"message\":{\"role\":\"assistant\","
+        "\"content\":[{\"type\":\"text\",\"text\":\"fallback \"},"
+        "{\"type\":\"text\",\"text\":\"json\"}]},"
+        "\"finish_reason\":\"stop\"}]}");
+    const QByteArray response =
+        httpResponse(body, 200, "application/json");
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, response]() {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                [socket, response]() {
+                    if (!socket->property("responded").toBool()) {
+                        socket->setProperty("responded", true);
+                        socket->write(response);
+                        socket->flush();
+                    }
+                });
+        });
+
+    ChatClient client;
+    QSignalSpy contentSpy(&client, &ChatClient::contentDelta);
+    QSignalSpy completedSpy(&client, &ChatClient::completed);
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 3000);
+    QCOMPARE(contentSpy.count(), 1);
+    QCOMPARE(
+        contentSpy.first().first().toString(),
+        QStringLiteral("fallback json"));
+}
+
+void ChatClientTest::acceptsSseWhenNonStreamingRequested()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray body = QByteArrayLiteral(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"event \"},"
+        "\"finish_reason\":null}]}\n\n"
+        "data: [DONE]\n\n");
+    const QByteArray response =
+        httpResponse(body, 200, "text/event-stream");
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, response]() {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                [socket, response]() {
+                    if (!socket->property("responded").toBool()) {
+                        socket->setProperty("responded", true);
+                        socket->write(response);
+                        socket->flush();
+                    }
+                });
+        });
+
+    ChatClient client;
+    QSignalSpy contentSpy(&client, &ChatClient::contentDelta);
+    QSignalSpy completedSpy(&client, &ChatClient::completed);
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    request.stream = false;
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 3000);
+    QCOMPARE(
+        contentSpy.first().first().toString(),
+        QStringLiteral("event "));
+}
+
+void ChatClientTest::parsesObjectToolArguments()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray body = QByteArrayLiteral(
+        "{\"choices\":[{\"message\":{\"role\":\"assistant\","
+        "\"content\":\"\",\"tool_calls\":[{\"id\":\"call_obj\","
+        "\"type\":\"function\",\"function\":{\"name\":\"novel_read\","
+        "\"arguments\":{\"path\":\"01_构思/原始构想.md\"}}}]},"
+        "\"finish_reason\":\"tool_calls\"}]}");
+    const QByteArray response =
+        httpResponse(body, 200, "application/json");
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, response]() {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                [socket, response]() {
+                    if (!socket->property("responded").toBool()) {
+                        socket->setProperty("responded", true);
+                        socket->write(response);
+                        socket->flush();
+                    }
+                });
+        });
+
+    ChatClient client;
+    ChatToolCalls receivedCalls;
+    connect(
+        &client, &ChatClient::toolCallsReady,
+        this, [&receivedCalls](const ChatToolCalls& calls) {
+            receivedCalls = calls;
+        });
+    QSignalSpy completedSpy(&client, &ChatClient::completed);
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    request.stream = false;
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 3000);
+    QCOMPARE(receivedCalls.size(), 1);
+    QCOMPARE(
+        receivedCalls.first().arguments,
+        QStringLiteral("{\"path\":\"01_构思/原始构想.md\"}"));
+}
+
+void ChatClientTest::reportsDetailedMalformedResponse()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray response = httpResponse(
+        QByteArrayLiteral("<html>temporary gateway page</html>"),
+        200, "text/html");
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, response]() {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                [socket, response]() {
+                    if (!socket->property("responded").toBool()) {
+                        socket->setProperty("responded", true);
+                        socket->write(response);
+                        socket->flush();
+                    }
+                });
+        });
+
+    ChatClient client;
+    QSignalSpy failedSpy(&client, &ChatClient::failed);
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    request.stream = false;
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 3000);
+    const QString error = failedSpy.first().first().toString();
+    QVERIFY(error.contains(QStringLiteral("不是有效 JSON")));
+    QVERIFY(error.contains(QStringLiteral("HTTP 200")));
+    QVERIFY(!error.contains(QStringLiteral("服务返回了无法解析的响应")));
+}
+
+void ChatClientTest::retriesEmptyTransportResponseOnce()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    int connections = 0;
+    const QByteArray response = httpResponse(QByteArrayLiteral(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"retried\"},"
+        "\"finish_reason\":\"stop\"}]}\n\n"
+        "data: [DONE]\n\n"));
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+        [this, &server, &connections, response]() {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                ++connections;
+                const int connection = connections;
+                QObject::connect(
+                    socket, &QTcpSocket::readyRead, socket,
+                    [socket, response, connection]() {
+                        socket->readAll();
+                        if (socket->property("responded").toBool()) {
+                            return;
+                        }
+                        socket->setProperty("responded", true);
+                        if (connection == 1) {
+                            socket->disconnectFromHost();
+                            return;
+                        }
+                        socket->write(response);
+                        socket->flush();
+                    });
+            }
+        });
+
+    ChatClient client;
+    QSignalSpy startedSpy(&client, &ChatClient::started);
+    QSignalSpy contentSpy(&client, &ChatClient::contentDelta);
+    QSignalSpy completedSpy(&client, &ChatClient::completed);
+    QSignalSpy failedSpy(&client, &ChatClient::failed);
+    ChatRequest request = localRequest(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/chat/completions")
+                 .arg(server.serverPort())));
+    QVERIFY(client.send(request));
+    QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 5000);
+    QCOMPARE(failedSpy.count(), 0);
+    QCOMPARE(startedSpy.count(), 1);
+    QCOMPARE(connections, 2);
+    QCOMPARE(
+        contentSpy.first().first().toString(),
+        QStringLiteral("retried"));
 }
 
 void ChatClientTest::persistsToolMessages()

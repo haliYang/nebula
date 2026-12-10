@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-showrunner",
+  "name": "小说创作总控",
+  "version": "1.0.0",
+  "description": "将创作目标拆成可验收阶段，并协调人物、世界、情节、大纲、正文与审校。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}

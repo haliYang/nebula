@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-chapter-drafting",
+  "name": "小说单章写作",
+  "version": "1.0.0",
+  "description": "依据章节契约、角色状态、相关设定和时间线生成单章正文。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}

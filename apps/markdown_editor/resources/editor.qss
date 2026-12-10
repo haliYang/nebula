@@ -212,6 +212,92 @@ QToolButton#NavigationUpdateButton, QToolButton#NavigationVersionButton { backgr
 QToolButton#NavigationUpdateButton:hover, QToolButton#NavigationVersionButton:hover { background: @HOVER@; }
 QToolButton#NavigationUpdateButton:pressed, QToolButton#NavigationVersionButton:pressed { background: @SELECTION@; }
 QToolButton#NavigationUpdateButton:disabled, QToolButton#NavigationVersionButton:disabled { color: @MUTED@; }
+
+QDockWidget#NovelWorkbenchDock {
+    color: @TEXT@;
+    background: @CHROME_BG@;
+    border: 0;
+}
+QDockWidget#NovelWorkbenchDock::title {
+    background: @TOOLBAR_BG@;
+    color: @MUTED@;
+    border-bottom: 1px solid @BORDER_STRONG@;
+    padding: 4px 8px;
+    text-align: left;
+}
+QWidget#NovelWorkbenchPanel {
+    background: @CHROME_BG@;
+    color: @TEXT@;
+}
+QScrollArea#NovelWorkbenchScroll,
+QScrollArea#NovelWorkbenchScroll > QWidget > QWidget,
+QWidget#NovelWorkbenchContent {
+    background: transparent;
+    border: 0;
+}
+QWidget#NovelWorkbenchPanel QLabel {
+    color: @TEXT@;
+}
+QWidget#NovelWorkbenchPanel QCheckBox {
+    color: @TEXT@;
+    spacing: 7px;
+    padding: 3px 0;
+}
+QWidget#NovelWorkbenchPanel QGroupBox {
+    color: @MUTED@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    margin-top: 12px;
+    padding-top: 8px;
+}
+QWidget#NovelWorkbenchPanel QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 9px;
+    padding: 0 4px;
+    color: @MUTED@;
+}
+QWidget#NovelWorkbenchPanel QPushButton {
+    background: @RAISED@;
+    color: @TEXT@;
+    border: 1px solid @BORDER@;
+    border-radius: 5px;
+    padding: 6px 10px;
+    min-height: 18px;
+}
+QWidget#NovelWorkbenchPanel QPushButton:hover {
+    background: @HOVER@;
+    border-color: @BORDER_STRONG@;
+}
+QWidget#NovelWorkbenchPanel QPushButton:pressed {
+    background: @SELECTION@;
+}
+QWidget#NovelWorkbenchPanel QPushButton:disabled {
+    color: @MUTED@;
+    background: @TOOLBAR_BG@;
+}
+QWidget#NovelWorkbenchPanel QLineEdit,
+QWidget#NovelWorkbenchPanel QPlainTextEdit,
+QWidget#NovelWorkbenchPanel QListWidget {
+    background: @EDITOR_BG@;
+    color: @TEXT@;
+    border: 1px solid @BORDER@;
+    border-radius: 5px;
+    padding: 5px;
+    selection-background-color: @SELECTION@;
+    selection-color: @TEXT@;
+}
+QWidget#NovelWorkbenchPanel QListWidget::item {
+    min-height: 26px;
+    padding: 3px 5px;
+    border-radius: 4px;
+}
+QWidget#NovelWorkbenchPanel QListWidget::item:hover {
+    background: @HOVER@;
+}
+QWidget#NovelWorkbenchPanel QListWidget::item:selected {
+    background: @SELECTION@;
+    color: @TEXT@;
+}
 QProgressBar#UpdateProgress { background: @HOVER@; border: 0; border-radius: 2px; }
 QProgressBar#UpdateProgress::chunk { background: @ACCENT@; border-radius: 2px; }
 QLabel#StatusLabel { color: @MUTED@; padding: 0 7px; }

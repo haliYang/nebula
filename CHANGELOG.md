@@ -4,6 +4,15 @@
 
 ### Markdown Editor
 
+- Added a Markdown-first AI novel workbench with project templates, Wiki-link
+  context search, native novel tools, staged multi-file generation, explicit
+  apply with backups, and six built-in novel-writing Skills.
+- Added resumable novel tool loops with a manual continue action and bounded
+  automatic continuation after the 12-round tool-call limit.
+- Fixed multi-keyword novel searches to rank partial term matches, and made the
+  chat client accept SSE/JSON responses that differ from the requested stream
+  mode, retry one empty transport response on a fresh connection, and report
+  actionable protocol errors.
 - Added an interface language preference with Follow System, Simplified
   Chinese, and English options.
 - Added Qt translation loading, shared-setting persistence, and localized

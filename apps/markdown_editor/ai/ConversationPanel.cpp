@@ -171,6 +171,14 @@ QString ConversationPanel::inputText() const
     return m_input ? m_input->toPlainText() : QString();
 }
 
+void ConversationPanel::setInputText(const QString& text)
+{
+    if (m_input) {
+        m_input->setPlainText(text);
+        m_input->moveCursor(QTextCursor::End);
+    }
+}
+
 void ConversationPanel::clearInput()
 {
     if (m_input) {

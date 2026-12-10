@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <utility>
 
+namespace {
+constexpr int kMaximumToolRounds = 12;
+} // namespace
+
 ConversationController::ConversationController(
     QString applicationDirectory,
     QString conversationFile,
@@ -39,21 +43,8 @@ ConversationController::ConversationController(
     connect(m_client, &ProviderRuntime::completed, this,
             [this](const QString& finishReason) {
                 if (!m_pendingToolCalls.isEmpty()) {
-                    if (m_toolRound >= 6) {
-                        if (Conversation* conversation = current()) {
-                            if (m_assistantMessageIndex >= 0
-                                && m_assistantMessageIndex
-                                    < conversation->messages.size()) {
-                                ChatMessage& message =
-                                    conversation->messages[
-                                        m_assistantMessageIndex];
-                                message.error = true;
-                                message.content = tr(
-                                    "工具调用轮次达到上限，已停止继续执行。");
-                            }
-                        }
-                        m_pendingToolCalls.clear();
-                        finish(tr("请求失败"));
+                    if (m_toolRound >= kMaximumToolRounds) {
+                        pauseForToolLimit();
                         return;
                     }
                     m_awaitingToolResults = true;
@@ -162,6 +153,7 @@ bool ConversationController::load(QString* error)
     }
     m_conversations = std::move(conversations);
     m_currentIndex = 0;
+    restoreToolLimitPause();
     emit conversationsChanged();
     emit currentConversationChanged(m_currentIndex);
     return true;
@@ -233,6 +225,11 @@ bool ConversationController::createConversation()
             Conversation::create(m_config.provider, m_config.model));
         m_currentIndex = 0;
     }
+    m_toolLimitPaused = false;
+    m_toolLimitContinuations = 0;
+    m_pendingToolCalls.clear();
+    m_awaitingToolResults = false;
+    emit toolLimitStateChanged(false);
     QString error;
     if (!save(&error)) {
         emit errorOccurred(tr("AI 会话保存失败"), error);
@@ -248,6 +245,7 @@ bool ConversationController::selectConversation(int index)
         return false;
     }
     m_currentIndex = index;
+    restoreToolLimitPause();
     emit currentConversationChanged(index);
     return true;
 }
@@ -277,6 +275,11 @@ bool ConversationController::removeConversation(int index)
         m_currentIndex = qMin(index, m_conversations.size() - 1);
     }
     m_assistantMessageIndex = -1;
+    m_toolLimitPaused = false;
+    m_toolLimitContinuations = 0;
+    m_pendingToolCalls.clear();
+    m_awaitingToolResults = false;
+    emit toolLimitStateChanged(false);
     QString error;
     if (!save(&error)) {
         emit errorOccurred(tr("AI 会话保存失败"), error);
@@ -292,7 +295,7 @@ bool ConversationController::send(
     if (error) {
         *error = ConversationSendError::None;
     }
-    if (m_busy) {
+    if (m_busy || m_toolLimitPaused) {
         if (error) {
             *error = ConversationSendError::Busy;
         }
@@ -358,7 +361,10 @@ bool ConversationController::send(
     conversation->messages.append(assistantMessage);
     m_pendingToolCalls.clear();
     m_toolRound = 0;
+    m_toolLimitContinuations = 0;
     m_awaitingToolResults = false;
+    m_toolLimitPaused = false;
+    emit toolLimitStateChanged(false);
 
     if (m_currentIndex > 0) {
         const Conversation active = *conversation;
@@ -383,6 +389,45 @@ bool ConversationController::send(
         return false;
     }
     return true;
+}
+
+bool ConversationController::continueAfterToolLimit()
+{
+    if (!m_toolLimitPaused || m_busy
+        || m_pendingToolCalls.isEmpty()) {
+        return false;
+    }
+    Conversation* conversation = current();
+    if (!conversation || m_assistantMessageIndex < 0
+        || m_assistantMessageIndex
+            >= conversation->messages.size()) {
+        return false;
+    }
+    ChatMessage& message =
+        conversation->messages[m_assistantMessageIndex];
+    message.error = false;
+    message.finishReason.clear();
+
+    m_toolLimitPaused = false;
+    m_awaitingToolResults = true;
+    m_toolRound = 0;
+    ++m_toolLimitContinuations;
+    conversation->touch();
+    setBusy(true);
+    emit toolLimitStateChanged(false);
+    emit contentChanged();
+    emit conversationsChanged();
+    QString error;
+    if (!save(&error)) {
+        emit errorOccurred(tr("AI 会话保存失败"), error);
+    }
+    emit toolCallsRequested(m_pendingToolCalls);
+    return true;
+}
+
+bool ConversationController::isToolLimitPaused() const
+{
+    return m_toolLimitPaused;
 }
 
 void ConversationController::submitToolResults(
@@ -525,6 +570,70 @@ void ConversationController::setBusy(bool busy)
     emit busyChanged(busy);
 }
 
+void ConversationController::pauseForToolLimit()
+{
+    Conversation* conversation = current();
+    if (!conversation || m_assistantMessageIndex < 0
+        || m_assistantMessageIndex
+            >= conversation->messages.size()
+        || m_pendingToolCalls.isEmpty()) {
+        finish(tr("请求失败"));
+        return;
+    }
+    ChatMessage& message =
+        conversation->messages[m_assistantMessageIndex];
+    message.finishReason = QStringLiteral("tool_limit");
+    message.error = false;
+    if (message.content.trimmed().isEmpty()) {
+        message.content = tr(
+            "已达到工具调用轮次上限，运行已暂停。");
+    }
+    m_toolLimitPaused = true;
+    m_awaitingToolResults = false;
+    conversation->touch();
+    setBusy(false);
+    QString error;
+    if (!save(&error)) {
+        emit errorOccurred(tr("AI 会话保存失败"), error);
+    }
+    emit contentChanged();
+    emit conversationsChanged();
+    emit toolLimitStateChanged(true);
+    emit requestFinished(tr("已暂停：等待继续"));
+    emit toolRoundLimitReached(
+        m_toolRound, m_pendingToolCalls.size());
+}
+
+void ConversationController::restoreToolLimitPause()
+{
+    m_toolLimitPaused = false;
+    m_pendingToolCalls.clear();
+    m_assistantMessageIndex = -1;
+    Conversation* conversation = current();
+    if (conversation && !conversation->messages.isEmpty()) {
+        const int lastIndex = conversation->messages.size() - 1;
+        const ChatMessage& message =
+            conversation->messages.at(lastIndex);
+        const bool legacyToolLimit =
+            message.error
+            && message.content.contains(
+                QStringLiteral("工具调用轮次达到上限"));
+        if (message.role == ChatRole::Assistant
+            && (message.finishReason == QStringLiteral("tool_limit")
+                || legacyToolLimit)
+            && !message.toolCalls.isEmpty()) {
+            m_toolLimitPaused = true;
+            m_pendingToolCalls = message.toolCalls;
+            m_assistantMessageIndex = lastIndex;
+        }
+    }
+    emit toolLimitStateChanged(m_toolLimitPaused);
+    if (m_toolLimitPaused) {
+        emit toolRoundLimitReached(
+            kMaximumToolRounds, m_pendingToolCalls.size());
+    }
+}
+
 void ConversationController::finish(const QString& status)
 {
     if (Conversation* conversation = current()) {
@@ -535,6 +644,8 @@ void ConversationController::finish(const QString& status)
     m_pendingToolCalls.clear();
     m_awaitingToolResults = false;
     m_toolRound = 0;
+    m_toolLimitPaused = false;
+    emit toolLimitStateChanged(false);
     setBusy(false);
     QString error;
     if (!save(&error)) {

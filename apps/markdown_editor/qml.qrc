@@ -38,5 +38,17 @@
         <file>resources/skills/nebula-skill-authoring/manifest.json</file>
         <file>resources/skills/nebula-skill-authoring/SKILL.md</file>
         <file>resources/skills/nebula-skill-authoring/references/package-schema.md</file>
+        <file>resources/skills/novel-showrunner/manifest.json</file>
+        <file>resources/skills/novel-showrunner/SKILL.md</file>
+        <file>resources/skills/novel-character-bible/manifest.json</file>
+        <file>resources/skills/novel-character-bible/SKILL.md</file>
+        <file>resources/skills/novel-worldbuilding/manifest.json</file>
+        <file>resources/skills/novel-worldbuilding/SKILL.md</file>
+        <file>resources/skills/novel-plot-architecture/manifest.json</file>
+        <file>resources/skills/novel-plot-architecture/SKILL.md</file>
+        <file>resources/skills/novel-chapter-drafting/manifest.json</file>
+        <file>resources/skills/novel-chapter-drafting/SKILL.md</file>
+        <file>resources/skills/novel-continuity-review/manifest.json</file>
+        <file>resources/skills/novel-continuity-review/SKILL.md</file>
     </qresource>
 </RCC>

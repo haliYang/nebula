@@ -16,6 +16,7 @@
 #include "extensions/WebExtensionPage.h"
 #include "graph/RelationshipGraphPageController.h"
 #include "notebooks/NotebookPanel.h"
+#include "novel/NovelWorkbenchPanel.h"
 #include "preview/PreviewCoordinator.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
@@ -33,6 +34,8 @@
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QMessageBox>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QStatusBar>
 #include <QTemporaryFile>
 #include <QTextCursor>
@@ -83,6 +86,21 @@ void MarkdownEditorWindow::initializeDeferredServices()
     StartupTrace::mark(QStringLiteral("deferred.conversations"));
     loadNotebooks();
     StartupTrace::mark(QStringLiteral("deferred.notebooks"));
+    if (m_novelWorkbenchPanel && !m_novelProject.isValid()) {
+        QSettings settings(
+            QStringLiteral("Nebula"),
+            QStringLiteral("Nebula Markdown Editor"));
+        const QString lastProject =
+            settings.value(
+                QStringLiteral("novel/lastProjectPath"))
+                .toString();
+        if (!lastProject.isEmpty()
+            && QFileInfo::exists(
+                QDir(lastProject).filePath(
+                    QStringLiteral(".nebula/novel.json")))) {
+            m_novelWorkbenchPanel->openProject(lastProject);
+        }
+    }
     if (m_aiExtensionsPage && m_aiExtensionsPage->isVisible()) {
         refreshAiExtensions();
         StartupTrace::mark(QStringLiteral("deferred.ai_extensions"));
@@ -843,10 +861,163 @@ void MarkdownEditorWindow::applyAiExtensionContext()
                "these skill/path pairs:\n\n%1")
                 .arg(resourceCatalog);
     }
+    if (m_novelProject.isValid()) {
+        skillContext += QStringLiteral("\n\n");
+        skillContext += m_novelProject.aiContext();
+    }
     m_conversationController->setSkillContext(skillContext);
     m_mcpToolBridge->refresh();
     m_conversationController->setMcpTools(
         m_mcpToolBridge->toolSpecs());
+}
+
+void MarkdownEditorWindow::showNovelWorkbench()
+{
+    if (!m_novelWorkbenchDock) {
+        createNovelWorkbenchDock();
+    }
+    if (!m_novelWorkbenchDock) {
+        return;
+    }
+    if (m_novelWorkbenchPanel) {
+        m_novelWorkbenchPanel->refresh();
+    }
+    m_novelWorkbenchDock->show();
+    m_novelWorkbenchDock->raise();
+}
+
+void MarkdownEditorWindow::handleNovelProjectChanged(
+    const QString& rootPath)
+{
+    if (rootPath.isEmpty() || !m_novelProject.isValid()) {
+        return;
+    }
+    QSettings settings(
+        QStringLiteral("Nebula"),
+        QStringLiteral("Nebula Markdown Editor"));
+    settings.setValue(
+        QStringLiteral("novel/lastProjectPath"),
+        m_novelProject.rootPath());
+    settings.sync();
+    if (!m_notebookRepository.containsRoot(rootPath)) {
+        m_notebookRepository.append(m_novelProject.title(), rootPath);
+        saveNotebooks();
+        refreshNotebookTree();
+    }
+    m_skillRuntime->refresh(workspaceSkillDirectories());
+    const Nebula::Skills::Skill* projectSkill =
+        m_skillRuntime->find(QStringLiteral("novel-project"));
+    if (projectSkill && !projectSkill->enabled) {
+        QString skillError;
+        for (const QString& id : {
+                 QStringLiteral("novel-project"),
+                 QStringLiteral("novel-showrunner"),
+                 QStringLiteral("novel-character-bible"),
+                 QStringLiteral("novel-worldbuilding"),
+                 QStringLiteral("novel-plot-architecture"),
+                 QStringLiteral("novel-chapter-drafting"),
+                 QStringLiteral("novel-continuity-review")}) {
+            if (m_skillRuntime->find(id)) {
+                m_skillRuntime->setEnabled(id, true, &skillError);
+            }
+        }
+    }
+    applyAiExtensionContext();
+    if (m_novelWorkbenchPanel) {
+        m_novelWorkbenchPanel->refresh();
+    }
+    statusBar()->showMessage(
+        tr("小说项目已就绪：%1").arg(m_novelProject.title()),
+        3500);
+}
+
+void MarkdownEditorWindow::startNovelRun(
+    const QString& rootPath,
+    const QString& runId,
+    const QString& brief)
+{
+    if (!m_novelProject.isValid()
+        || QDir::cleanPath(rootPath)
+            != QDir::cleanPath(m_novelProject.rootPath())) {
+        QMessageBox::warning(
+            this, tr("小说项目不可用"),
+            tr("当前小说项目已经关闭或切换，请重新打开后再开始创作。"));
+        return;
+    }
+    if (m_conversationController->isBusy()) {
+        QMessageBox::information(
+            this, tr("AI 正在工作"),
+            tr("请等待当前 AI 请求结束，或先停止当前请求。"));
+        return;
+    }
+    if (!ensureAiRequestConfig()) {
+        return;
+    }
+    m_autoToolContinuationCount = 0;
+    if (m_novelWorkbenchPanel) {
+        m_novelWorkbenchPanel->setCanContinue(false);
+    }
+    m_conversationController->createConversation();
+    if (const Conversation* conversation =
+            m_conversationController->current()) {
+        ensureAiConversationTab(true, conversation->id);
+    }
+    applyAiExtensionContext();
+
+    const QString prompt = tr(
+        "开始一次小说创作运行。\n\n"
+        "- 项目：%1\n"
+        "- Run ID：%2\n"
+        "- 本次目标：%3\n\n"
+        "执行要求：\n"
+        "1. 先调用 `novel_project_summary`，再按本次目标搜索并读取相关双链笔记。\n"
+        "2. 明确本次只完成一个可验收阶段，不要把整本小说一次性塞进单个文件。\n"
+        "3. 人物、世界、情节、大纲和正文之间使用 `[[双链]]` 关联。\n"
+        "4. 新文件或候选改写全部通过 `novel_stage_note` 写入运行沙箱。\n"
+        "5. 如发现重复可复用工作流，可用 `novel_stage_skill` 创建纯数据 Skill 候选。\n"
+        "6. 完成后调用 `novel_list_stage`，报告生成文件、核心决策、"
+        "未解决冲突和仍需用户确认的内容。\n")
+                           .arg(
+                               m_novelProject.title(),
+                               runId,
+                               brief);
+    m_conversationPanel->setInputText(prompt);
+    sendAiMessage();
+    if (m_novelWorkbenchPanel) {
+        m_novelWorkbenchPanel->refresh();
+    }
+}
+
+void MarkdownEditorWindow::continueNovelRun()
+{
+    if (!m_novelProject.isValid()) {
+        if (m_novelWorkbenchPanel) {
+            m_novelWorkbenchPanel->setCanContinue(false);
+        }
+        statusBar()->showMessage(
+            tr("请先打开对应的小说项目再继续运行。"), 5000);
+        return;
+    }
+    if (!m_conversationController->isToolLimitPaused()) {
+        if (m_novelWorkbenchPanel) {
+            m_novelWorkbenchPanel->setCanContinue(false);
+        }
+        return;
+    }
+    if (m_novelWorkbenchPanel) {
+        m_novelWorkbenchPanel->setCanContinue(false);
+    }
+    if (!m_conversationController->continueAfterToolLimit()) {
+        if (m_novelWorkbenchPanel) {
+            m_novelWorkbenchPanel->setCanContinue(
+                m_conversationController->isToolLimitPaused());
+        }
+        statusBar()->showMessage(
+            tr("无法继续当前 AI 运行。"), 4000);
+        return;
+    }
+    statusBar()->showMessage(
+        tr("正在从新的 12 轮工具预算继续执行。"), 5000);
 }
 
 void MarkdownEditorWindow::applySkillToCurrentDocument()
@@ -1010,6 +1181,34 @@ void MarkdownEditorWindow::showAiConversationInTab(
             conversationId)) {
         return;
     }
+    if (m_novelProject.isValid()) {
+        const Conversation* conversation =
+            m_conversationController->current();
+        QString prompt;
+        if (conversation) {
+            for (const ChatMessage& message : conversation->messages) {
+                if (message.role == ChatRole::User) {
+                    prompt = message.content;
+                    break;
+                }
+            }
+        }
+        if (prompt.contains(
+                tr("项目：%1").arg(m_novelProject.title()))) {
+            static const QRegularExpression runPattern(
+                QStringLiteral("Run ID[：:]\\s*([A-Za-z0-9._-]+)"));
+            const QRegularExpressionMatch match =
+                runPattern.match(prompt);
+            if (match.hasMatch()) {
+                QString runError;
+                if (m_novelProject.resumeRun(
+                        match.captured(1), &runError)
+                    && m_novelWorkbenchPanel) {
+                    m_novelWorkbenchPanel->refresh();
+                }
+            }
+        }
+    }
     const int tabIndex =
         ensureAiConversationTab(true, conversationId);
     if (tabIndex >= 0) {
@@ -1095,11 +1294,21 @@ void MarkdownEditorWindow::sendAiMessage()
     if (m_conversationController->isBusy()) {
         return;
     }
+    if (m_conversationController->isToolLimitPaused()) {
+        if (m_novelWorkbenchPanel) {
+            m_novelWorkbenchPanel->setCanContinue(true);
+        }
+        statusBar()->showMessage(
+            tr("当前运行已暂停，请点击“继续上次 AI 运行”。"),
+            5000);
+        return;
+    }
     const QString text =
         m_conversationPanel->inputText().trimmed();
     if (text.isEmpty() || !ensureAiRequestConfig()) {
         return;
     }
+    m_autoToolContinuationCount = 0;
     applyAiExtensionContext();
     ConversationSendError sendError = ConversationSendError::None;
     const bool started =

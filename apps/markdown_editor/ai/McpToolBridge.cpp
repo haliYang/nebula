@@ -1,5 +1,7 @@
 #include "McpToolBridge.h"
 
+#include "../novel/NovelToolBridge.h"
+
 #include <nebula/mcp/McpRuntime.h>
 #include <nebula/skills/SkillRuntime.h>
 
@@ -43,11 +45,15 @@ QString exposedToolName(
 McpToolBridge::McpToolBridge(
     Nebula::Mcp::Runtime* runtime,
     QObject* parent,
-    Nebula::Skills::Runtime* skillRuntime)
+    Nebula::Skills::Runtime* skillRuntime,
+    Nebula::Novel::Project* novelProject)
     : QObject(parent)
     , m_runtime(runtime)
     , m_skillRuntime(skillRuntime)
 {
+    if (novelProject) {
+        m_novelToolBridge = new NovelToolBridge(novelProject, this);
+    }
     qRegisterMetaType<McpToolBinding>();
     connect(
         runtime,
@@ -237,6 +243,16 @@ void McpToolBridge::refresh()
             m_toolSpecs.append(spec);
         }
     }
+    if (m_novelToolBridge
+        && m_toolSpecs.size() < kMaximumExposedTools) {
+        for (const ChatToolSpec& spec :
+             m_novelToolBridge->toolSpecs()) {
+            if (m_toolSpecs.size() >= kMaximumExposedTools) {
+                break;
+            }
+            m_toolSpecs.append(spec);
+        }
+    }
 }
 
 QVector<ChatToolSpec> McpToolBridge::toolSpecs() const
@@ -325,6 +341,24 @@ void McpToolBridge::requestNextApproval()
 {
     while (++m_currentCall < m_calls.size()) {
         const ChatToolCall& call = m_calls.at(m_currentCall);
+        if (m_novelToolBridge
+            && m_novelToolBridge->handles(call.name)) {
+            QJsonParseError parseError;
+            const QJsonDocument document = QJsonDocument::fromJson(
+                call.arguments.toUtf8(), &parseError);
+            if (parseError.error != QJsonParseError::NoError
+                || !document.isObject()) {
+                appendFailure(
+                    call.id,
+                    parseError.error == QJsonParseError::NoError
+                        ? tr("小说工具参数不是 JSON 对象。")
+                        : parseError.errorString());
+                continue;
+            }
+            m_results.append(
+                m_novelToolBridge->execute(call, document.object()));
+            continue;
+        }
         if (call.name == kSkillReadToolName) {
             QJsonParseError parseError;
             const QJsonDocument document = QJsonDocument::fromJson(

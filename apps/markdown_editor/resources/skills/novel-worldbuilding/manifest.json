@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-worldbuilding",
+  "name": "小说世界设计",
+  "version": "1.0.0",
+  "description": "建立世界规则、能力限制、社会结构、地点和组织。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}

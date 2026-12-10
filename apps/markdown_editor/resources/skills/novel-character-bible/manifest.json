@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-character-bible",
+  "name": "小说人物设计",
+  "version": "1.0.0",
+  "description": "设计人物小传、动机、缺陷、语言特征、关系与角色弧光。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}

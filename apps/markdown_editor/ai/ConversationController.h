@@ -51,6 +51,8 @@ public:
     bool send(
         const QString& text,
         ConversationSendError* error = nullptr);
+    bool continueAfterToolLimit();
+    bool isToolLimitPaused() const;
     void submitToolResults(
         const QVector<ChatToolResult>& results);
     void cancel();
@@ -62,6 +64,8 @@ signals:
     void contentChanged();
     void busyChanged(bool busy);
     void toolCallsRequested(const ChatToolCalls& calls);
+    void toolRoundLimitReached(int completedRounds, int pendingCalls);
+    void toolLimitStateChanged(bool paused);
     void requestFinished(const QString& status);
     void errorOccurred(
         const QString& context, const QString& message);
@@ -75,6 +79,8 @@ private:
         const QString& text);
     void appendContent(const QString& text);
     void appendReasoning(const QString& text);
+    void pauseForToolLimit();
+    void restoreToolLimitPause();
 
     ProviderRuntime* m_client = nullptr;
     ConversationStore m_store;
@@ -86,6 +92,8 @@ private:
     int m_currentIndex = -1;
     int m_assistantMessageIndex = -1;
     int m_toolRound = 0;
+    int m_toolLimitContinuations = 0;
     bool m_busy = false;
     bool m_awaitingToolResults = false;
+    bool m_toolLimitPaused = false;
 };

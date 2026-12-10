@@ -32,8 +32,41 @@ ChatToolCall parseToolCall(const QJsonObject& object)
     const QJsonObject function =
         object.value(QStringLiteral("function")).toObject();
     call.name = function.value(QStringLiteral("name")).toString();
-    call.arguments = function.value(QStringLiteral("arguments")).toString();
+    const QJsonValue arguments =
+        function.value(QStringLiteral("arguments"));
+    if (arguments.isString()) {
+        call.arguments = arguments.toString();
+    } else if (arguments.isObject() || arguments.isArray()) {
+        call.arguments = QString::fromUtf8(
+            QJsonDocument(arguments.isObject()
+                              ? QJsonDocument(arguments.toObject())
+                              : QJsonDocument(arguments.toArray()))
+                .toJson(QJsonDocument::Compact));
+    }
     return call;
+}
+
+QString contentText(const QJsonValue& value)
+{
+    if (value.isString()) {
+        return value.toString();
+    }
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        QString text = object.value(QStringLiteral("text")).toString();
+        if (text.isEmpty()) {
+            text = object.value(QStringLiteral("content")).toString();
+        }
+        return text;
+    }
+    if (!value.isArray()) {
+        return QString();
+    }
+    QString result;
+    for (const QJsonValue& part : value.toArray()) {
+        result += contentText(part);
+    }
+    return result;
 }
 }
 
@@ -45,8 +78,22 @@ ChatClient::ChatClient(QObject* parent)
 
 bool ChatClient::send(const ChatRequest& request)
 {
+    if (m_busy || !m_reply.isNull() || m_retryPending) {
+        emit failed(QStringLiteral("已有一个请求正在进行"));
+        return false;
+    }
+    m_lastRequest = request;
+    m_retryCount = 0;
+    return startRequest(request, false);
+}
+
+bool ChatClient::startRequest(
+    const ChatRequest& request,
+    bool retrying)
+{
     // 一个 ChatClient 只承载一个正在进行的请求，界面层通过 isBusy() 控制按钮状态。
-    if (m_busy || !m_reply.isNull()) {
+    if ((!retrying && (m_busy || m_retryPending))
+        || !m_reply.isNull()) {
         emit failed(QStringLiteral("已有一个请求正在进行"));
         return false;
     }
@@ -130,6 +177,13 @@ bool ChatClient::send(const ChatRequest& request)
     }
 
     QNetworkRequest networkRequest(endpoint);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
+    // Qt 5 的 HTTP/2 连接池在连续多轮工具调用后，部分服务会返回
+    // HTTP 0、0 字节且 QNetworkReply 仍报告 NoError。Chat Completions
+    // 请求量很小，固定使用 HTTP/1.1 可避开这类连接复用问题。
+    networkRequest.setAttribute(
+        QNetworkRequest::Http2AllowedAttribute, false);
+#endif
     networkRequest.setHeader(
         QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     networkRequest.setRawHeader("Accept",
@@ -153,12 +207,44 @@ bool ChatClient::send(const ChatRequest& request)
         networkRequest, QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(m_reply, &QNetworkReply::readyRead, this, &ChatClient::onReadyRead);
     connect(m_reply, &QNetworkReply::finished, this, &ChatClient::onFinished);
-    emit started();
+    if (!retrying) {
+        emit started();
+    }
+    return true;
+}
+
+bool ChatClient::scheduleRetry()
+{
+    if (m_retryPending || m_retryCount > 0) {
+        return false;
+    }
+    m_retryPending = true;
+    ++m_retryCount;
+    releaseReply();
+    resetState();
+    // 兼容服务在多轮工具调用后可能复用已失效的 HTTP/2 连接。
+    // 清空连接缓存，让重试建立一条新连接。
+    m_network->clearConnectionCache();
+    const ChatRequest request = m_lastRequest;
+    QTimer::singleShot(350, this, [this, request] {
+        if (!m_retryPending) {
+            return;
+        }
+        m_retryPending = false;
+        startRequest(request, true);
+    });
     return true;
 }
 
 void ChatClient::cancel()
 {
+    if (m_retryPending) {
+        m_retryPending = false;
+        m_busy = false;
+        emit canceled();
+        resetState();
+        return;
+    }
     if (!m_busy || m_reply.isNull()) {
         return;
     }
@@ -215,20 +301,56 @@ void ChatClient::onFinished()
 
     const int statusCode = m_reply->attribute(
         QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QNetworkReply::NetworkError networkError = m_reply->error();
+    const bool retryableTransportFailure =
+        statusCode <= 0
+        || m_rawResponse.trimmed().isEmpty()
+        || networkError == QNetworkReply::RemoteHostClosedError
+        || networkError == QNetworkReply::ConnectionRefusedError
+        || networkError == QNetworkReply::TemporaryNetworkFailureError
+        || networkError == QNetworkReply::TimeoutError;
+    if ((retryableTransportFailure || statusCode >= 500)
+        && scheduleRetry()) {
+        return;
+    }
     if (statusCode >= 400) {
         finishFailure(httpErrorMessage(
             statusCode, extractApiError(m_rawResponse, statusCode)));
         return;
     }
-    if (m_reply->error() != QNetworkReply::NoError) {
+    if (networkError != QNetworkReply::NoError) {
         finishFailure(QStringLiteral("网络错误：%1").arg(m_reply->errorString()));
         return;
     }
 
     // 部分服务不发送尾部空行，连接结束时必须 flush 解析器。
     if (m_streaming) {
-        processSseEvents(m_parser.finish());
+        const QList<QByteArray> finalEvents = m_parser.finish();
+        processSseEvents(finalEvents);
         if (!m_busy || m_reply.isNull() || m_completed) {
+            return;
+        }
+        const QByteArray trimmedResponse = m_rawResponse.trimmed();
+        // 少数兼容服务忽略 stream=true，直接返回 application/json。
+        // 只有完全没有 SSE data 行时才回退，避免覆盖正常流式事件。
+        if (!trimmedResponse.isEmpty()
+            && !trimmedResponse.contains("data:")
+            && (trimmedResponse.startsWith('{')
+                || trimmedResponse.startsWith('['))) {
+            m_streaming = false;
+            if (processNonStreamingResponse(m_rawResponse)) {
+                return;
+            }
+        }
+        if (trimmedResponse.isEmpty()) {
+            finishFailure(
+                statusCode > 0
+                    ? QStringLiteral(
+                          "服务返回了空响应（HTTP %1），已自动重试一次。")
+                          .arg(statusCode)
+                    : QStringLiteral(
+                          "服务在返回 HTTP 响应前关闭了连接，"
+                          "已自动重试一次。"));
             return;
         }
         QString reason = m_finishReason.trimmed();
@@ -240,7 +362,17 @@ void ChatClient::onFinished()
     }
 
     if (!processNonStreamingResponse(m_rawResponse)) {
-        finishFailure(QStringLiteral("服务返回了无法解析的响应"));
+        const QByteArray trimmed = m_rawResponse.trimmed();
+        QString message =
+            QStringLiteral("服务响应无法解析（HTTP %1）")
+                .arg(statusCode);
+        if (trimmed.isEmpty()) {
+            message += QStringLiteral("，响应正文为空");
+        } else {
+            message += QStringLiteral("，返回 %1 字节")
+                           .arg(trimmed.size());
+        }
+        finishFailure(message);
     }
 }
 
@@ -302,7 +434,8 @@ bool ChatClient::processSseEvent(const QByteArray& event)
     if (!reasoning.isEmpty()) {
         emit reasoningDelta(reasoning);
     }
-    const QString content = delta.value(QStringLiteral("content")).toString();
+    const QString content =
+        contentText(delta.value(QStringLiteral("content")));
     if (!content.isEmpty()) {
         emit contentDelta(content);
     }
@@ -329,9 +462,11 @@ bool ChatClient::processSseEvent(const QByteArray& event)
             function.value(QStringLiteral("arguments"));
         if (arguments.isString()) {
             call.arguments += arguments.toString();
-        } else if (arguments.isObject()) {
+        } else if (arguments.isObject() || arguments.isArray()) {
             call.arguments += QString::fromUtf8(
-                QJsonDocument(arguments.toObject())
+                QJsonDocument(arguments.isObject()
+                                  ? QJsonDocument(arguments.toObject())
+                                  : QJsonDocument(arguments.toArray()))
                     .toJson(QJsonDocument::Compact));
         }
     }
@@ -340,24 +475,86 @@ bool ChatClient::processSseEvent(const QByteArray& event)
 
 bool ChatClient::processNonStreamingResponse(const QByteArray& body)
 {
+    if (body.trimmed().isEmpty()) {
+        const int statusCode =
+            m_reply
+                ? m_reply
+                      ->attribute(
+                          QNetworkRequest::HttpStatusCodeAttribute)
+                      .toInt()
+                : 0;
+        finishFailure(
+            statusCode > 0
+                ? QStringLiteral(
+                      "服务返回了空响应（HTTP %1），已自动重试一次。")
+                      .arg(statusCode)
+                : QStringLiteral(
+                      "服务在返回 HTTP 响应前关闭了连接，"
+                      "已自动重试一次。"));
+        return true;
+    }
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(body, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        return false;
+        // 某些兼容服务忽略 stream=false 仍返回 SSE。仅当正文确实包含
+        // data 行时切换解析路径，避免把损坏的普通 JSON 当成成功响应。
+        if (body.contains("data:")) {
+            SseParser fallback;
+            m_streaming = true;
+            processSseEvents(fallback.feed(body));
+            if (m_busy) {
+                processSseEvents(fallback.finish());
+            }
+            m_streaming = false;
+            if (!m_busy || m_completed) {
+                return true;
+            }
+        }
+        if (scheduleRetry()) {
+            return true;
+        }
+        finishFailure(
+            QStringLiteral(
+                "服务响应不是有效 JSON（HTTP %1，%2 字节）：%3")
+                .arg(m_reply
+                         ? m_reply->attribute(
+                               QNetworkRequest::HttpStatusCodeAttribute)
+                               .toInt()
+                         : 0)
+                .arg(body.trimmed().size())
+                .arg(parseError.errorString()));
+        return true;
     }
 
     const QJsonObject root = document.object();
     if (root.contains(QStringLiteral("error"))) {
-        const QJsonObject error = root.value(QStringLiteral("error")).toObject();
+        const QJsonValue errorValue = root.value(QStringLiteral("error"));
+        const QJsonObject error = errorValue.toObject();
+        QString message =
+            error.value(QStringLiteral("message")).toString().trimmed();
+        if (message.isEmpty() && errorValue.isString()) {
+            message = errorValue.toString().trimmed();
+        }
         finishFailure(QStringLiteral("API 错误：%1")
-                          .arg(error.value(QStringLiteral("message")).toString()));
+                          .arg(message.isEmpty()
+                                   ? QStringLiteral("未知错误")
+                                   : message));
         return true;
     }
 
     // 非流式响应把完整正文放在 choices[0].message 中。
     const QJsonArray choices = root.value(QStringLiteral("choices")).toArray();
     if (choices.isEmpty() || !choices.first().isObject()) {
-        return false;
+        finishFailure(QStringLiteral(
+            "服务响应缺少 choices[0]（HTTP %1）")
+                          .arg(
+                              m_reply
+                                  ? m_reply->attribute(
+                                        QNetworkRequest::
+                                            HttpStatusCodeAttribute)
+                                        .toInt()
+                                  : 0));
+        return true;
     }
     const QJsonObject choice = choices.first().toObject();
     const QJsonObject message = choice.value(QStringLiteral("message")).toObject();
@@ -368,7 +565,11 @@ bool ChatClient::processNonStreamingResponse(const QByteArray& body)
     if (!reasoning.isEmpty()) {
         emit reasoningDelta(reasoning);
     }
-    const QString content = message.value(QStringLiteral("content")).toString();
+    QString content =
+        contentText(message.value(QStringLiteral("content")));
+    if (content.isEmpty()) {
+        content = contentText(choice.value(QStringLiteral("text")));
+    }
     if (!content.isEmpty()) {
         emit contentDelta(content);
     }

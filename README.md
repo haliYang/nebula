@@ -282,6 +282,7 @@ Nebula::ToolHost          Qt Core，进程隔离 Tool 插件运行时
 Nebula::ThemePack         Qt Core + Gui，ThemePack 清单与纯数据主题定义
 Nebula::ThemeWidget       Widget 主题管理、动画、QSS 模板和设置组件依赖
 Nebula::ProviderRuntime   ChatCore + PluginHost，插件优先的统一请求入口
+Nebula::NovelCore         Qt Core，Markdown 小说模板、双链索引和运行沙箱
 ```
 
 模块可通过源码 `add_subdirectory` 或安装后的 `find_package` 接入。完整约束见
@@ -299,6 +300,7 @@ Nebula::ProviderRuntime   ChatCore + PluginHost，插件优先的统一请求入
 - `Nebula::ToolHost`：进程隔离 JSON-RPC 工具插件，包含请求 ID 校验和超时终止。
 - `Nebula::McpRuntime`：本地 stdio MCP Server 配置、连接、工具发现和手动调用。
 - `Nebula::SkillMarket`：静态 Skill 索引、下载和 SHA-256 校验。
+- `Nebula::NovelCore`：Markdown 小说项目模型、双链上下文和审核写回。
 - `Nebula::ExtensionRuntime`：沙箱 Web 插件的发现、安装、更新、启停和卸载。
 - `Nebula::ExtensionMarket`：扩展市场索引、下载和 SHA-256 校验。
 - `plugins/extensions/nebula-excalidraw/`：基于官方 Excalidraw 0.18.1 的离线
@@ -404,6 +406,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package.ps1 `
 - [Nebula Web 扩展](docs/EXTENSIONS.md)
 - [Skill References 与资源](docs/SKILL_REFERENCES.md)
 - [在 Markdown 文档中使用 Skill](docs/DOCUMENT_SKILLS.md)
+- [AI 小说创作工作台](docs/NOVELS.md)
 - [应用自动更新](docs/UPDATE_SYSTEM.md)
 - [反链与出链关系面板](docs/BACKLINKS_OUTLINKS.md)
 - [选中文本翻译](docs/SELECTION_TRANSLATION.md)

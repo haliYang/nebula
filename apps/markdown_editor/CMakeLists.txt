@@ -196,6 +196,20 @@ if(NOT TARGET Nebula::SkillRuntime)
     endif()
 endif()
 
+if(NOT TARGET Nebula::NovelCore)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaNovelCore CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_novel_core"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_novel_core"
+        )
+    endif()
+endif()
+
 if(NOT TARGET Nebula::McpRuntime)
     if(NEBULA_USE_INSTALLED_PACKAGES)
         find_package(NebulaMcpRuntime CONFIG REQUIRED)
@@ -361,6 +375,10 @@ add_executable(nebula_markdown_editor
     notebooks/NotebookWorkflow.h
     notebooks/NewNoteDialog.cpp
     notebooks/NewNoteDialog.h
+    novel/NovelToolBridge.cpp
+    novel/NovelToolBridge.h
+    novel/NovelWorkbenchPanel.cpp
+    novel/NovelWorkbenchPanel.h
     preview/MarkdownPreviewWidgets.cpp
     preview/MarkdownPreviewWidgets.h
     preview/OutlineParser.cpp
@@ -470,6 +488,7 @@ target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::ThemeWidget
     Nebula::RelationshipGraph
     Nebula::SkillRuntime
+    Nebula::NovelCore
     Nebula::McpRuntime
     Nebula::SkillMarket
     Nebula::ExtensionRuntime
@@ -737,6 +756,10 @@ source_group("Markdown Editor" FILES
     notebooks/NotebookWorkflow.h
     notebooks/NewNoteDialog.cpp
     notebooks/NewNoteDialog.h
+    novel/NovelToolBridge.cpp
+    novel/NovelToolBridge.h
+    novel/NovelWorkbenchPanel.cpp
+    novel/NovelWorkbenchPanel.h
     preview/MarkdownPreviewBridge.cpp
     preview/MarkdownPreviewBridge.h
     preview/MarkdownPreviewWidgets.cpp

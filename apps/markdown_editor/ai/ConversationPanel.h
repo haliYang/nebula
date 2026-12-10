@@ -25,6 +25,7 @@ public:
     QWidget* historyWidget() const;
     QWidget* composerWidget() const;
     QString inputText() const;
+    void setInputText(const QString& text);
     void clearInput();
     void focusInput();
     void applyTheme();

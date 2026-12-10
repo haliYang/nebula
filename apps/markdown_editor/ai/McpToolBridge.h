@@ -13,6 +13,10 @@ class Runtime;
 namespace Nebula::Skills {
 class Runtime;
 }
+namespace Nebula::Novel {
+class Project;
+}
+class NovelToolBridge;
 
 struct McpToolBinding
 {
@@ -32,7 +36,8 @@ public:
     explicit McpToolBridge(
         Nebula::Mcp::Runtime* runtime,
         QObject* parent = nullptr,
-        Nebula::Skills::Runtime* skillRuntime = nullptr);
+        Nebula::Skills::Runtime* skillRuntime = nullptr,
+        Nebula::Novel::Project* novelProject = nullptr);
 
     void refresh();
     QVector<ChatToolSpec> toolSpecs() const;
@@ -64,6 +69,7 @@ private:
 
     Nebula::Mcp::Runtime* m_runtime = nullptr;
     Nebula::Skills::Runtime* m_skillRuntime = nullptr;
+    NovelToolBridge* m_novelToolBridge = nullptr;
     QVector<ChatToolSpec> m_toolSpecs;
     QHash<QString, McpToolBinding> m_bindings;
     ChatToolCalls m_calls;

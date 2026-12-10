@@ -72,6 +72,8 @@ private slots:
     void onFinished();
 
 private:
+    bool startRequest(const ChatRequest& request, bool retrying);
+    bool scheduleRetry();
     /// 按顺序消费完整 SSE data 事件。
     void processSseEvents(const QList<QByteArray>& events);
     /// 返回 false 表示当前请求已经结束。
@@ -94,10 +96,13 @@ private:
     QByteArray m_rawResponse;
     QString m_finishReason;
     QHash<int, ChatToolCall> m_streamingToolCalls;
+    ChatRequest m_lastRequest;
     bool m_busy = false;
     bool m_streaming = false;
     bool m_canceling = false;
     bool m_completed = false;
+    bool m_retryPending = false;
+    int m_retryCount = 0;
 };
 
 

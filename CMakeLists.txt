@@ -45,6 +45,7 @@ target_link_libraries(nebula_core
         Nebula::MarkdownCore
         Nebula::MarkdownRuntime
         Nebula::ProviderRuntime
+        Nebula::NovelCore
         Nebula::ExtensionRuntime
         Nebula::ExtensionMarket
         Nebula::ThemePack
@@ -246,6 +247,10 @@ if(BUILD_TESTING)
         apps/markdown_editor/notebooks/NotebookPanel.cpp
         apps/markdown_editor/notebooks/NotebookRepository.cpp
         apps/markdown_editor/notebooks/NewNoteDialog.cpp
+        apps/markdown_editor/novel/NovelToolBridge.cpp
+        apps/markdown_editor/novel/NovelToolBridge.h
+        apps/markdown_editor/novel/NovelWorkbenchPanel.cpp
+        apps/markdown_editor/novel/NovelWorkbenchPanel.h
         apps/markdown_editor/preview/OutlineParser.cpp
         apps/markdown_editor/preview/MarkdownPreviewBridge.cpp
         apps/markdown_editor/preview/MarkdownPreviewWidgets.cpp
@@ -341,6 +346,76 @@ if(BUILD_TESTING)
         NAME nebula_skill_runtime_tests
         COMMAND nebula_skill_runtime_tests)
 
+    add_executable(nebula_novel_project_tests
+        tests/tst_novel_project.cpp
+    )
+    target_link_libraries(nebula_novel_project_tests
+        PRIVATE
+            Nebula::NovelCore
+            Nebula::SkillRuntime
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_novel_project_tests
+        COMMAND nebula_novel_project_tests)
+
+    add_executable(nebula_novel_tools_tests
+        tests/tst_novel_tools.cpp
+        apps/markdown_editor/novel/NovelToolBridge.cpp
+        apps/markdown_editor/novel/NovelToolBridge.h
+    )
+    target_include_directories(
+        nebula_novel_tools_tests
+        PRIVATE apps/markdown_editor)
+    target_link_libraries(nebula_novel_tools_tests
+        PRIVATE
+            Nebula::NovelCore
+            Nebula::ChatCore
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_novel_tools_tests
+        COMMAND nebula_novel_tools_tests)
+
+    add_executable(nebula_novel_workbench_tests
+        tests/tst_novel_workbench.cpp
+        apps/markdown_editor/novel/NovelWorkbenchPanel.cpp
+        apps/markdown_editor/novel/NovelWorkbenchPanel.h
+    )
+    target_include_directories(
+        nebula_novel_workbench_tests
+        PRIVATE apps/markdown_editor)
+    target_link_libraries(nebula_novel_workbench_tests
+        PRIVATE
+            Nebula::NovelCore
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_novel_workbench_tests
+        COMMAND nebula_novel_workbench_tests)
+    set_tests_properties(
+        nebula_novel_workbench_tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    add_executable(nebula_conversation_continuation_tests
+        tests/tst_conversation_continuation.cpp
+        apps/markdown_editor/ai/ConversationController.cpp
+        apps/markdown_editor/ai/ConversationController.h
+    )
+    target_include_directories(
+        nebula_conversation_continuation_tests
+        PRIVATE apps/markdown_editor)
+    target_link_libraries(nebula_conversation_continuation_tests
+        PRIVATE
+            nebula_core
+            Qt${QT_VERSION_MAJOR}::Network
+            Qt${QT_VERSION_MAJOR}::Test
+    )
+    add_test(
+        NAME nebula_conversation_continuation_tests
+        COMMAND nebula_conversation_continuation_tests)
+
     add_executable(nebula_skill_market_tests
         tests/tst_skill_market.cpp
     )
@@ -407,6 +482,8 @@ if(BUILD_TESTING)
         tests/tst_mcp_runtime.cpp
         apps/markdown_editor/ai/McpToolBridge.cpp
         apps/markdown_editor/ai/McpToolBridge.h
+        apps/markdown_editor/novel/NovelToolBridge.cpp
+        apps/markdown_editor/novel/NovelToolBridge.h
     )
     target_include_directories(nebula_mcp_runtime_tests
         PRIVATE apps/markdown_editor/ai)
@@ -415,6 +492,7 @@ if(BUILD_TESTING)
             Nebula::McpRuntime
             Nebula::ChatCore
             Nebula::SkillRuntime
+            Nebula::NovelCore
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_dependencies(

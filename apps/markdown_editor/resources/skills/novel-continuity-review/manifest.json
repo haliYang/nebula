@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "novel-continuity-review",
+  "name": "小说连续性审校",
+  "version": "1.0.0",
+  "description": "检查人物、时间线、世界规则、伏笔、因果和文风的一致性。",
+  "publisher": {
+    "id": "nebula",
+    "name": "Nebula"
+  },
+  "minEditorVersion": "1.9.0",
+  "permissions": [
+    "document.read",
+    "document.write"
+  ],
+  "files": [
+    "manifest.json",
+    "SKILL.md"
+  ]
+}
