@@ -139,6 +139,16 @@ QString decodeAttribute(QString value)
     return value;
 }
 
+QString trimTrailingParagraphMargin(QString html)
+{
+    const QString margin = QStringLiteral("margin:0 0 8px 0;");
+    const int index = html.lastIndexOf(margin);
+    if (index >= 0) {
+        html.replace(index, margin.size(), QStringLiteral("margin:0;"));
+    }
+    return html;
+}
+
 QVariantMap imageBlock(
     const QString& markdown,
     const MarkdownRenderer::RenderOptions& options)
@@ -248,8 +258,9 @@ QVariantMap alertBlock(
     block.insert(QStringLiteral("title"), title);
     block.insert(QStringLiteral("icon"), icon);
     block.insert(QStringLiteral("html"),
-                 QmlMarkdownFormatter::inlineHtml(
-                     body.trimmed(), options));
+                 trimTrailingParagraphMargin(
+                     QmlMarkdownFormatter::inlineHtml(
+                         body.trimmed(), options)));
     return block;
 }
 
@@ -435,9 +446,10 @@ QVariantList QmlMarkdownBlocks::parse(
                     block.insert(QStringLiteral("type"),
                                  QStringLiteral("quote"));
                     block.insert(QStringLiteral("html"),
-                                 QmlMarkdownFormatter::inlineHtml(
-                                     quote.join(QLatin1Char('\n')),
-                                     options));
+                                 trimTrailingParagraphMargin(
+                                     QmlMarkdownFormatter::inlineHtml(
+                                         quote.join(QLatin1Char('\n')),
+                                         options)));
                     blocks.append(block);
                 }
             }

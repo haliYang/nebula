@@ -12,6 +12,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QUrl>
+#include <QVector>
 
 namespace {
 QString stripLineMarker(QString text)
@@ -33,6 +34,37 @@ bool selectionEndsAtBlockStart(const QTextCursor& cursor)
         && cursor.document()->findBlock(cursor.selectionEnd()).position()
             == cursor.selectionEnd();
 }
+
+struct HighlightRange {
+    int openingStart = 0;
+    int openingEnd = 0;
+    int closingStart = 0;
+    int closingEnd = 0;
+};
+
+QVector<HighlightRange> highlightRanges(const QString& source)
+{
+    QVector<HighlightRange> ranges;
+    static const QRegularExpression equalsHighlight(
+        QStringLiteral("==([^\\n]+?)=="));
+    auto equalsMatches = equalsHighlight.globalMatch(source);
+    while (equalsMatches.hasNext()) {
+        const QRegularExpressionMatch match = equalsMatches.next();
+        const QString body = match.captured(1);
+        if (body.isEmpty()
+            || body.front().isSpace()
+            || body.back().isSpace()) {
+            continue;
+        }
+        HighlightRange range;
+        range.openingStart = match.capturedStart();
+        range.openingEnd = match.capturedStart() + 2;
+        range.closingStart = match.capturedEnd() - 2;
+        range.closingEnd = match.capturedEnd();
+        ranges.append(range);
+    }
+    return ranges;
+}
 }
 
 MarkdownEditorCommands::MarkdownEditorCommands(
@@ -43,6 +75,23 @@ MarkdownEditorCommands::MarkdownEditorCommands(
     , m_editor(editor)
     , m_dialogParent(dialogParent)
 {
+    connect(m_editor, &QPlainTextEdit::undoAvailable, this,
+            [this](bool available) {
+                if (m_canUndo == available) {
+                    return;
+                }
+                m_canUndo = available;
+                emit undoAvailableChanged(available);
+            });
+    connect(m_editor, &QPlainTextEdit::redoAvailable, this,
+            [this](bool available) {
+                if (m_canRedo == available) {
+                    return;
+                }
+                m_canRedo = available;
+                emit redoAvailableChanged(available);
+            });
+    refreshHistoryState();
 }
 void MarkdownEditorCommands::wrapSelection(const QString& before,
                                          const QString& after,
@@ -64,6 +113,122 @@ void MarkdownEditorCommands::wrapSelection(const QString& before,
     restored.setPosition(selectionStart + before.size());
     restored.setPosition(selectionStart + before.size() + selected.size(),
                          QTextCursor::KeepAnchor);
+    m_editor->setTextCursor(restored);
+    m_editor->setFocus();
+}
+
+void MarkdownEditorCommands::undo()
+{
+    if (!m_editor) {
+        return;
+    }
+    m_editor->undo();
+    refreshHistoryState();
+    m_editor->setFocus();
+}
+
+void MarkdownEditorCommands::redo()
+{
+    if (!m_editor) {
+        return;
+    }
+    m_editor->redo();
+    refreshHistoryState();
+    m_editor->setFocus();
+}
+
+bool MarkdownEditorCommands::canUndo() const
+{
+    return m_canUndo;
+}
+
+bool MarkdownEditorCommands::canRedo() const
+{
+    return m_canRedo;
+}
+
+void MarkdownEditorCommands::applyHighlight()
+{
+    QTextCursor cursor = m_editor->textCursor();
+    QTextDocument* document = m_editor->document();
+    const QString source = document->toPlainText();
+    const QVector<HighlightRange> ranges =
+        highlightRanges(source);
+    const bool hasSelection = cursor.hasSelection();
+    const int selectionStart = cursor.selectionStart();
+    const int selectionEnd = cursor.selectionEnd();
+    const int cursorPosition = cursor.position();
+
+    const HighlightRange* target = nullptr;
+    bool selectedWholeHighlight = false;
+    for (const HighlightRange& range : ranges) {
+        const bool whole =
+            hasSelection
+            && selectionStart == range.openingStart
+            && selectionEnd == range.closingEnd;
+        const bool inside =
+            hasSelection
+                ? selectionStart >= range.openingEnd
+                    && selectionEnd <= range.closingStart
+                : cursorPosition >= range.openingEnd
+                    && cursorPosition <= range.closingStart;
+        if (whole || inside) {
+            target = &range;
+            selectedWholeHighlight = whole;
+            break;
+        }
+    }
+
+    if (!target) {
+        wrapSelection(QStringLiteral("=="), QStringLiteral("=="),
+                      tr("高亮文字"));
+        return;
+    }
+
+    const int oldOpeningLength =
+        target->openingEnd - target->openingStart;
+    int restoredStart = selectionStart;
+    int restoredEnd = selectionEnd;
+    int restoredPosition = cursorPosition;
+
+    QTextCursor edit(document);
+    edit.beginEditBlock();
+    edit.setPosition(target->closingStart);
+    edit.setPosition(
+        target->closingEnd, QTextCursor::KeepAnchor);
+    edit.removeSelectedText();
+    edit.setPosition(target->openingStart);
+    edit.setPosition(
+        target->openingEnd, QTextCursor::KeepAnchor);
+    edit.removeSelectedText();
+    edit.endEditBlock();
+
+    if (hasSelection) {
+        if (selectedWholeHighlight) {
+            restoredStart = target->openingStart;
+            restoredEnd =
+                target->openingStart
+                + target->closingStart
+                - target->openingEnd;
+        } else {
+            restoredStart =
+                selectionStart - oldOpeningLength;
+            restoredEnd =
+                selectionEnd - oldOpeningLength;
+        }
+    } else {
+        restoredPosition = qMax(
+            target->openingStart,
+            cursorPosition - oldOpeningLength);
+    }
+
+    QTextCursor restored(document);
+    restored.setPosition(
+        hasSelection ? restoredStart : restoredPosition);
+    if (hasSelection) {
+        restored.setPosition(
+            restoredEnd, QTextCursor::KeepAnchor);
+    }
     m_editor->setTextCursor(restored);
     m_editor->setFocus();
 }
@@ -298,4 +463,20 @@ void MarkdownEditorCommands::insertHorizontalRule()
 void MarkdownEditorCommands::focusEditorAtEnd()
 {
     m_editor->setFocus();
+}
+
+void MarkdownEditorCommands::refreshHistoryState()
+{
+    const bool canUndo =
+        m_editor && m_editor->document()->isUndoAvailable();
+    const bool canRedo =
+        m_editor && m_editor->document()->isRedoAvailable();
+    if (m_canUndo != canUndo) {
+        m_canUndo = canUndo;
+        emit undoAvailableChanged(canUndo);
+    }
+    if (m_canRedo != canRedo) {
+        m_canRedo = canRedo;
+        emit redoAvailableChanged(canRedo);
+    }
 }

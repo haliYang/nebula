@@ -88,10 +88,23 @@ EditorViewActions::EditorViewActions(QObject* parent)
 #endif
 
     m_navigationBarAction = addIconAction(
-        tr("显示或隐藏左侧导航栏"),
+        tr("显示或隐藏左侧停靠窗"),
         QStringLiteral("ic_fluent_panel_left_20_regular"), 16);
-    connect(m_navigationBarAction, &QAction::triggered,
-            this, &EditorViewActions::navigationBarToggled);
+    m_navigationBarAction->setObjectName(
+        QStringLiteral("LeftDockToggleAction"));
+    m_navigationBarAction->setCheckable(true);
+    m_navigationBarAction->setChecked(true);
+    connect(m_navigationBarAction, &QAction::toggled,
+            this, &EditorViewActions::navigationDockToggled);
+
+    m_rightDockAction = addIconAction(
+        tr("显示或隐藏右侧停靠窗"),
+        QStringLiteral("ic_fluent_panel_right_20_regular"), 16);
+    m_rightDockAction->setObjectName(
+        QStringLiteral("RightDockToggleAction"));
+    m_rightDockAction->setCheckable(true);
+    connect(m_rightDockAction, &QAction::toggled,
+            this, &EditorViewActions::rightDockToggled);
 
     m_outlineAction = addIconAction(
         tr("左侧导航"),
@@ -211,6 +224,7 @@ QAction* EditorViewActions::renderMd4cAction() const { return m_renderMd4cAction
 QAction* EditorViewActions::renderWebEngineAction() const { return m_renderWebEngineAction; }
 QAction* EditorViewActions::renderQmlAction() const { return m_renderQmlAction; }
 QAction* EditorViewActions::navigationBarAction() const { return m_navigationBarAction; }
+QAction* EditorViewActions::rightDockAction() const { return m_rightDockAction; }
 QAction* EditorViewActions::outlineAction() const { return m_outlineAction; }
 QAction* EditorViewActions::openDocumentsAction() const { return m_openDocumentsAction; }
 QAction* EditorViewActions::wrapAction() const { return m_wrapAction; }

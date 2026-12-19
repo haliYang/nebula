@@ -23,9 +23,12 @@ public:
     void refreshIcons();
 
     QAction* boldAction() const;
+    QAction* undoAction() const;
+    QAction* redoAction() const;
     QAction* italicAction() const;
     QAction* strikeAction() const;
     QAction* inlineCodeAction() const;
+    QAction* highlightAction() const;
     QAction* linkAction() const;
     QAction* wikiLinkAction() const;
     QAction* imageAction() const;
@@ -52,10 +55,13 @@ private:
     MarkdownEditorCommands* m_commands = nullptr;
     std::function<QString()> m_currentFilePath;
     QAction* m_saveAction = nullptr;
+    QAction* m_undoAction = nullptr;
+    QAction* m_redoAction = nullptr;
     QAction* m_boldAction = nullptr;
     QAction* m_italicAction = nullptr;
     QAction* m_strikeAction = nullptr;
     QAction* m_inlineCodeAction = nullptr;
+    QAction* m_highlightAction = nullptr;
     QAction* m_linkAction = nullptr;
     QAction* m_wikiLinkAction = nullptr;
     QAction* m_imageAction = nullptr;

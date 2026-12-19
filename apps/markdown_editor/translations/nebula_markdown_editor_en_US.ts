@@ -765,6 +765,30 @@ Not saved</translation>
         <translation>Inline code (Ctrl+`)</translation>
     </message>
     <message>
+        <source>高亮</source>
+        <translation>Highlight</translation>
+    </message>
+    <message>
+        <source>高亮所选文字 (Ctrl+Alt+H)</source>
+        <translation>Highlight selection (Ctrl+Alt+H)</translation>
+    </message>
+    <message>
+        <source>撤销</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>撤销 (Ctrl+Z)</source>
+        <translation>Undo (Ctrl+Z)</translation>
+    </message>
+    <message>
+        <source>重做</source>
+        <translation>Redo</translation>
+    </message>
+    <message>
+        <source>重做 (Ctrl+Y)</source>
+        <translation>Redo (Ctrl+Y)</translation>
+    </message>
+    <message>
         <source>链接</source>
         <translation>Link</translation>
     </message>
@@ -831,6 +855,17 @@ Not saved</translation>
     <message>
         <source>对当前文档或选区应用 Skill</source>
         <translation>Apply a Skill to the current document or selection</translation>
+    </message>
+    <message>
+        <source>有未保存的修改</source>
+        <translation>Unsaved changes</translation>
+    </message>
+</context>
+<context>
+    <name>MarkdownEditorCommands</name>
+    <message>
+        <source>高亮文字</source>
+        <translation>Highlighted text</translation>
     </message>
 </context>
 <context>
@@ -1228,6 +1263,38 @@ The tool runs only after you click “Allow Once”.</translation>
         <translation>Save changes to “%1”?</translation>
     </message>
     <message>
+        <source>关闭主程序</source>
+        <translation>Close application</translation>
+    </message>
+    <message>
+        <source>确定要关闭主程序吗？</source>
+        <translation>Are you sure you want to close the application?</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>“%1”有尚未保存的修改。</source>
+        <translation>“%1” has unsaved changes.</translation>
+    </message>
+    <message>
+        <source>有 %1 个文档包含尚未保存的修改。</source>
+        <translation>%1 documents have unsaved changes.</translation>
+    </message>
+    <message>
+        <source>是否保存修改并关闭主程序？</source>
+        <translation>Do you want to save the changes and close the application?</translation>
+    </message>
+    <message>
+        <source>保存并关闭</source>
+        <translation>Save and Close</translation>
+    </message>
+    <message>
+        <source>不保存并关闭</source>
+        <translation>Don't Save and Close</translation>
+    </message>
+    <message>
         <source>语言已保存，重新启动程序后生效。</source>
         <translation>Language saved. Restart the application to apply it.</translation>
     </message>
@@ -1390,8 +1457,12 @@ The tool runs only after you click “Allow Once”.</translation>
         <translation>Restoring workspace...</translation>
     </message>
     <message>
-        <source>轻量界面即将显示，文档内容会在窗口出现后继续加载。</source>
-        <translation>The lightweight interface is about to appear. Document content will continue loading after the window opens.</translation>
+        <source>星河汇聚，灵感正在点亮。</source>
+        <translation>Stars align as inspiration comes alight.</translation>
+    </message>
+    <message>
+        <source>正在准备编辑器、主题与本地知识工作区。</source>
+        <translation>Preparing the editor, themes, and local knowledge workspace.</translation>
     </message>
     <message>
         <source>Nebula Markdown Editor</source>

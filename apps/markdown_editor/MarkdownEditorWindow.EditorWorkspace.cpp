@@ -585,6 +585,8 @@ MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
     MarkdownRenderer::RenderOptions options;
     options.imagePolicy =
         MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+    // 预览保留源码中的单行换行，避免多行内容被折叠为一行。
+    options.preserveLineBreaks = true;
     const QFileInfo sourceFile(m_documentWorkspace->currentFilePath());
     const QString baseDirectory = sourceFile.absolutePath().isEmpty()
         ? QCoreApplication::applicationDirPath()

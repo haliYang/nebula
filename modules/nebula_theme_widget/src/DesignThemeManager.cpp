@@ -406,6 +406,19 @@ QString DesignThemeManager::stringValue(
 
 QIcon DesignThemeManager::applicationIcon() const
 {
+    const QPixmap source(
+        QStringLiteral(":/themes/nebula-app.png"));
+    if (!source.isNull()) {
+        QIcon result;
+        for (int size : {16, 20, 24, 32, 40, 48, 64, 128, 256}) {
+            result.addPixmap(source.scaled(
+                size, size,
+                Qt::KeepAspectRatio,
+                Qt::SmoothTransformation));
+        }
+        return result;
+    }
+
     QPixmap pixmap(96, 96);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);

@@ -45,6 +45,8 @@ struct RenderOptions {
     ImagePolicy imagePolicy = ImagePolicy::Strip;
     /// 用于解析 Markdown 中的相对图片路径。
     QUrl baseUrl;
+    /// 将段落中的单个源码换行提升为硬换行，保持编辑器预览与源码一致。
+    bool preserveLineBreaks = false;
 };
 
 using HtmlHook = std::function<QString(const QString&)>;

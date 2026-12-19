@@ -179,11 +179,43 @@ QString inlineHtml(
             QStringLiteral("font-family:'%1';background-color:%2;"
                            "color:%3;border:1px solid %4;")
                 .arg(mono, codeBackground, codeText, muted))));
-    html.replace(
-        QStringLiteral("<mark>"),
-        QStringLiteral("<mark%1>").arg(styleAttribute(
-            QStringLiteral("background-color:%1;color:%2;")
-                .arg(QStringLiteral("#D9B44A"), title))));
+    static const QRegularExpression highlightOpening(
+        QStringLiteral("<mark\\b([^>]*)>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression highlightBackground(
+        QStringLiteral("background-color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression highlightForeground(
+        QStringLiteral("(?:^|;)\\s*color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString highlighted;
+    int highlightCursor = 0;
+    auto highlightMatches = highlightOpening.globalMatch(html);
+    while (highlightMatches.hasNext()) {
+        const QRegularExpressionMatch match = highlightMatches.next();
+        highlighted += html.mid(
+            highlightCursor,
+            match.capturedStart() - highlightCursor);
+        const QRegularExpressionMatch background =
+            highlightBackground.match(match.captured(1));
+        const QRegularExpressionMatch foreground =
+            highlightForeground.match(match.captured(1));
+        highlighted += QStringLiteral("<mark%1>").arg(
+            styleAttribute(
+                QStringLiteral("background-color:%1;color:%2;")
+                    .arg(
+                        background.hasMatch()
+                            ? background.captured(1)
+                            : QStringLiteral("#D9B44A"),
+                        foreground.hasMatch()
+                            ? foreground.captured(1)
+                            : title)));
+        highlightCursor = match.capturedEnd();
+    }
+    if (highlightCursor > 0) {
+        highlighted += html.mid(highlightCursor);
+        html = highlighted;
+    }
 
     html.replace(
         QStringLiteral(

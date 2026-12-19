@@ -3,11 +3,15 @@
 #include "md4c-html.h"
 
 #include <QByteArray>
+#include <QColor>
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTextCharFormat>
+#include <QTextCursor>
 #include <QTextDocument>
+#include <QVector>
 
 #include <atomic>
 #include <mutex>
@@ -45,6 +49,85 @@ QString decodeHtmlAttribute(QString value)
     return value;
 }
 
+QString normalizedHexColor(QString value)
+{
+    value = value.trimmed().toLower();
+    static const QRegularExpression hexColor(
+        QStringLiteral("^#([0-9a-f]{3}|[0-9a-f]{6})$"));
+    const QRegularExpressionMatch match = hexColor.match(value);
+    if (!match.hasMatch()) {
+        return QString();
+    }
+    QString digits = match.captured(1);
+    if (digits.size() == 3) {
+        digits = QStringLiteral("%1%1%2%2%3%3")
+                     .arg(digits.at(0))
+                     .arg(digits.at(1))
+                     .arg(digits.at(2));
+    }
+    return QLatin1Char('#') + digits;
+}
+
+QString sanitizeHighlightTags(const QString& html)
+{
+    static const QRegularExpression openingTag(
+        QStringLiteral("<mark\\b([^>]*)>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression styleAttribute(
+        QStringLiteral("(?:^|\\s)style\\s*=\\s*([\"'])(.*?)\\1"),
+        QRegularExpression::CaseInsensitiveOption
+            | QRegularExpression::DotMatchesEverythingOption);
+
+    QString result;
+    int cursor = 0;
+    auto matches = openingTag.globalMatch(html);
+    while (matches.hasNext()) {
+        const QRegularExpressionMatch match = matches.next();
+        result += html.mid(cursor, match.capturedStart() - cursor);
+
+        QString backgroundColor;
+        QString foregroundColor;
+        const QRegularExpressionMatch style =
+            styleAttribute.match(match.captured(1));
+        if (style.hasMatch()) {
+            const QStringList declarations =
+                style.captured(2).split(QLatin1Char(';'));
+            for (const QString& declaration : declarations) {
+                const int colon = declaration.indexOf(QLatin1Char(':'));
+                if (colon <= 0) {
+                    continue;
+                }
+                const QString property =
+                    declaration.left(colon).trimmed().toLower();
+                const QString color =
+                    normalizedHexColor(declaration.mid(colon + 1));
+                if (color.isEmpty()) {
+                    continue;
+                }
+                if (property == QStringLiteral("background-color")) {
+                    backgroundColor = color;
+                } else if (property == QStringLiteral("color")) {
+                    foregroundColor = color;
+                }
+            }
+        }
+
+        result += QStringLiteral("<mark");
+        if (!backgroundColor.isEmpty()) {
+            result += QStringLiteral(
+                " style=\"background-color:%1;").arg(backgroundColor);
+            if (!foregroundColor.isEmpty()) {
+                result += QStringLiteral("color:%1;").arg(foregroundColor);
+            }
+            result += QLatin1Char('"');
+        }
+        result += QLatin1Char('>');
+        cursor = match.capturedEnd();
+    }
+    result += html.mid(cursor);
+    return result;
+}
+
 QString sanitizeRawHtml(QString html)
 {
     static const QRegularExpression executableBlocks(
@@ -79,7 +162,7 @@ QString sanitizeRawHtml(QString html)
     html.replace(eventAttributes, QString());
     html.replace(javascriptUrls, QString());
     html.replace(srcdocAttributes, QString());
-    return html;
+    return sanitizeHighlightTags(html);
 }
 
 QUrl resolveLocalImage(const QString& source, const QUrl& baseUrl)
@@ -358,7 +441,9 @@ QString MarkdownRenderer::toHtml(const QString& markdown)
 QString MarkdownRenderer::toHtml(
     const QString& markdown, const RenderOptions& options)
 {
-    if (options.imagePolicy == ImagePolicy::Strip) {
+    // 动态渲染钩子不接收 RenderOptions；需要保留源码换行时直接走内置 md4c。
+    if (options.imagePolicy == ImagePolicy::Strip
+        && !options.preserveLineBreaks) {
         return toHtml(markdown);
     }
     return toHtmlBuiltin(markdown, options);
@@ -380,9 +465,13 @@ QString MarkdownRenderer::toHtmlBuiltin(
     htmlBytes.reserve(input.size() + input.size() / 2);
 
     // 允许文档中的安全 HTML，并启用 ==highlight==；危险标签在渲染后清理。
-    const unsigned int parserFlags =
+    // 编辑器预览需要保留源码中的单行换行；默认仍遵循 CommonMark 软换行语义。
+    unsigned int parserFlags =
         MD_DIALECT_GITHUB | MD_FLAG_LATEXMATHSPANS
         | MD_FLAG_HIGHLIGHT;
+    if (options.preserveLineBreaks) {
+        parserFlags |= MD_FLAG_HARD_SOFT_BREAKS;
+    }
     const int result = md_html(
         input.constData(),
         static_cast<MD_SIZE>(input.size()),
@@ -412,6 +501,17 @@ QString MarkdownRenderer::toHtmlBuiltin(
             "<span class=\"task-checkbox\" "
             "data-task-checked=\"false\">☐</span> "));
 
+    // md4c 会把松散列表项中的任务复选框放在首个 <p> 前面，
+    // 块级段落会把复选框和文字拆到两行；将复选框移入首个段落。
+    html.replace(
+        QRegularExpression(
+            QStringLiteral(
+                "(<li\\b[^>]*class=\"task-list-item\"[^>]*>)\\s*"
+                "(<span\\b[^>]*class=\"task-checkbox\\b[^>]*>[^<]*</span>)\\s*"
+                "(<p\\b[^>]*>)"),
+            QRegularExpression::CaseInsensitiveOption),
+        QStringLiteral("\\1\\3\\2 "));
+
     // QTextDocument 能解析 <del>，但部分 Qt 5 样式后端不会绘制删除线。
     // 显式转换为受支持的 text-decoration，保证 GFM 删除线可见。
     html.replace(QStringLiteral("<del>"),
@@ -432,9 +532,85 @@ void MarkdownRenderer::renderQtMarkdown(
         return;
     }
     document->setBaseUrl(options.baseUrl);
+    QString source =
+        sanitizeHighlightTags(
+            sanitizeQtMarkdown(markdown, options));
+
+    struct HighlightFormat {
+        QString body;
+        QColor background;
+        QColor foreground;
+    };
+    QVector<HighlightFormat> highlights;
+    static const QRegularExpression markedSpan(
+        QStringLiteral("<mark\\b([^>]*)>(.*?)</mark\\s*>"),
+        QRegularExpression::CaseInsensitiveOption
+            | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression backgroundStyle(
+        QStringLiteral("background-color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression foregroundStyle(
+        QStringLiteral("(?:^|;)\\s*color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto spans = markedSpan.globalMatch(source);
+    while (spans.hasNext()) {
+        const QRegularExpressionMatch span = spans.next();
+        const QRegularExpressionMatch background =
+            backgroundStyle.match(span.captured(1));
+        const QRegularExpressionMatch foreground =
+            foregroundStyle.match(span.captured(1));
+        HighlightFormat highlight;
+        highlight.body = span.captured(2);
+        highlight.background = QColor(
+            background.hasMatch()
+                ? background.captured(1)
+                : QStringLiteral("#d9b44a"));
+        highlight.foreground = QColor(
+            foreground.hasMatch()
+                ? foreground.captured(1)
+                : QStringLiteral("#111827"));
+        if (!highlight.body.isEmpty()) {
+            highlights.append(highlight);
+        }
+    }
+    source.remove(QRegularExpression(
+        QStringLiteral("<mark\\b[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption));
+    source.remove(QRegularExpression(
+        QStringLiteral("</mark\\s*>"),
+        QRegularExpression::CaseInsensitiveOption));
     document->setMarkdown(
-        sanitizeQtMarkdown(markdown, options),
+        source,
         QTextDocument::MarkdownDialectGitHub);
+
+    int searchPosition = 0;
+    const QString plainText = document->toPlainText();
+    for (const HighlightFormat& highlight : highlights) {
+        QTextDocument fragment;
+        fragment.setMarkdown(
+            highlight.body,
+            QTextDocument::MarkdownDialectGitHub);
+        const QString visibleText =
+            fragment.toPlainText().trimmed();
+        if (visibleText.isEmpty()) {
+            continue;
+        }
+        const int start =
+            plainText.indexOf(visibleText, searchPosition);
+        if (start < 0) {
+            continue;
+        }
+        QTextCursor cursor(document);
+        cursor.setPosition(start);
+        cursor.setPosition(
+            start + visibleText.size(),
+            QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setBackground(highlight.background);
+        format.setForeground(highlight.foreground);
+        cursor.mergeCharFormat(format);
+        searchPosition = start + visibleText.size();
+    }
 }
 
 

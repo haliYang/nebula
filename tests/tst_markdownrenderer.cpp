@@ -1,7 +1,9 @@
 #include "nebula/markdown/MarkdownRenderer.h"
 
+#include <QColor>
 #include <QImage>
 #include <QTemporaryDir>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QtTest>
 
@@ -11,10 +13,13 @@ class MarkdownRendererTest : public QObject
 
 private slots:
     void rendersGfmStructures();
+    void keepsLooseTaskCheckboxInlineWithText();
+    void preservesSourceLineBreaksWhenRequested();
     void rendersFootnotes();
     void marksLatexMathForTheDisplayLayer();
     void rendersSafeRawHtmlAndSanitizesScripts();
     void rendersEqualsHighlight();
+    void rendersAndSanitizesColoredHighlights();
     void allowsOnlyExistingLocalImagesWhenRequested();
     void allowsSafeEmbeddedImagesWhenRequested();
     void roundTripsBackendIds();
@@ -41,6 +46,51 @@ void MarkdownRendererTest::rendersGfmStructures()
     QVERIFY(html.contains(QStringLiteral("language-cpp")));
     QVERIFY(html.contains(QStringLiteral("data-info=\"cpp {2-3}\"")));
     QVERIFY(html.contains(QStringLiteral("int value = 42;")));
+}
+
+void MarkdownRendererTest::keepsLooseTaskCheckboxInlineWithText()
+{
+    const QString html = MarkdownRenderer::toHtml(QStringLiteral(
+        "- [ ] 第一项\n"
+        "- [x] 第二项\n\n"
+        "- [ ] 第三项\n"));
+
+    QVERIFY(html.contains(QStringLiteral(
+        "<li class=\"task-list-item\"><p>"
+        "<span class=\"task-checkbox\" "
+        "data-task-checked=\"false\">☐</span> 第一项</p>")));
+    QVERIFY(html.contains(QStringLiteral(
+        "<li class=\"task-list-item\"><p>"
+        "<span class=\"task-checkbox is-checked\" "
+        "data-task-checked=\"true\">☑</span> 第二项</p>")));
+    QVERIFY(html.contains(QStringLiteral(
+        "<li class=\"task-list-item\"><p>"
+        "<span class=\"task-checkbox\" "
+        "data-task-checked=\"false\">☐</span> 第三项</p>")));
+    QVERIFY(!html.contains(QStringLiteral(
+        "<li class=\"task-list-item\"><span")));
+}
+
+void MarkdownRendererTest::preservesSourceLineBreaksWhenRequested()
+{
+    const QString markdown = QStringLiteral(
+        "第一行\n"
+        "第二行\n\n"
+        "- [ ] 任务一\n"
+        "  任务续行\n\n"
+        "> 引用一\n"
+        "> 引用二\n");
+
+    const QString standard = MarkdownRenderer::toHtml(markdown);
+    QVERIFY(!standard.contains(QStringLiteral("<br>")));
+
+    MarkdownRenderer::RenderOptions options;
+    options.preserveLineBreaks = true;
+    const QString html = MarkdownRenderer::toHtml(markdown, options);
+
+    QVERIFY(html.contains(QStringLiteral("第一行<br>\n第二行")));
+    QVERIFY(html.contains(QStringLiteral("任务一<br>\n任务续行")));
+    QVERIFY(html.contains(QStringLiteral("引用一<br>\n引用二")));
 }
 
 void MarkdownRendererTest::rendersFootnotes()
@@ -102,6 +152,22 @@ void MarkdownRendererTest::rendersEqualsHighlight()
     QVERIFY(html.contains(QStringLiteral("<mark>"),
                           Qt::CaseInsensitive));
     QVERIFY(html.contains(QStringLiteral("需要高亮")));
+}
+
+void MarkdownRendererTest::rendersAndSanitizesColoredHighlights()
+{
+    const QString html = MarkdownRenderer::toHtml(QStringLiteral(
+        "<mark style=\"position:fixed;background-color:#BFDBFE;"
+        "background-image:url(javascript:alert(1));"
+        "color:#111827\" onclick=\"alert(1)\">"
+        "彩色高亮</mark>"));
+
+    QVERIFY(html.contains(QStringLiteral(
+        "<mark style=\"background-color:#bfdbfe;color:#111827;\">"
+        "彩色高亮</mark>")));
+    QVERIFY(!html.contains(QStringLiteral("position:")));
+    QVERIFY(!html.contains(QStringLiteral("background-image")));
+    QVERIFY(!html.contains(QStringLiteral("onclick")));
 }
 
 void MarkdownRendererTest::allowsOnlyExistingLocalImagesWhenRequested()
@@ -197,9 +263,29 @@ void MarkdownRendererTest::qtMarkdownBackendBuildsDocument()
 {
     QTextDocument document;
     MarkdownRenderer::renderQtMarkdown(
-        &document, QStringLiteral("# Qt 标题\n\n**粗体**"));
+        &document,
+        QStringLiteral(
+            "# Qt 标题\n\n**粗体**\n\n"
+            "<mark style=\"background-color:#bfdbfe;"
+            "color:#111827;\">**彩色高亮**</mark>"));
     QVERIFY(document.toPlainText().contains(QStringLiteral("Qt 标题")));
     QVERIFY(document.toPlainText().contains(QStringLiteral("粗体")));
+    QVERIFY(document.toPlainText().contains(
+        QStringLiteral("彩色高亮")));
+    QVERIFY(!document.toPlainText().contains(
+        QStringLiteral("<mark")));
+
+    QTextCursor highlighted =
+        document.find(QStringLiteral("彩色高亮"));
+    QVERIFY(!highlighted.isNull());
+    highlighted.movePosition(
+        QTextCursor::Right, QTextCursor::KeepAnchor, 4);
+    QCOMPARE(
+        highlighted.charFormat().background().color(),
+        QColor(QStringLiteral("#bfdbfe")));
+    QCOMPARE(
+        highlighted.charFormat().foreground().color(),
+        QColor(QStringLiteral("#111827")));
 }
 
 QTEST_APPLESS_MAIN(MarkdownRendererTest)

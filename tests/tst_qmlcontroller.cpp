@@ -396,6 +396,8 @@ void QmlControllerTest::rendersInlineEmphasisAndCodeLines()
 {
     const QVariantList blocks = QmlMarkdownBlocks::parse(QStringLiteral(
         "这是 **重点** 和 *强调*，以及 `inlineCode`。\n\n"
+        "<mark style=\"background-color:#bfdbfe;color:#111827;\">"
+        "彩色高亮</mark>\n\n"
         "```cpp\n"
         "int value = 42;\n"
         "```"));
@@ -405,13 +407,17 @@ void QmlControllerTest::rendersInlineEmphasisAndCodeLines()
     QVERIFY(blocks.at(0).toMap().value(QStringLiteral("html"))
         .toString().contains(QStringLiteral("<em")));
     QVERIFY(blocks.at(1).toMap().value(QStringLiteral("html"))
+        .toString().contains(QStringLiteral(
+            "<mark style=\"background-color:#bfdbfe;"
+            "color:#111827;\">彩色高亮</mark>")));
+    QVERIFY(blocks.at(2).toMap().value(QStringLiteral("html"))
         .toString().contains(QStringLiteral("value")));
-    QVERIFY(!blocks.at(1).toMap().value(QStringLiteral("html"))
+    QVERIFY(!blocks.at(2).toMap().value(QStringLiteral("html"))
         .toString().contains(QStringLiteral("&lt;span")));
-    QCOMPARE(blocks.at(1).toMap().value(QStringLiteral("languageLabel"))
+    QCOMPARE(blocks.at(2).toMap().value(QStringLiteral("languageLabel"))
                  .toString(),
              QStringLiteral("C++"));
-    QVERIFY(blocks.at(1).toMap().value(QStringLiteral("html"))
+    QVERIFY(blocks.at(2).toMap().value(QStringLiteral("html"))
         .toString().contains(QStringLiteral("color:")));
 }
 
@@ -419,6 +425,8 @@ void QmlControllerTest::rendersRichBlockSemantics()
 {
     const QVariantList blocks = QmlMarkdownBlocks::parse(QStringLiteral(
         "# 标题一\n\n"
+        "> 普通引用\n"
+        "> 第二行\n\n"
         "> [!TIP]\n"
         "> 操作 **已经完成**。\n\n"
         "1. 第一步\n"
@@ -434,6 +442,7 @@ void QmlControllerTest::rendersRichBlockSemantics()
         "E = mc^2\n"
         "$$"));
 
+    bool sawQuote = false;
     bool sawAlert = false;
     bool sawList = false;
     bool sawTable = false;
@@ -446,12 +455,20 @@ void QmlControllerTest::rendersRichBlockSemantics()
         const QVariantMap block = value.toMap();
         const QString type =
             block.value(QStringLiteral("type")).toString();
-        if (type == QStringLiteral("alert")) {
+        if (type == QStringLiteral("quote")) {
+            sawQuote = true;
+            QVERIFY(block.value(QStringLiteral("html")).toString()
+                .contains(QStringLiteral("margin:0;")));
+            QVERIFY(!block.value(QStringLiteral("html")).toString()
+                .contains(QStringLiteral("margin:0 0 8px 0;")));
+        } else if (type == QStringLiteral("alert")) {
             sawAlert = true;
             QCOMPARE(block.value(QStringLiteral("alertKind")).toString(),
                      QStringLiteral("tip"));
             QVERIFY(block.value(QStringLiteral("html")).toString()
                 .contains(QStringLiteral("<strong")));
+            QVERIFY(block.value(QStringLiteral("html")).toString()
+                .contains(QStringLiteral("margin:0;")));
         } else if (type == QStringLiteral("list")) {
             sawList = true;
             QVERIFY(block.value(QStringLiteral("ordered")).toBool());
@@ -497,6 +514,7 @@ void QmlControllerTest::rendersRichBlockSemantics()
                      QStringLiteral("E = mc²"));
         }
     }
+    QVERIFY(sawQuote);
     QVERIFY(sawAlert);
     QVERIFY(sawList);
     QVERIFY(sawTable);

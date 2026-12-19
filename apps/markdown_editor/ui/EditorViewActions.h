@@ -28,6 +28,7 @@ public:
     QAction* renderQmlAction() const;
 
     QAction* navigationBarAction() const;
+    QAction* rightDockAction() const;
     QAction* outlineAction() const;
     QAction* openDocumentsAction() const;
     QAction* wrapAction() const;
@@ -48,7 +49,8 @@ public:
 signals:
     void layoutModeRequested(int mode);
     void renderBackendRequested(int backend);
-    void navigationBarToggled();
+    void navigationDockToggled(bool visible);
+    void rightDockToggled(bool visible);
     void outlineToggled(bool visible);
     void outlineNavigationToggled(bool visible);
     void openDocumentsToggled(bool visible);
@@ -77,6 +79,7 @@ private:
     QAction* m_renderWebEngineAction = nullptr;
     QAction* m_renderQmlAction = nullptr;
     QAction* m_navigationBarAction = nullptr;
+    QAction* m_rightDockAction = nullptr;
     QAction* m_outlineAction = nullptr;
     QAction* m_openDocumentsAction = nullptr;
     QAction* m_wrapAction = nullptr;

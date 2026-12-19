@@ -123,6 +123,7 @@ void MarkdownEditorWindow::createRelationDocks()
 
     connect(m_backlinksDock, &QDockWidget::visibilityChanged,
             this, [this](bool visible) {
+                syncRightDockAction();
                 if (!m_backlinksButton) {
                     return;
                 }
@@ -134,6 +135,7 @@ void MarkdownEditorWindow::createRelationDocks()
             });
     connect(m_outlinksDock, &QDockWidget::visibilityChanged,
             this, [this](bool visible) {
+                syncRightDockAction();
                 if (!m_outlinksButton) {
                     return;
                 }
@@ -146,6 +148,7 @@ void MarkdownEditorWindow::createRelationDocks()
 
     m_backlinksDock->hide();
     m_outlinksDock->hide();
+    syncRightDockAction();
     updateLinkRelationAvailability();
     scheduleLinkRelations();
     QTimer::singleShot(1800, this, [this] {

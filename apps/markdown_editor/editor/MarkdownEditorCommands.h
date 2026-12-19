@@ -19,6 +19,12 @@ public:
     void wrapSelection(const QString& before,
                        const QString& after,
                        const QString& placeholder);
+    void undo();
+    void redo();
+    bool canUndo() const;
+    bool canRedo() const;
+    void refreshHistoryState();
+    void applyHighlight();
     void applyLinePrefix(const QString& prefix, bool toggle = true);
     void applyNumberedList();
     void insertCodeBlock();
@@ -30,10 +36,14 @@ public:
 
 signals:
     void imageInserted(const QString& alt);
+    void undoAvailableChanged(bool available);
+    void redoAvailableChanged(bool available);
 
 private:
     void focusEditorAtEnd();
 
     QPlainTextEdit* m_editor = nullptr;
     QWidget* m_dialogParent = nullptr;
+    bool m_canUndo = false;
+    bool m_canRedo = false;
 };

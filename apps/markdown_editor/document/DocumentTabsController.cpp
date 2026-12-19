@@ -14,6 +14,7 @@
 #include <QClipboard>
 #include <QDir>
 #include <QDockWidget>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -24,6 +25,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QPixmap>
 #include <QProxyStyle>
 #include <QSignalBlocker>
 #include <QStyleOptionTab>
@@ -437,6 +439,119 @@ QIcon themedIcon(const QString& name, int size)
             QColor(QStringLiteral("#9AA7B8"))));
 }
 
+QIcon unsavedIndicatorIcon(int size)
+{
+    const QColor color = DesignThemeManager::instance()->color(
+        QStringLiteral("appAccent"),
+        QColor(QStringLiteral("#84B4FF")));
+    auto makePixmap = [size](qreal ratio, const QColor& fill) {
+        const int pixels = qMax(1, qRound(size * ratio));
+        QPixmap pixmap(pixels, pixels);
+        pixmap.setDevicePixelRatio(ratio);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill);
+        const qreal diameter = size * 0.56;
+        const qreal inset = (size - diameter) / 2.0;
+        painter.drawEllipse(
+            QRectF(inset, inset, diameter, diameter));
+        painter.end();
+        return pixmap;
+    };
+
+    QIcon icon;
+    for (qreal ratio : {1.0, 1.25, 1.5, 2.0}) {
+        icon.addPixmap(
+            makePixmap(ratio, color), QIcon::Normal);
+    }
+    QColor disabled = color;
+    disabled.setAlphaF(color.alphaF() * 0.42);
+    icon.addPixmap(
+        makePixmap(1.0, disabled), QIcon::Disabled);
+    return icon;
+}
+
+class DocumentTabCloseButton final : public QToolButton
+{
+public:
+    explicit DocumentTabCloseButton(QWidget* parent = nullptr)
+        : QToolButton(parent)
+    {
+        setAutoRaise(true);
+        setIconSize(QSize(12, 12));
+        setProperty("nebulaTabDirty", false);
+    }
+
+    void setState(
+        bool dirty,
+        const QIcon& closeIcon,
+        const QIcon& unsavedIcon,
+        const QString& closeToolTip,
+        const QString& unsavedToolTip)
+    {
+        m_dirty = dirty;
+        m_closeIcon = closeIcon;
+        m_unsavedIcon = unsavedIcon;
+        m_closeToolTip = closeToolTip;
+        m_unsavedToolTip = unsavedToolTip;
+        setProperty("nebulaTabDirty", dirty);
+        applyAppearance();
+    }
+
+    void setDirty(bool dirty)
+    {
+        if (m_dirty == dirty) {
+            return;
+        }
+        m_dirty = dirty;
+        setProperty("nebulaTabDirty", dirty);
+        applyAppearance();
+    }
+
+    void setIcons(
+        const QIcon& closeIcon,
+        const QIcon& unsavedIcon)
+    {
+        m_closeIcon = closeIcon;
+        m_unsavedIcon = unsavedIcon;
+        applyAppearance();
+    }
+
+protected:
+    bool event(QEvent* event) override
+    {
+        if (event->type() == QEvent::Enter) {
+            m_hovered = true;
+            applyAppearance();
+        } else if (event->type() == QEvent::Leave) {
+            m_hovered = false;
+            applyAppearance();
+        }
+        return QToolButton::event(event);
+    }
+
+private:
+    void applyAppearance()
+    {
+        const bool showUnsavedIndicator = m_dirty && !m_hovered;
+        setIcon(showUnsavedIndicator
+                    ? m_unsavedIcon : m_closeIcon);
+        const QString text = showUnsavedIndicator
+            ? m_unsavedToolTip : m_closeToolTip;
+        setToolTip(text);
+        setAccessibleName(text);
+    }
+
+    QIcon m_closeIcon;
+    QIcon m_unsavedIcon;
+    QString m_closeToolTip;
+    QString m_unsavedToolTip;
+    bool m_dirty = false;
+    bool m_hovered = false;
+};
+
 QWidgetAction* addDangerAction(
     QMenu& menu, const QString& text,
     const QString& objectName, const QIcon& icon)
@@ -675,6 +790,10 @@ void DocumentTabsController::updateTab(int index)
         tab->dirty ? title + QStringLiteral(" *") : title);
     m_tabs->setTabToolTip(
         visibleIndex, tabToolTip(*tab));
+    if (tab->closeButton) {
+        static_cast<DocumentTabCloseButton*>(
+            tab->closeButton.data())->setDirty(tab->dirty);
+    }
     refreshOpenDocuments();
 }
 
@@ -703,6 +822,9 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
     }
     m_rebuildingTabs = true;
 
+    const QIcon closeIcon = themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
+    const QIcon unsavedIcon = unsavedIndicatorIcon(12);
     const int workspaceCount = m_workspace->count();
     int activeIndex = preferredIndex >= 0
         ? preferredIndex : m_workspace->currentIndex();
@@ -784,12 +906,12 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
                 continue;
             }
             const int visibleIndex = m_tabs->addTab(tab->title);
-            auto* closeButton = new QToolButton(m_tabs);
+            auto* closeButton = new DocumentTabCloseButton(m_tabs);
             closeButton->setObjectName(
                 QStringLiteral("TabCloseButton"));
-            closeButton->setAutoRaise(true);
-            closeButton->setIconSize(QSize(12, 12));
-            closeButton->setToolTip(tr("关闭标签页"));
+            closeButton->setState(
+                tab->dirty, closeIcon, unsavedIcon,
+                tr("关闭标签页"), tr("有未保存的修改"));
             m_tabs->setTabButton(
                 visibleIndex, QTabBar::RightSide,
                 closeButton);
@@ -857,6 +979,7 @@ void DocumentTabsController::refreshIcons()
         QStringLiteral("ic_fluent_settings_20_regular"), 14);
     const QIcon closeIcon = themedIcon(
         QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
+    const QIcon unsavedIcon = unsavedIndicatorIcon(12);
     m_list->setCloseIcon(closeIcon);
     auto iconForTab = [&](const DocumentWorkspace::Tab& tab) {
         return
@@ -897,7 +1020,11 @@ void DocumentTabsController::refreshIcons()
         m_tabs->setTabToolTip(
             visibleIndex, tabToolTip(*tab));
         if (tab->closeButton) {
-            tab->closeButton->setIcon(closeIcon);
+            auto* closeButton =
+                static_cast<DocumentTabCloseButton*>(
+                    tab->closeButton.data());
+            closeButton->setIcons(closeIcon, unsavedIcon);
+            closeButton->setDirty(tab->dirty);
         }
     }
     m_overflowButton->setIcon(themedIcon(

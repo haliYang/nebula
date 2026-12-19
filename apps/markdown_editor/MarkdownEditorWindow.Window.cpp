@@ -11,6 +11,7 @@
 
 #include <nebula/relationship_graph/RelationshipGraph.h>
 
+#include <QAction>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QCursor>
@@ -21,7 +22,9 @@
 #include <QEvent>
 #include <QFrame>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QSplitterHandle>
@@ -47,14 +50,108 @@ void MarkdownEditorWindow::closeEvent(QCloseEvent* event)
         event->accept();
         return;
     }
-    if (maybeSaveAll()) {
-        m_conversationController->cancel();
-        saveAiConversations();
-        saveSession();
-        event->accept();
-    } else {
+
+    const CloseApplicationDecision decision = confirmCloseApplication();
+    if (decision == CloseApplicationDecision::Cancel) {
         event->ignore();
+        return;
     }
+
+    m_conversationController->cancel();
+    saveAiConversations();
+    saveSession(
+        decision != CloseApplicationDecision::CloseWithoutSaving);
+    event->accept();
+}
+
+MarkdownEditorWindow::CloseApplicationDecision
+MarkdownEditorWindow::confirmCloseApplication()
+{
+    QStringList dirtyTitles;
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        const DocumentTab* tab = m_documentWorkspace->at(index);
+        if (!tab || !tab->dirty) {
+            continue;
+        }
+        const QString title = tab->title.trimmed();
+        dirtyTitles.append(title.isEmpty() ? tr("未命名") : title);
+    }
+
+    QMessageBox box(this);
+    box.setWindowTitle(tr("关闭主程序"));
+
+    if (dirtyTitles.isEmpty()) {
+        box.setObjectName(QStringLiteral("CloseApplicationConfirmation"));
+        box.setIcon(QMessageBox::Question);
+        box.setText(tr("确定要关闭主程序吗？"));
+        QPushButton* closeButton = box.addButton(
+            tr("关闭"), QMessageBox::AcceptRole);
+        closeButton->setObjectName(
+            QStringLiteral("CloseApplicationConfirmButton"));
+        QPushButton* cancelButton = box.addButton(
+            tr("取消"), QMessageBox::RejectRole);
+        cancelButton->setObjectName(
+            QStringLiteral("CloseApplicationCancelButton"));
+        box.setDefaultButton(closeButton);
+        box.setEscapeButton(cancelButton);
+        box.exec();
+        return box.clickedButton() == closeButton
+            ? CloseApplicationDecision::Close
+            : CloseApplicationDecision::Cancel;
+    }
+
+    box.setObjectName(
+        QStringLiteral("UnsavedDocumentsCloseConfirmation"));
+    box.setIcon(QMessageBox::Warning);
+    if (dirtyTitles.size() == 1) {
+        box.setText(tr("“%1”有尚未保存的修改。")
+                        .arg(dirtyTitles.first()));
+    } else {
+        box.setText(tr("有 %1 个文档包含尚未保存的修改。")
+                        .arg(dirtyTitles.size()));
+    }
+    box.setInformativeText(tr("是否保存修改并关闭主程序？"));
+
+    QPushButton* saveAndCloseButton = box.addButton(
+        tr("保存并关闭"), QMessageBox::AcceptRole);
+    saveAndCloseButton->setObjectName(
+        QStringLiteral("CloseApplicationSaveButton"));
+    QPushButton* discardAndCloseButton = box.addButton(
+        tr("不保存并关闭"), QMessageBox::DestructiveRole);
+    discardAndCloseButton->setObjectName(
+        QStringLiteral("CloseApplicationDiscardButton"));
+    QPushButton* cancelButton = box.addButton(
+        tr("取消"), QMessageBox::RejectRole);
+    cancelButton->setObjectName(
+        QStringLiteral("CloseApplicationCancelButton"));
+    box.setDefaultButton(saveAndCloseButton);
+    box.setEscapeButton(cancelButton);
+    box.exec();
+
+    if (box.clickedButton() == saveAndCloseButton) {
+        return saveAllModifiedDocuments()
+            ? CloseApplicationDecision::Close
+            : CloseApplicationDecision::Cancel;
+    }
+    if (box.clickedButton() == discardAndCloseButton) {
+        return CloseApplicationDecision::CloseWithoutSaving;
+    }
+    return CloseApplicationDecision::Cancel;
+}
+
+bool MarkdownEditorWindow::saveAllModifiedDocuments()
+{
+    for (int index = 0; index < m_documentWorkspace->count(); ++index) {
+        const DocumentTab* tab = m_documentWorkspace->at(index);
+        if (!tab || !tab->dirty) {
+            continue;
+        }
+        activateDocumentTab(index);
+        if (!saveDocument()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void MarkdownEditorWindow::changeEvent(QEvent* event)
@@ -238,6 +335,19 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
     }
     if (eventType == QEvent::KeyPress) {
         const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        // Preview WebEngine/QML widgets can consume Ctrl+S before the
+        // window shortcut is dispatched, so handle it as a fallback.
+        if (isActiveWindow()
+            && keyEvent->modifiers().testFlag(Qt::ControlModifier)
+            && !keyEvent->modifiers().testFlag(Qt::AltModifier)
+            && !keyEvent->modifiers().testFlag(Qt::ShiftModifier)
+            && keyEvent->key() == Qt::Key_S
+            && !keyEvent->isAutoRepeat()
+            && m_saveAction
+            && m_saveAction->isEnabled()) {
+            saveDocument();
+            return true;
+        }
         if (keyEvent->modifiers().testFlag(Qt::ControlModifier)
             && !keyEvent->modifiers().testFlag(Qt::AltModifier)) {
             if (keyEvent->key() == Qt::Key_W

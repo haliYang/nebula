@@ -234,40 +234,7 @@ QIcon themedIcon(const QString& name, int size)
 
 QIcon markdownEditorApplicationIcon()
 {
-    QIcon result;
-    for (int size : {16, 20, 24, 32, 40, 48, 64, 128, 256}) {
-        QPixmap pixmap(size, size);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-
-        const qreal inset = qMax<qreal>(1.0, size * 0.055);
-        const QRectF tile = QRectF(
-            inset, inset, size - inset * 2, size - inset * 2);
-        QLinearGradient gradient(tile.topLeft(), tile.bottomRight());
-        gradient.setColorAt(0.0, QColor(QStringLiteral("#4197F8")));
-        gradient.setColorAt(1.0, QColor(QStringLiteral("#1558B0")));
-        painter.setPen(QPen(QColor(255, 255, 255, 48), qMax(1.0, size / 64.0)));
-        painter.setBrush(gradient);
-        painter.drawRoundedRect(
-            tile.adjusted(0.5, 0.5, -0.5, -0.5),
-            size * 0.23, size * 0.23);
-
-        const QPixmap glyph = Nebula::Icons::pixmap(
-            QStringLiteral("ic_fluent_document_text_48_regular"),
-            size >= 64 ? 64 : size,
-            Qt::white);
-        if (!glyph.isNull()) {
-            const qreal glyphInset = size * 0.26;
-            painter.drawPixmap(
-                QRectF(glyphInset, glyphInset,
-                       size - glyphInset * 2, size - glyphInset * 2),
-                glyph,
-                QRectF(glyph.rect()));
-        }
-        result.addPixmap(pixmap);
-    }
-    return result;
+    return DesignThemeManager::instance()->applicationIcon();
 }
 
 }
@@ -424,16 +391,10 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 applyRenderBackend(
                     static_cast<MarkdownRenderer::Backend>(backend));
             });
-    connect(m_viewActions, &EditorViewActions::navigationBarToggled,
-            this, [this] {
-                if (m_navigationActivityBar) {
-                    m_navigationActivityBar->setVisible(
-                        !m_navigationActivityBar->isVisible());
-                    QTimer::singleShot(
-                        0, this,
-                        &MarkdownEditorWindow::updateDocumentTabAlignment);
-                }
-            });
+    connect(m_viewActions, &EditorViewActions::navigationDockToggled,
+            this, &MarkdownEditorWindow::setLeftNavigationVisible);
+    connect(m_viewActions, &EditorViewActions::rightDockToggled,
+            this, &MarkdownEditorWindow::setRightDocksVisible);
     connect(m_viewActions, &EditorViewActions::outlineToggled,
             this, &MarkdownEditorWindow::setLeftNavigationVisible);
     connect(m_viewActions, &EditorViewActions::openDocumentsToggled,
@@ -869,6 +830,7 @@ void MarkdownEditorWindow::createMenus()
     formatMenu->addAction(m_formatToolBar->italicAction());
     formatMenu->addAction(m_formatToolBar->strikeAction());
     formatMenu->addAction(m_formatToolBar->inlineCodeAction());
+    formatMenu->addAction(m_formatToolBar->highlightAction());
     formatMenu->addAction(m_formatToolBar->linkAction());
     formatMenu->addAction(m_formatToolBar->imageAction());
     formatMenu->addSeparator();
@@ -945,31 +907,6 @@ void MarkdownEditorWindow::createMenus()
 
 void MarkdownEditorWindow::createToolBars()
 {
-    m_navigationActivityBar = new QToolBar(tr("导航类别"), this);
-    m_navigationActivityBar->setObjectName(
-        QStringLiteral("NavigationActivityBar"));
-    m_navigationActivityBar->setOrientation(Qt::Vertical);
-    m_navigationActivityBar->setMovable(false);
-    m_navigationActivityBar->setFloatable(false);
-    m_navigationActivityBar->setIconSize(QSize(18, 18));
-    m_navigationActivityBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    m_navigationActivityBar->setFixedWidth(40);
-    m_navigationActivityBar->addAction(
-        m_viewActions->notebooksNavAction());
-    m_navigationActivityBar->addAction(
-        m_viewActions->searchNavAction());
-    m_navigationActivityBar->addAction(m_viewActions->aiNavAction());
-    m_navigationActivityBar->addAction(
-        m_viewActions->relationshipGraphAction());
-    m_navigationActivityBar->addAction(
-        m_viewActions->aiExtensionsAction());
-    auto* navigationSpacer = new QWidget(m_navigationActivityBar);
-    navigationSpacer->setAttribute(Qt::WA_TransparentForMouseEvents);
-    navigationSpacer->setSizePolicy(
-        QSizePolicy::Preferred, QSizePolicy::Expanding);
-    m_navigationActivityBar->addWidget(navigationSpacer);
-    addToolBar(Qt::LeftToolBarArea, m_navigationActivityBar);
-
     auto* fileToolBar = new MarkdownWindowTitleBar(this);
     addToolBar(Qt::TopToolBarArea, fileToolBar);
     m_mainToolBar = fileToolBar;
@@ -1007,30 +944,6 @@ void MarkdownEditorWindow::createToolBars()
     fileToolBar->setIconSize(QSize(16, 16));
     fileToolBar->setToolButtonStyle(Qt::ToolButtonTextOnly);
 
-    auto createMenuButton = [fileToolBar](
-                                const QString& objectName,
-                                const QString& text,
-                                const QString& iconName,
-                                QMenu* menu) {
-        auto* button = new QToolButton(fileToolBar);
-        button->setObjectName(objectName);
-        button->setText(text);
-        button->setToolTip(text);
-        button->setAccessibleName(text);
-        button->setIcon(themedIcon(iconName, 16));
-        button->setIconSize(QSize(16, 16));
-        button->setAutoRaise(true);
-        button->setFixedSize(34, 34);
-        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        button->setPopupMode(QToolButton::InstantPopup);
-        button->setMenu(menu);
-        return button;
-    };
-
-    m_themeMenuButton = createMenuButton(
-        QStringLiteral("ThemeMenuButton"), tr("主题"),
-        QStringLiteral("ic_fluent_paint_brush_20_regular"),
-        m_themeMenu);
     auto* navigationPaneButton = new QToolButton(fileToolBar);
     navigationPaneButton->setDefaultAction(
         m_viewActions->navigationBarAction());
@@ -1042,75 +955,27 @@ void MarkdownEditorWindow::createToolBars()
     navigationPaneButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     fileToolBar->addWidget(navigationPaneButton);
 
-    for (QToolButton* button : {
-             m_themeMenuButton}) {
-        button->setParent(m_navigationActivityBar);
-        button->setAccessibleName(button->text());
-        button->setToolTip(button->text());
-        m_navigationActivityBar->addWidget(button);
-    }
-
-    m_updateButtonHost = new QWidget(m_navigationActivityBar);
-    m_updateButtonHost->setObjectName(
-        QStringLiteral("NavigationUpdateHost"));
-    m_updateButtonHost->setFixedSize(34, 34);
-    m_updateButton = new QToolButton(m_updateButtonHost);
-    m_updateButton->setObjectName(
-        QStringLiteral("NavigationUpdateButton"));
-    m_updateButton->setAutoRaise(true);
-    m_updateButton->setGeometry(0, 0, 34, 34);
-    m_updateButton->setIconSize(QSize(18, 18));
-    m_updateButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    connect(m_updateButton, &QToolButton::clicked,
-            this, &MarkdownEditorWindow::handleUpdateButtonClicked);
-    m_updateBadge = new QLabel(m_updateButtonHost);
-    m_updateBadge->setObjectName(
-        QStringLiteral("UpdateBadge"));
-    m_updateBadge->setFixedSize(8, 8);
-    m_updateBadge->move(23, 3);
-    m_updateBadge->raise();
-    m_updateBadge->hide();
-    m_navigationActivityBar->addWidget(m_updateButtonHost);
-
-    m_updateProgress = new QProgressBar(
-        m_navigationActivityBar);
-    m_updateProgress->setObjectName(
-        QStringLiteral("UpdateProgress"));
-    m_updateProgress->setRange(0, 100);
-    m_updateProgress->setTextVisible(false);
-    m_updateProgress->setFixedSize(34, 4);
-    m_updateProgress->hide();
-    m_navigationActivityBar->addWidget(m_updateProgress);
-
-    m_versionButton = new QToolButton(m_navigationActivityBar);
-    m_versionButton->setObjectName(
-        QStringLiteral("NavigationVersionButton"));
-    m_versionButton->setAutoRaise(true);
-    m_versionButton->setFixedSize(34, 34);
-    m_versionButton->setIconSize(QSize(18, 18));
-    m_versionButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_versionButton->setAccessibleName(
-        tr("版本管理与回退"));
-    m_versionButton->setToolTip(
-        tr("选择版本、重新安装或回退到指定版本"));
-    connect(m_versionButton, &QToolButton::clicked,
-            this, &MarkdownEditorWindow::showVersionManager);
-    m_navigationActivityBar->addWidget(m_versionButton);
-
-    auto* settingsButton = new QToolButton(m_navigationActivityBar);
-    settingsButton->setObjectName(
-        QStringLiteral("NavigationSettingsButton"));
-    settingsButton->setDefaultAction(
-        m_viewActions->settingsAction());
-    settingsButton->setAutoRaise(true);
-    settingsButton->setFixedSize(34, 34);
-    settingsButton->setIconSize(QSize(18, 18));
-    settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    settingsButton->setToolTip(tr("打开程序设置"));
-    m_navigationActivityBar->addWidget(settingsButton);
-    refreshUpdateButton();
+    auto createTitleNavigationButton = [fileToolBar](
+                                           QAction* action,
+                                           const QString& objectName) {
+        auto* button = new QToolButton(fileToolBar);
+        button->setDefaultAction(action);
+        button->setObjectName(objectName);
+        button->setAutoRaise(true);
+        button->setFixedSize(34, 34);
+        button->setIconSize(QSize(16, 16));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        return button;
+    };
+    fileToolBar->addWidget(createTitleNavigationButton(
+        m_viewActions->notebooksNavAction(),
+        QStringLiteral("NotebookNavTitleButton")));
+    fileToolBar->addWidget(createTitleNavigationButton(
+        m_viewActions->searchNavAction(),
+        QStringLiteral("SearchNavTitleButton")));
+    fileToolBar->addWidget(createTitleNavigationButton(
+        m_viewActions->aiNavAction(),
+        QStringLiteral("AiNavTitleButton")));
 
     m_documentTabsLeftSpacer = new QWidget(fileToolBar);
     m_documentTabsLeftSpacer->setObjectName(
@@ -1203,6 +1068,17 @@ void MarkdownEditorWindow::createToolBars()
     outlineButton->setIconSize(QSize(16, 16));
     outlineButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     fileToolBar->addWidget(outlineButton);
+
+    auto* rightDockButton = new QToolButton(fileToolBar);
+    rightDockButton->setDefaultAction(
+        m_viewActions->rightDockAction());
+    rightDockButton->setObjectName(
+        QStringLiteral("RightDockTitleBarButton"));
+    rightDockButton->setAutoRaise(true);
+    rightDockButton->setFixedSize(38, 38);
+    rightDockButton->setIconSize(QSize(16, 16));
+    rightDockButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    fileToolBar->addWidget(rightDockButton);
 
     auto createWindowButton = [fileToolBar](
                                   const QString& objectName,
@@ -1367,15 +1243,23 @@ void MarkdownEditorWindow::syncLeftNavigationAction()
 {
     QAction* outlineAction = m_viewActions
         ? m_viewActions->outlineAction() : nullptr;
-    if (!outlineAction) {
+    QAction* dockAction = m_viewActions
+        ? m_viewActions->navigationBarAction() : nullptr;
+    if (!dockAction) {
         return;
     }
     const bool visible =
-        (m_notebookDock && m_notebookDock->isVisible())
-        || (m_searchDock && m_searchDock->isVisible())
-        || (m_aiDock && m_aiDock->isVisible());
-    const QSignalBlocker blocker(outlineAction);
-    outlineAction->setChecked(visible);
+        (m_notebookDock && !m_notebookDock->isHidden())
+        || (m_searchDock && !m_searchDock->isHidden())
+        || (m_aiDock && !m_aiDock->isHidden());
+    {
+        const QSignalBlocker blocker(dockAction);
+        dockAction->setChecked(visible);
+    }
+    if (outlineAction) {
+        const QSignalBlocker blocker(outlineAction);
+        outlineAction->setChecked(visible);
+    }
 }
 
 void MarkdownEditorWindow::activateLeftNavigationDock(
@@ -1432,6 +1316,90 @@ void MarkdownEditorWindow::setLeftNavigationVisible(bool visible)
     QTimer::singleShot(
         0, this,
         &MarkdownEditorWindow::updateDocumentTabAlignment);
+}
+
+void MarkdownEditorWindow::setRightDocksVisible(bool visible)
+{
+    QDockWidget* openDocuments =
+        m_documentTabsController
+        ? m_documentTabsController->openDocumentsDock() : nullptr;
+    const QVector<QDockWidget*> docks = {
+        openDocuments,
+        m_outlineDock,
+        m_documentSkillDock,
+        m_backlinksDock,
+        m_outlinksDock
+    };
+
+    if (!visible) {
+        syncRightDockAction();
+        m_changingRightDockGroup = true;
+        for (QDockWidget* dock : docks) {
+            if (dock) {
+                dock->hide();
+            }
+        }
+        m_changingRightDockGroup = false;
+        syncRightDockAction();
+        return;
+    }
+
+    for (QDockWidget* dock : docks) {
+        if (dock && !dock->isHidden()) {
+            dock->raise();
+            syncRightDockAction();
+            return;
+        }
+    }
+
+    QDockWidget* dock = m_activeRightDock;
+    if (!dock || !docks.contains(dock)) {
+        dock = docks.first();
+    }
+    if (dock) {
+        m_changingRightDockGroup = true;
+        dock->show();
+        dock->raise();
+        m_changingRightDockGroup = false;
+    }
+    syncRightDockAction();
+}
+
+void MarkdownEditorWindow::syncRightDockAction()
+{
+    if (m_changingRightDockGroup) {
+        return;
+    }
+    QAction* action = m_viewActions
+        ? m_viewActions->rightDockAction() : nullptr;
+    if (!action) {
+        return;
+    }
+
+    QDockWidget* openDocuments =
+        m_documentTabsController
+        ? m_documentTabsController->openDocumentsDock() : nullptr;
+    const QVector<QDockWidget*> docks = {
+        openDocuments,
+        m_outlineDock,
+        m_documentSkillDock,
+        m_backlinksDock,
+        m_outlinksDock
+    };
+    QDockWidget* visibleDock = nullptr;
+    for (QDockWidget* dock : docks) {
+        if (!dock || dock->isHidden()) {
+            continue;
+        }
+        if (!visibleDock || dock == m_activeRightDock) {
+            visibleDock = dock;
+        }
+    }
+    if (visibleDock) {
+        m_activeRightDock = visibleDock;
+    }
+    const QSignalBlocker blocker(action);
+    action->setChecked(visibleDock != nullptr);
 }
 
 void MarkdownEditorWindow::createOutlineDock()
@@ -1560,6 +1528,7 @@ void MarkdownEditorWindow::createOutlineDock()
                 if (visible) {
                     updateHeadingOutline();
                 }
+                syncRightDockAction();
             });
     connect(m_aiDock, &QDockWidget::visibilityChanged,
             this, [this](bool) {
@@ -1572,10 +1541,16 @@ void MarkdownEditorWindow::createOutlineDock()
     if (QDockWidget* openDocuments = findChild<QDockWidget*>(
             QStringLiteral("OpenDocumentsDock"))) {
         tabifyDockWidget(openDocuments, m_outlineDock);
+        connect(
+            openDocuments, &QDockWidget::visibilityChanged,
+            this, [this](bool) {
+                syncRightDockAction();
+            });
     }
     m_outlineDock->hide();
     m_aiDock->hide();
     syncLeftNavigationAction();
+    syncRightDockAction();
     QTimer::singleShot(
         0, this,
         &MarkdownEditorWindow::updateDocumentTabAlignment);
@@ -1668,6 +1643,7 @@ void MarkdownEditorWindow::createDocumentSkillDock()
             if (!visible && m_documentSkillPanel) {
                 m_documentSkillPanel->cancelTask();
             }
+            syncRightDockAction();
         });
 
     addDockWidget(Qt::RightDockWidgetArea, m_documentSkillDock);
@@ -1676,6 +1652,7 @@ void MarkdownEditorWindow::createDocumentSkillDock()
         tabifyDockWidget(openDocuments, m_documentSkillDock);
     }
     m_documentSkillDock->hide();
+    syncRightDockAction();
 }
 
 void MarkdownEditorWindow::selectNavigationPage(int index)
@@ -2201,15 +2178,116 @@ bool MarkdownEditorWindow::ensureLiveEditor()
 void MarkdownEditorWindow::createStatusBar()
 {
     statusBar()->setSizeGripEnabled(false);
-
+    statusBar()->setFixedHeight(30);
     statusBar()->clearMessage();
+
+    m_statusActionBar = new QWidget(statusBar());
+    m_statusActionBar->setObjectName(
+        QStringLiteral("StatusActionBar"));
+    m_statusActionBar->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto* statusLayout = new QHBoxLayout(m_statusActionBar);
+    statusLayout->setContentsMargins(4, 0, 4, 0);
+    statusLayout->setSpacing(1);
+
+    auto createStatusButton = [this](
+                                   QAction* action,
+                                   const QString& objectName) {
+        auto* button = new QToolButton(m_statusActionBar);
+        button->setDefaultAction(action);
+        button->setObjectName(objectName);
+        button->setAutoRaise(true);
+        button->setFixedSize(26, 26);
+        button->setIconSize(QSize(16, 16));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        return button;
+    };
+
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->settingsAction(),
+        QStringLiteral("StatusSettingsButton")));
+
+    m_themeMenuButton = new QToolButton(m_statusActionBar);
+    m_themeMenuButton->setObjectName(
+        QStringLiteral("ThemeMenuButton"));
+    m_themeMenuButton->setText(tr("主题"));
+    m_themeMenuButton->setToolTip(tr("主题"));
+    m_themeMenuButton->setAccessibleName(tr("主题"));
+    m_themeMenuButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_color_20_regular"), 16));
+    m_themeMenuButton->setIconSize(QSize(16, 16));
+    m_themeMenuButton->setAutoRaise(true);
+    m_themeMenuButton->setFixedSize(26, 26);
+    m_themeMenuButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_themeMenuButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_themeMenuButton->setMenu(m_themeMenu);
+    statusLayout->addWidget(m_themeMenuButton);
+
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->relationshipGraphAction(),
+        QStringLiteral("RelationshipGraphStatusButton")));
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->aiExtensionsAction(),
+        QStringLiteral("AiExtensionsStatusButton")));
+
+    m_updateButtonHost = new QWidget(m_statusActionBar);
+    m_updateButtonHost->setObjectName(
+        QStringLiteral("NavigationUpdateHost"));
+    m_updateButtonHost->setFixedSize(26, 26);
+    m_updateButton = new QToolButton(m_updateButtonHost);
+    m_updateButton->setObjectName(
+        QStringLiteral("NavigationUpdateButton"));
+    m_updateButton->setAutoRaise(true);
+    m_updateButton->setGeometry(0, 0, 26, 26);
+    m_updateButton->setIconSize(QSize(18, 18));
+    m_updateButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    connect(m_updateButton, &QToolButton::clicked,
+            this, &MarkdownEditorWindow::handleUpdateButtonClicked);
+    m_updateBadge = new QLabel(m_updateButtonHost);
+    m_updateBadge->setObjectName(
+        QStringLiteral("UpdateBadge"));
+    m_updateBadge->setFixedSize(7, 7);
+    m_updateBadge->move(18, 2);
+    m_updateBadge->raise();
+    m_updateBadge->hide();
+    statusLayout->addWidget(m_updateButtonHost);
+
+    m_updateProgress = new QProgressBar(m_statusActionBar);
+    m_updateProgress->setObjectName(
+        QStringLiteral("UpdateProgress"));
+    m_updateProgress->setRange(0, 100);
+    m_updateProgress->setTextVisible(false);
+    m_updateProgress->setFixedSize(28, 4);
+    m_updateProgress->hide();
+    statusLayout->addWidget(m_updateProgress);
+
+    m_versionButton = new QToolButton(m_statusActionBar);
+    m_versionButton->setObjectName(
+        QStringLiteral("NavigationVersionButton"));
+    m_versionButton->setAutoRaise(true);
+    m_versionButton->setFixedSize(26, 26);
+    m_versionButton->setIconSize(QSize(18, 18));
+    m_versionButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_versionButton->setAccessibleName(
+        tr("版本管理与回退"));
+    m_versionButton->setToolTip(
+        tr("选择版本、重新安装或回退到指定版本"));
+    connect(m_versionButton, &QToolButton::clicked,
+            this, &MarkdownEditorWindow::showVersionManager);
+    statusLayout->addWidget(m_versionButton);
+
+    statusBar()->addWidget(m_statusActionBar);
 
     m_documentLabel = new QLabel(this);
     m_documentLabel->setObjectName(QStringLiteral("StatusLabel"));
     m_documentLabel->setAlignment(
         Qt::AlignVCenter | Qt::AlignRight);
-
     statusBar()->addPermanentWidget(m_documentLabel);
+    refreshUpdateButton();
 }
 
 void MarkdownEditorWindow::setupUpdateService()
@@ -2284,8 +2362,10 @@ void MarkdownEditorWindow::setupUpdateService()
                     m_updateProgress->setValue(0);
                     m_updateProgress->show();
                 }
-                statusBar()->showMessage(
-                    tr("正在下载 Nebula %1...").arg(version), 0);
+                if (m_updateButton) {
+                    m_updateButton->setToolTip(
+                        tr("正在下载 Nebula %1").arg(version));
+                }
             });
     connect(m_updateService, &UpdateService::downloadProgress,
             this, [this](qint64 received, qint64 total) {
@@ -2302,14 +2382,11 @@ void MarkdownEditorWindow::setupUpdateService()
                 }
                 if (m_updateButton) {
                     m_updateButton->setToolTip(
-                        tr("正在下载更新：%1%").arg(percentage));
+                        tr("正在下载更新：%1%（%2 / %3）")
+                            .arg(percentage)
+                            .arg(formatDocumentSize(received),
+                                 formatDocumentSize(total)));
                 }
-                statusBar()->showMessage(
-                    tr("正在下载 Nebula %1：%2 / %3")
-                        .arg(m_updateService->targetVersion(),
-                             formatDocumentSize(received),
-                             formatDocumentSize(total)),
-                    0);
             });
     connect(m_updateService, &UpdateService::downloadReady,
             this, [this](const QString& version, bool) {
@@ -2573,6 +2650,9 @@ void MarkdownEditorWindow::setupDocumentTabs()
     tab->highlighter = new MarkdownHighlighter(tab->document);
     connectDocumentDirtyTracking(tab->document);
     m_editor->setDocument(tab->document);
+    if (m_editorCommands) {
+        m_editorCommands->refreshHistoryState();
+    }
     m_highlighter = tab->highlighter;
     m_documentTabsController->addTab(index);
     m_documentWorkspace->setCurrentIndex(0);
@@ -2613,6 +2693,7 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
         QStringLiteral("OutlinksTitleButton"),
         QStringLiteral("OpenDocumentsTitleBarButton"),
         QStringLiteral("OutlineTitleBarButton"),
+        QStringLiteral("RightDockTitleBarButton"),
         QStringLiteral("windowControlButton"),
         QStringLiteral("windowCloseButton")
     };
@@ -3020,6 +3101,9 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
     m_switchingDocument = true;
     m_editor->setDocument(tab->document);
+    if (m_editorCommands) {
+        m_editorCommands->refreshHistoryState();
+    }
     configureDocumentHighlighter(tab);
     m_highlighter = tab->highlighter;
     m_htmlHighlighter = tab->htmlHighlighter;
@@ -3451,7 +3535,7 @@ bool MarkdownEditorWindow::sessionPersistenceEnabled() const
     return !configured.isValid() || configured.toBool();
 }
 
-void MarkdownEditorWindow::saveSession()
+void MarkdownEditorWindow::saveSession(bool persistUnsavedChanges)
 {
     if (!sessionPersistenceEnabled()) {
         return;
@@ -3465,9 +3549,15 @@ void MarkdownEditorWindow::saveSession()
         DesignThemeManager::instance()->currentThemeId();
     session.windowState = saveState(4);
     session.windowGeometry = saveGeometry();
+    // When closing without saving, file-backed tabs restore from disk and
+    // dirty untitled tabs are dropped from the persisted session.
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
         const DocumentTab* tab = m_documentWorkspace->at(index);
         if (tab->type == DocumentTabType::Settings) {
+            continue;
+        }
+        if (!persistUnsavedChanges
+            && tab->dirty && tab->filePath.isEmpty()) {
             continue;
         }
         if (index == m_documentWorkspace->currentIndex()) {
@@ -3481,7 +3571,8 @@ void MarkdownEditorWindow::saveSession()
         savedTab.filePath = tab->filePath;
         const bool needsStoredContent =
             DocumentTypes::isEditable(tab->type)
-            && (tab->dirty || tab->filePath.isEmpty());
+            && ((persistUnsavedChanges && tab->dirty)
+                || (tab->filePath.isEmpty() && !tab->dirty));
         if (needsStoredContent) {
             savedTab.content = tab->document->toPlainText();
             savedTab.savedContent = tab->savedContent;
@@ -3490,7 +3581,8 @@ void MarkdownEditorWindow::saveSession()
         savedTab.scroll = tab->scrollValue;
         savedTab.previewScrollRatio =
             tab->previewScrollRatio;
-        savedTab.dirty = tab->dirty;
+        savedTab.dirty =
+            persistUnsavedChanges && tab->dirty;
         session.tabs.append(savedTab);
     }
 
@@ -3716,6 +3808,9 @@ void MarkdownEditorWindow::clearDocumentTabs()
     QTextDocument* blank = new QTextDocument(m_editor);
     blank->setDocumentLayout(new QPlainTextDocumentLayout(blank));
     m_editor->setDocument(blank);
+    if (m_editorCommands) {
+        m_editorCommands->refreshHistoryState();
+    }
     m_highlighter = nullptr;
     m_htmlHighlighter = nullptr;
     m_structuredHighlighter = nullptr;
@@ -4264,7 +4359,7 @@ void MarkdownEditorWindow::refreshActionIcons()
     }
     if (m_themeMenuButton) {
         const QIcon next = themedIcon(
-            QStringLiteral("ic_fluent_paint_brush_20_regular"), 16);
+            QStringLiteral("ic_fluent_color_20_regular"), 16);
         if (m_themeMenuButton->icon().cacheKey()
             != next.cacheKey()) {
             m_themeMenuButton->setIcon(next);

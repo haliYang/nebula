@@ -55,6 +55,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
@@ -69,6 +70,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QPlainTextDocumentLayout>
 #include <QProcess>
 #include <QPushButton>
 #include <QQuickItem>
@@ -274,6 +276,8 @@ private slots:
     void refreshesNotebookTreeAsynchronously();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
+    void undoesAndRedoesCurrentDocument();
+    void appliesMarkdownHighlights();
     void buildsDocumentActionMenu();
     void tracksTabNavigationHistory();
     void showsSelectionTranslationPopup();
@@ -402,6 +406,8 @@ void MarkdownEditorComponentsTest::rendersExtendedMarkdownExtensions()
     const QString markdown = QStringLiteral(
         "# Extensions\n\n"
         "一段 ==高亮文字==。\n\n"
+        "<mark style=\"background-color:#bfdbfe;color:#111827;\">"
+        "彩色高亮</mark>\n\n"
         "<div class=\"html-card\">"
         "<strong>HTML</strong> content</div>\n\n"
         "<script>window.__unsafeHtml = true;</script>\n\n"
@@ -537,6 +543,8 @@ void MarkdownEditorComponentsTest::rendersExtendedMarkdownExtensions()
             "echartsErrors:document.querySelectorAll("
             "'.echarts-error').length,"
             "marks:document.querySelectorAll('mark').length,"
+            "coloredMarks:document.querySelectorAll("
+            "'mark[style*=background-color]').length,"
             "htmlCards:document.querySelectorAll("
             "'.html-card').length,"
             "scripts:document.querySelectorAll("
@@ -551,7 +559,8 @@ void MarkdownEditorComponentsTest::rendersExtendedMarkdownExtensions()
     QCOMPARE(result.value(QStringLiteral("mermaidErrors")).toInt(), 0);
     QCOMPARE(result.value(QStringLiteral("echarts")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("echartsErrors")).toInt(), 0);
-    QCOMPARE(result.value(QStringLiteral("marks")).toInt(), 1);
+    QCOMPARE(result.value(QStringLiteral("marks")).toInt(), 2);
+    QCOMPARE(result.value(QStringLiteral("coloredMarks")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("htmlCards")).toInt(), 1);
     QCOMPARE(result.value(QStringLiteral("scripts")).toInt(), 0);
 }
@@ -574,8 +583,12 @@ void MarkdownEditorComponentsTest::enhancesMd4cRichTextForQt()
     const QString html = MarkdownRenderer::toHtml(
         QStringLiteral(
             "# Styled\n\n"
+            "> 引用第一行\n"
+            "> 引用第二行\n\n"
             "> [!NOTE]\n"
             "> Alert body\n\n"
+            "<mark style=\"background-color:#bfdbfe;"
+            "color:#111827;\">彩色高亮</mark>\n\n"
             "| Name | Value |\n"
             "| --- | --- |\n"
             "| One | Two |\n\n"
@@ -602,11 +615,27 @@ void MarkdownEditorComponentsTest::enhancesMd4cRichTextForQt()
         QStringLiteral("white-space:pre-wrap")));
     QVERIFY(document.contains(
         QStringLiteral("background-color:")));
+    QVERIFY(document.contains(QStringLiteral(
+        "<span style=\"background-color:#bfdbfe;color:#111827;"
+        "padding-left:2px;padding-right:2px;\">彩色高亮</span>")));
     QVERIFY(document.contains(
         QStringLiteral("width=\"320\" height=\"180\"")));
     QVERIFY(document.contains(QStringLiteral(">Caption</p>")));
     QVERIFY(document.contains(
         QStringLiteral("border-top-style:solid")));
+    const int quoteStart =
+        document.indexOf(QStringLiteral("<blockquote"));
+    const int quoteEnd = document.indexOf(
+        QStringLiteral("</blockquote>"), quoteStart);
+    QVERIFY(quoteStart >= 0);
+    QVERIFY(quoteEnd > quoteStart);
+    const QString quoteHtml =
+        document.mid(quoteStart, quoteEnd - quoteStart);
+    QVERIFY(quoteHtml.contains(QStringLiteral("margin-bottom:0;")));
+    QVERIFY(!quoteHtml.contains(
+        QStringLiteral("margin-bottom:10px;")));
+    QVERIFY(document.contains(
+        QStringLiteral("blockquote>:last-child")));
 
     QTextDocument richTextDocument;
     richTextDocument.setHtml(document);
@@ -615,6 +644,7 @@ void MarkdownEditorComponentsTest::enhancesMd4cRichTextForQt()
     QVERIFY(plainText.contains(QStringLiteral("int second = 2;")));
     QVERIFY(plainText.contains(QStringLiteral("Caption")));
     QVERIFY(plainText.contains(QStringLiteral("Footnote body.")));
+    QVERIFY(plainText.contains(QStringLiteral("彩色高亮")));
 }
 
 void MarkdownEditorComponentsTest::loadsRelationshipGraphViewPlugin()
@@ -1939,9 +1969,19 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(stylesheet.open(QIODevice::ReadOnly | QIODevice::Text));
     const QString css = QString::fromUtf8(stylesheet.readAll());
     QVERIFY(css.contains(QStringLiteral(
-        "QToolBar#NavigationActivityBar QToolButton:checked, "
-        "QToolBar#NavigationActivityBar QToolButton:checked:hover "
-        "{ background: transparent; border-left-color: @ACCENT@; }")));
+        "QToolButton#NotebookNavTitleButton:checked")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#SearchNavTitleButton:checked")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#AiNavTitleButton:checked")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#RightDockTitleBarButton:checked")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#NavigationPaneToggleButton:checked, "
+        "QToolButton#RightDockTitleBarButton:checked, "
+        "QToolButton#NavigationPaneToggleButton:checked:hover, "
+        "QToolButton#RightDockTitleBarButton:checked:hover "
+        "{ background: transparent; border-color: transparent; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#OpenDocumentsTitleBarButton:checked, "
         "QToolButton#OutlineTitleBarButton:checked, "
@@ -1955,9 +1995,6 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(!css.contains(
         QStringLiteral("TitleBarSeparatorLine")));
     QVERIFY(css.contains(QStringLiteral(
-        "QToolBar#NavigationActivityBar::separator "
-        "{ height: 0; margin: 0; background: transparent; border: 0; }")));
-    QVERIFY(css.contains(QStringLiteral(
         "QToolButton#DocumentTabsNewButton { background: transparent; "
         "border: 1px solid transparent; border-radius: 5px; padding: 0; "
         "min-width: 38px; max-width: 38px; min-height: 38px; "
@@ -1966,9 +2003,11 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; "
         "border-bottom: 0; spacing: 0; padding: 0 2px; }")));
     QVERIFY(css.contains(QStringLiteral(
-        "QToolBar#NavigationActivityBar { background: @CHROME_BG@; "
-        "border: 0; border-top: 0; border-right: 0; "
-        "padding: 6px 2px; spacing: 4px; }")));
+        "QWidget#StatusActionBar { background: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#StatusSettingsButton")));
+    QVERIFY(!css.contains(QStringLiteral(
+        "NavigationActivityBar")));
     QVERIFY(css.contains(QStringLiteral(
         "QDockWidget#NotebookDock, QDockWidget#AIConversationDock "
         "{ border-left: 0; }")));
@@ -3436,6 +3475,42 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.addTab(0);
     tabs.addTab(1);
     QCOMPARE(tabs.tabBar()->count(), 2);
+
+    auto* dirtyCloseButton = qobject_cast<QToolButton*>(
+        tabs.tabBar()->tabButton(0, QTabBar::RightSide));
+    auto* cleanCloseButton = qobject_cast<QToolButton*>(
+        tabs.tabBar()->tabButton(1, QTabBar::RightSide));
+    QVERIFY(dirtyCloseButton);
+    QVERIFY(cleanCloseButton);
+    QVERIFY(!dirtyCloseButton->property("nebulaTabDirty").toBool());
+    workspace.at(0)->dirty = true;
+    tabs.updateTab(0);
+    QVERIFY(dirtyCloseButton->property("nebulaTabDirty").toBool());
+    const qint64 unsavedIconKey =
+        dirtyCloseButton->icon().cacheKey();
+    QCOMPARE(
+        dirtyCloseButton->toolTip(),
+        QStringLiteral("有未保存的修改"));
+    QEvent enterEvent(QEvent::Enter);
+    QCoreApplication::sendEvent(dirtyCloseButton, &enterEvent);
+    QVERIFY(dirtyCloseButton->icon().cacheKey() != unsavedIconKey);
+    QCOMPARE(
+        dirtyCloseButton->toolTip(),
+        QStringLiteral("关闭标签页"));
+    QEvent leaveEvent(QEvent::Leave);
+    QCoreApplication::sendEvent(dirtyCloseButton, &leaveEvent);
+    QCOMPARE(dirtyCloseButton->icon().cacheKey(), unsavedIconKey);
+    QCOMPARE(
+        dirtyCloseButton->toolTip(),
+        QStringLiteral("有未保存的修改"));
+
+    QVERIFY(!cleanCloseButton->property("nebulaTabDirty").toBool());
+    const qint64 cleanIconKey = cleanCloseButton->icon().cacheKey();
+    QCoreApplication::sendEvent(cleanCloseButton, &enterEvent);
+    QCOMPARE(cleanCloseButton->icon().cacheKey(), cleanIconKey);
+    QCoreApplication::sendEvent(cleanCloseButton, &leaveEvent);
+    QCOMPARE(cleanCloseButton->icon().cacheKey(), cleanIconKey);
+
     tabs.selectTab(1);
     QCOMPARE(tabs.tabBar()->currentIndex(), 1);
     tabs.selectTab(0, false);
@@ -3735,6 +3810,19 @@ void MarkdownEditorComponentsTest::buildsEditorViewActions()
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
     QVERIFY(actions.navigationGroup()->actions().contains(
         actions.searchNavAction()));
+    QVERIFY(actions.navigationBarAction()->isCheckable());
+    QVERIFY(actions.navigationBarAction()->isChecked());
+    QVERIFY(actions.rightDockAction()->isCheckable());
+    QSignalSpy leftDockSpy(
+        &actions, &EditorViewActions::navigationDockToggled);
+    actions.navigationBarAction()->trigger();
+    QCOMPARE(leftDockSpy.count(), 1);
+    QVERIFY(!leftDockSpy.takeFirst().at(0).toBool());
+    QSignalSpy rightDockSpy(
+        &actions, &EditorViewActions::rightDockToggled);
+    actions.rightDockAction()->trigger();
+    QCOMPARE(rightDockSpy.count(), 1);
+    QVERIFY(rightDockSpy.takeFirst().at(0).toBool());
     QSignalSpy navigationPageSpy(
         &actions, &EditorViewActions::navigationPageRequested);
     actions.searchNavAction()->trigger();
@@ -3769,8 +3857,11 @@ void MarkdownEditorComponentsTest::buildsFormattingToolbar()
         [] { return QString(); },
         &parent);
     QVERIFY(toolbar.boldAction());
+    QVERIFY(toolbar.undoAction());
+    QVERIFY(toolbar.redoAction());
     QVERIFY(toolbar.italicAction());
     QVERIFY(toolbar.linkAction());
+    QVERIFY(toolbar.highlightAction());
     QVERIFY(toolbar.headingAction(1));
     QVERIFY(toolbar.headingAction(3));
     QVERIFY(toolbar.aiDocumentAction());
@@ -3780,6 +3871,121 @@ void MarkdownEditorComponentsTest::buildsFormattingToolbar()
     QCOMPARE(
         toolbar.boldAction()->shortcut(),
         QKeySequence(Qt::CTRL | Qt::Key_B));
+    QCOMPARE(
+        toolbar.highlightAction()->shortcut(),
+        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
+    QVERIFY(!toolbar.highlightAction()->menu());
+}
+
+void MarkdownEditorComponentsTest::undoesAndRedoesCurrentDocument()
+{
+    QTextDocument firstDocument;
+    QTextDocument secondDocument;
+    firstDocument.setDocumentLayout(
+        new QPlainTextDocumentLayout(&firstDocument));
+    secondDocument.setDocumentLayout(
+        new QPlainTextDocumentLayout(&secondDocument));
+    QWidget parent;
+    QPlainTextEdit editor(&parent);
+    editor.setDocument(&firstDocument);
+    MarkdownEditorCommands commands(&editor, &parent);
+    FormattingToolBar toolbar(
+        &commands,
+        [] { return QString(); },
+        &parent);
+
+    QAction saveAction(QStringLiteral("Save"), &parent);
+    toolbar.setSaveAction(&saveAction);
+    const QList<QAction*> toolbarActions = toolbar.actions();
+    QVERIFY(toolbarActions.size() >= 4);
+    QCOMPARE(toolbarActions.at(0), &saveAction);
+    QCOMPARE(toolbarActions.at(1), toolbar.undoAction());
+    QCOMPARE(toolbarActions.at(2), toolbar.redoAction());
+    QVERIFY(toolbarActions.at(3)->isSeparator());
+    QVERIFY(!toolbar.undoAction()->isEnabled());
+    QVERIFY(!toolbar.redoAction()->isEnabled());
+
+    editor.insertPlainText(QStringLiteral("第一稿"));
+    QTRY_VERIFY(toolbar.undoAction()->isEnabled());
+    toolbar.undoAction()->trigger();
+    QVERIFY(editor.toPlainText().isEmpty());
+    QTRY_VERIFY(toolbar.redoAction()->isEnabled());
+    toolbar.redoAction()->trigger();
+    QCOMPARE(editor.toPlainText(), QStringLiteral("第一稿"));
+
+    editor.setDocument(&secondDocument);
+    commands.refreshHistoryState();
+    QVERIFY(!toolbar.undoAction()->isEnabled());
+    QVERIFY(!toolbar.redoAction()->isEnabled());
+    editor.insertPlainText(QStringLiteral("第二稿"));
+    QTRY_VERIFY(toolbar.undoAction()->isEnabled());
+    toolbar.undoAction()->trigger();
+    QVERIFY(secondDocument.toPlainText().isEmpty());
+    QCOMPARE(firstDocument.toPlainText(), QStringLiteral("第一稿"));
+
+    editor.setDocument(&firstDocument);
+    commands.refreshHistoryState();
+    QVERIFY(toolbar.undoAction()->isEnabled());
+    toolbar.undoAction()->trigger();
+    QVERIFY(firstDocument.toPlainText().isEmpty());
+    QVERIFY(secondDocument.toPlainText().isEmpty());
+}
+
+void MarkdownEditorComponentsTest::appliesMarkdownHighlights()
+{
+    QWidget parent;
+    QPlainTextEdit editor(&parent);
+    MarkdownEditorCommands commands(&editor, &parent);
+    FormattingToolBar toolbar(
+        &commands,
+        [] { return QString(); },
+        &parent);
+
+    editor.setPlainText(QStringLiteral("需要强调"));
+    QTextCursor selection = editor.textCursor();
+    selection.setPosition(0);
+    selection.setPosition(4, QTextCursor::KeepAnchor);
+    editor.setTextCursor(selection);
+
+    toolbar.highlightAction()->trigger();
+    QCOMPARE(
+        editor.toPlainText(),
+        QStringLiteral("==需要强调=="));
+    QCOMPARE(
+        editor.textCursor().selectedText(),
+        QStringLiteral("需要强调"));
+
+    toolbar.highlightAction()->trigger();
+    QCOMPARE(editor.toPlainText(), QStringLiteral("需要强调"));
+    QVERIFY(editor.textCursor().hasSelection());
+    QCOMPARE(
+        editor.textCursor().selectedText(),
+        QStringLiteral("需要强调"));
+
+    editor.setPlainText(QStringLiteral("前==旧高亮==后"));
+    selection = editor.textCursor();
+    selection.setPosition(4);
+    editor.setTextCursor(selection);
+    commands.applyHighlight();
+    QCOMPARE(editor.toPlainText(), QStringLiteral("前旧高亮后"));
+
+    editor.setPlainText(QStringLiteral("==a=b=="));
+    selection = editor.textCursor();
+    selection.setPosition(3);
+    editor.setTextCursor(selection);
+    commands.applyHighlight();
+    QCOMPARE(editor.toPlainText(), QStringLiteral("a=b"));
+
+    editor.setPlainText(QStringLiteral("正文 "));
+    QTextCursor empty = editor.textCursor();
+    empty.movePosition(QTextCursor::End);
+    editor.setTextCursor(empty);
+    commands.applyHighlight();
+    QCOMPARE(editor.toPlainText(), QStringLiteral("正文 ==高亮文字=="));
+    QCOMPARE(
+        editor.textCursor().selectedText(),
+        QStringLiteral("高亮文字"));
+    QVERIFY(!editor.toPlainText().contains(QStringLiteral("<mark")));
 }
 
 void MarkdownEditorComponentsTest::searchesDocumentContents()

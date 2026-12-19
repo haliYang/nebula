@@ -18,6 +18,9 @@
 #include <QSet>
 #include <QTextDocument>
 #include <QUrl>
+#include <QVector>
+
+#include <algorithm>
 
 namespace {
 QColor themeColor(const QString& token, const char* fallback)
@@ -181,6 +184,96 @@ QString loadTextResource(const QString& path)
     return QString::fromUtf8(file.readAll());
 }
 
+QString removeTrailingContainerChildMargin(const QString& html)
+{
+    static const QRegularExpression closingContainer(
+        QStringLiteral("</(?:blockquote|td)\\s*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression trailingChildClose(
+        QStringLiteral(
+            "</(p|ul|ol|pre|h[1-6]|table|blockquote)\\s*>"
+            "\\s*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression marginBottom(
+        QStringLiteral("(margin-bottom\\s*:\\s*)[^;\"]+"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    struct Edit {
+        int start;
+        int end;
+        QString replacement;
+    };
+    QVector<Edit> edits;
+    auto containerMatches = closingContainer.globalMatch(html);
+    while (containerMatches.hasNext()) {
+        const QRegularExpressionMatch containerMatch =
+            containerMatches.next();
+        const QString beforeContainer =
+            html.left(containerMatch.capturedStart());
+        const QRegularExpressionMatch childClose =
+            trailingChildClose.match(beforeContainer);
+        if (!childClose.hasMatch()) {
+            continue;
+        }
+
+        const QString tag = childClose.captured(1).toLower();
+        const QRegularExpression tagToken(
+            QStringLiteral("<(/?)(%1)\\b[^>]*>")
+                .arg(QRegularExpression::escape(tag)),
+            QRegularExpression::CaseInsensitiveOption);
+        QVector<int> openingStarts;
+        QVector<int> openingEnds;
+        auto tokens = tagToken.globalMatch(
+            html.left(childClose.capturedStart()));
+        while (tokens.hasNext()) {
+            const QRegularExpressionMatch token = tokens.next();
+            if (token.captured(1) == QLatin1String("/")) {
+                if (!openingStarts.isEmpty()) {
+                    openingStarts.removeLast();
+                    openingEnds.removeLast();
+                }
+            } else {
+                openingStarts.append(token.capturedStart());
+                openingEnds.append(token.capturedEnd());
+            }
+        }
+        if (openingStarts.isEmpty()) {
+            continue;
+        }
+
+        const int openingStart = openingStarts.last();
+        const int openingEnd = openingEnds.last();
+        QString opening = html.mid(
+            openingStart, openingEnd - openingStart);
+        const QRegularExpressionMatch margin =
+            marginBottom.match(opening);
+        if (!margin.hasMatch()) {
+            continue;
+        }
+        opening.replace(
+            margin.capturedStart(), margin.capturedLength(),
+            margin.captured(1) + QStringLiteral("0"));
+        edits.append({openingStart, openingEnd, opening});
+    }
+
+    std::sort(
+        edits.begin(), edits.end(),
+        [](const Edit& left, const Edit& right) {
+            return left.start > right.start;
+        });
+    QString result = html;
+    int previousStart = result.size();
+    for (const Edit& edit : edits) {
+        if (edit.start >= previousStart) {
+            continue;
+        }
+        result.replace(
+            edit.start, edit.end - edit.start, edit.replacement);
+        previousStart = edit.start;
+    }
+    return result;
+}
+
 QString applyOpeningTagStyle(
     const QString& html,
     const QString& tag,
@@ -221,6 +314,52 @@ QString blendColor(
                + foreground.green() * amount),
         qRound(background.blue() * (1.0 - amount)
                + foreground.blue() * amount)).name();
+}
+
+QString applyQtHighlightStyles(
+    QString html,
+    const QString& defaultBackground,
+    const QColor& defaultText)
+{
+    static const QRegularExpression openingTag(
+        QStringLiteral("<mark\\b([^>]*)>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression backgroundColor(
+        QStringLiteral("background-color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression foregroundColor(
+        QStringLiteral("(?:^|;)\\s*color:(#[0-9a-f]{6})"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    QString result;
+    int cursor = 0;
+    auto matches = openingTag.globalMatch(html);
+    while (matches.hasNext()) {
+        const QRegularExpressionMatch match = matches.next();
+        result += html.mid(cursor, match.capturedStart() - cursor);
+        const QRegularExpressionMatch background =
+            backgroundColor.match(match.captured(1));
+        const QRegularExpressionMatch foreground =
+            foregroundColor.match(match.captured(1));
+        result += QStringLiteral(
+            "<span style=\"background-color:%1;color:%2;"
+            "padding-left:2px;padding-right:2px;\">")
+            .arg(
+                background.hasMatch()
+                    ? background.captured(1)
+                    : defaultBackground,
+                foreground.hasMatch()
+                    ? foreground.captured(1)
+                    : defaultText.name());
+        cursor = match.capturedEnd();
+    }
+    result += html.mid(cursor);
+    result.replace(
+        QRegularExpression(
+            QStringLiteral("</mark\\s*>"),
+            QRegularExpression::CaseInsensitiveOption),
+        QStringLiteral("</span>"));
+    return result;
 }
 
 QString enhanceQtRichText(
@@ -616,12 +755,8 @@ QString enhanceQtRichText(
     codeBlocks += html.mid(codeCursor);
     html = codeBlocks;
 
-    html.replace(
-        QStringLiteral("<mark>"),
-        QStringLiteral("<span style=\"background-color:%1;\">")
-            .arg(blendColor(accent, background, 0.22)));
-    html.replace(
-        QStringLiteral("</mark>"), QStringLiteral("</span>"));
+    html = applyQtHighlightStyles(
+        html, blendColor(accent, background, 0.22), text);
 
     const QRegularExpression equation(
         QStringLiteral("<x-equation([^>]*)>(.*?)</x-equation>"),
@@ -714,7 +849,8 @@ QString enhanceQtRichText(
         imageCursor = match.capturedEnd();
     }
     images += html.mid(imageCursor);
-    return images;
+    // 引用块/提示块已有内边距，去掉最后一个子块的下外边距，避免多出一行空白。
+    return removeTrailingContainerChildMargin(images);
 }
 } // namespace
 QString PreviewDocumentBuilder::injectHeadingAnchors(

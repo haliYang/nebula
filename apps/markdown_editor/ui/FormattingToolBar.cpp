@@ -27,6 +27,34 @@ FormattingToolBar::FormattingToolBar(
     setToolButtonStyle(Qt::ToolButtonIconOnly);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
+    m_undoAction = new QAction(tr("撤销"), this);
+    m_undoAction->setObjectName(QStringLiteral("UndoAction"));
+    m_undoAction->setToolTip(tr("撤销 (Ctrl+Z)"));
+    m_undoAction->setEnabled(m_commands && m_commands->canUndo());
+    bindIcon(m_undoAction,
+             QStringLiteral("ic_fluent_arrow_undo_20_regular"));
+    connect(m_undoAction, &QAction::triggered,
+            m_commands, &MarkdownEditorCommands::undo);
+    connect(
+        m_commands, &MarkdownEditorCommands::undoAvailableChanged,
+        m_undoAction, &QAction::setEnabled);
+
+    m_redoAction = new QAction(tr("重做"), this);
+    m_redoAction->setObjectName(QStringLiteral("RedoAction"));
+    m_redoAction->setToolTip(tr("重做 (Ctrl+Y)"));
+    m_redoAction->setEnabled(m_commands && m_commands->canRedo());
+    bindIcon(m_redoAction,
+             QStringLiteral("ic_fluent_arrow_redo_20_regular"));
+    connect(m_redoAction, &QAction::triggered,
+            m_commands, &MarkdownEditorCommands::redo);
+    connect(
+        m_commands, &MarkdownEditorCommands::redoAvailableChanged,
+        m_redoAction, &QAction::setEnabled);
+
+    addAction(m_undoAction);
+    addAction(m_redoAction);
+    addSeparator();
+
     m_boldAction = new QAction(tr("B"), this);
     m_boldAction->setToolTip(tr("粗体 (Ctrl+B)"));
     m_boldAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -80,10 +108,23 @@ FormattingToolBar::FormattingToolBar(
     bindIcon(m_inlineCodeAction,
              QStringLiteral("ic_fluent_code_20_regular"));
 
+    m_highlightAction = new QAction(tr("高亮"), this);
+    m_highlightAction->setObjectName(
+        QStringLiteral("HighlightAction"));
+    m_highlightAction->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
+    bindIcon(m_highlightAction,
+             QStringLiteral("ic_fluent_highlight_20_regular"));
+    connect(m_highlightAction, &QAction::triggered,
+            m_commands, &MarkdownEditorCommands::applyHighlight);
+
     addAction(m_boldAction);
     addAction(m_italicAction);
     addAction(m_strikeAction);
     addAction(m_inlineCodeAction);
+    addAction(m_highlightAction);
+    m_highlightAction->setToolTip(
+        tr("高亮所选文字 (Ctrl+Alt+H)"));
 
     m_linkAction = addIconAction(
         tr("链接"), tr("插入链接 (Ctrl+K)"),
@@ -193,7 +234,6 @@ void FormattingToolBar::setSaveAction(QAction* action)
     }
     m_saveAction = action;
     insertAction(actions().value(0), action);
-    insertSeparator(actions().value(1));
 }
 
 void FormattingToolBar::refreshIcons()
@@ -208,9 +248,15 @@ void FormattingToolBar::refreshIcons()
 }
 
 QAction* FormattingToolBar::boldAction() const { return m_boldAction; }
+QAction* FormattingToolBar::undoAction() const { return m_undoAction; }
+QAction* FormattingToolBar::redoAction() const { return m_redoAction; }
 QAction* FormattingToolBar::italicAction() const { return m_italicAction; }
 QAction* FormattingToolBar::strikeAction() const { return m_strikeAction; }
 QAction* FormattingToolBar::inlineCodeAction() const { return m_inlineCodeAction; }
+QAction* FormattingToolBar::highlightAction() const
+{
+    return m_highlightAction;
+}
 QAction* FormattingToolBar::linkAction() const { return m_linkAction; }
 QAction* FormattingToolBar::wikiLinkAction() const
 {

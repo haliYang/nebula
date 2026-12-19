@@ -161,6 +161,8 @@ private:
     void setLeftNavigationVisible(bool visible);
     void activateLeftNavigationDock(QDockWidget* dock);
     void syncLeftNavigationAction();
+    void setRightDocksVisible(bool visible);
+    void syncRightDockAction();
     void createStatusBar();
     void setupDocumentTabs();
     void updateDocumentTabAlignment();
@@ -196,10 +198,17 @@ private:
     void connectDocumentDirtyTracking(QTextDocument* document);
     void storeActiveDocumentState();
     void applyHighlighterTheme();
+    enum class CloseApplicationDecision {
+        Cancel,
+        Close,
+        CloseWithoutSaving
+    };
+    CloseApplicationDecision confirmCloseApplication();
+    bool saveAllModifiedDocuments();
     bool maybeSaveAll();
     bool sessionPersistenceEnabled() const;
     void insertClipboardImage(const QImage& image);
-    void saveSession();
+    void saveSession(bool persistUnsavedChanges = true);
     bool restoreSession();
     void clearDocumentTabs();
     void loadNotebooks();
@@ -361,7 +370,8 @@ private:
     QDockWidget* m_searchDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
     QFrame* m_dockSeparatorHighlight = nullptr;
-    QToolBar* m_navigationActivityBar = nullptr;
+    QWidget* m_statusActionBar = nullptr;
+    QPointer<QDockWidget> m_activeRightDock;
     QWidget* m_updateButtonHost = nullptr;
     QToolButton* m_updateButton = nullptr;
     QLabel* m_updateBadge = nullptr;
@@ -429,6 +439,7 @@ private:
     bool m_startupPresentationComplete = false;
     bool m_largePreviewPlaceholderShown = false;
     bool m_largeOutlinePlaceholderShown = false;
+    bool m_changingRightDockGroup = false;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_deferredServicesInitialized = false;

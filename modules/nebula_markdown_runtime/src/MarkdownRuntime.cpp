@@ -152,7 +152,7 @@ QString MarkdownRuntime::renderHtml(
 {
     ensurePluginDiscovered();
     if (options.imagePolicy == MarkdownRenderer::ImagePolicy::Strip
-        && m_plugin) {
+        && !options.preserveLineBreaks && m_plugin) {
         return m_plugin->renderHtml(markdown);
     }
     return MarkdownRenderer::toHtmlBuiltin(markdown, options);
