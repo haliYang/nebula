@@ -480,8 +480,8 @@ int main(int argc, char* argv[])
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     // Disable Qt's automatic high-DPI scaling so window sizing follows the
     // native pixel dimensions instead of resolution-dependent adaptation.
-     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+ /*    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);*/
 #endif
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     if (qEnvironmentVariableIsEmpty(

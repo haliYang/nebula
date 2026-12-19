@@ -33,6 +33,7 @@
 #include "search/SearchPanel.h"
 #include "search/SearchService.h"
 #include "ui/ContentZoom.h"
+#include "ui/ClosableListWidget.h"
 #include "ui/DockChrome.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
@@ -51,6 +52,7 @@
 #include <QActionGroup>
 #include <QBuffer>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
@@ -276,6 +278,7 @@ private slots:
     void refreshesNotebookTreeAsynchronously();
     void tracksDocumentWorkspaceState();
     void controlsDocumentTabs();
+    void opensContextMenuAtEventGlobalPosition();
     void undoesAndRedoesCurrentDocument();
     void appliesMarkdownHighlights();
     void buildsDocumentActionMenu();
@@ -1975,6 +1978,14 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#AiNavTitleButton:checked")));
     QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#NotebookNavTitleButton:checked, "
+        "QToolButton#SearchNavTitleButton:checked, "
+        "QToolButton#AiNavTitleButton:checked, "
+        "QToolButton#NotebookNavTitleButton:checked:hover, "
+        "QToolButton#SearchNavTitleButton:checked:hover, "
+        "QToolButton#AiNavTitleButton:checked:hover "
+        "{ background: transparent; border-color: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
         "QToolButton#RightDockTitleBarButton:checked")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#NavigationPaneToggleButton:checked, "
@@ -3555,6 +3566,37 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.setAvailableWidth(1200);
     QCOMPARE(tabs.tabBar()->count(), workspace.count());
     QVERIFY(tabs.overflowButton()->isHidden());
+}
+
+void MarkdownEditorComponentsTest::opensContextMenuAtEventGlobalPosition()
+{
+    ClosableListWidget list;
+    list.resize(320, 180);
+    list.addItem(QStringLiteral("Open document"));
+    list.show();
+    QCoreApplication::processEvents();
+
+    const QRect itemRect = list.visualItemRect(list.item(0));
+    const QPoint globalPosition = list.viewport()->mapToGlobal(
+        itemRect.center());
+    int selectedRow = -1;
+    QPoint menuPosition;
+    list.setContextMenuHandler(
+        [&selectedRow, &menuPosition](
+            int row, const QPoint& position) {
+            selectedRow = row;
+            menuPosition = position;
+        });
+
+    QContextMenuEvent event(
+        QContextMenuEvent::Mouse,
+        list.viewport()->mapFromGlobal(globalPosition),
+        globalPosition);
+    QCoreApplication::sendEvent(list.viewport(), &event);
+
+    QCOMPARE(selectedRow, 0);
+    QCOMPARE(menuPosition, globalPosition);
+    QVERIFY(event.isAccepted());
 }
 
 void MarkdownEditorComponentsTest::buildsDocumentActionMenu()

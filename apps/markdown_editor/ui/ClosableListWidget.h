@@ -6,6 +6,7 @@
 #include <functional>
 
 class ClosableListDelegate;
+class QContextMenuEvent;
 
 class ClosableListWidget final : public QListWidget
 {
@@ -61,6 +62,7 @@ public:
     QRect closeButtonRect(const QRect& itemRect) const;
 
 protected:
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;

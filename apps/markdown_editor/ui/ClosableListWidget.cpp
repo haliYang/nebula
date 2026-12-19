@@ -1,5 +1,6 @@
 #include "ClosableListWidget.h"
 
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStyledItemDelegate>
@@ -26,15 +27,20 @@ ClosableListWidget::ClosableListWidget(QWidget* parent)
     , m_delegate(new ClosableListDelegate(this))
 {
     setMouseTracking(true);
-    setContextMenuPolicy(Qt::CustomContextMenu);
     setItemDelegate(m_delegate);
-    connect(this, &QWidget::customContextMenuRequested, this,
-            [this](const QPoint& position) {
-                const int row = indexAt(position).row();
-                if (row >= 0 && m_contextMenuHandler) {
-                    m_contextMenuHandler(row, mapToGlobal(position));
-                }
-            });
+}
+
+void ClosableListWidget::contextMenuEvent(QContextMenuEvent* event)
+{
+    const QPoint position =
+        viewport()->mapFromGlobal(event->globalPos());
+    const int row = indexAt(position).row();
+    if (row < 0 || !m_contextMenuHandler) {
+        QListWidget::contextMenuEvent(event);
+        return;
+    }
+    m_contextMenuHandler(row, event->globalPos());
+    event->accept();
 }
 
 QRect ClosableListWidget::closeButtonRect(

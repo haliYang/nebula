@@ -41,6 +41,10 @@ if (-not $QtBin) {
     }
     $QtBin = Split-Path -Parent $qmake.Source
 }
+$QtBin = (Resolve-Path -LiteralPath $QtBin).Path
+# windeployqt resolves the active Qt installation through qmake on PATH.
+# Keep the explicitly selected kit ahead of any machine-wide Qt installation.
+$env:PATH = "$QtBin;$env:PATH"
 
 $windeployqt = Join-Path $QtBin "windeployqt.exe"
 if (-not (Test-Path -LiteralPath $windeployqt -PathType Leaf)) {

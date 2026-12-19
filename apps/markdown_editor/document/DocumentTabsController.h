@@ -68,7 +68,7 @@ private:
     QString tabToolTip(const DocumentWorkspace::Tab& tab) const;
     void showTabContextMenu(const QPoint& position);
     void showOpenDocumentsContextMenu(
-        int row, const QPoint& position);
+        int row, const QPoint& globalPosition);
     int targetTabAt(const QPoint& position) const;
 
     DocumentWorkspace* m_workspace = nullptr;

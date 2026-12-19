@@ -675,8 +675,8 @@ DocumentTabsController::DocumentTabsController(
     });
     m_list->setAlwaysShowClose(true);
     m_list->setContextMenuHandler(
-        [this](int row, const QPoint& position) {
-            showOpenDocumentsContextMenu(row, position);
+        [this](int row, const QPoint& globalPosition) {
+            showOpenDocumentsContextMenu(row, globalPosition);
         });
     m_dock->setWidget(m_list);
     window->addDockWidget(Qt::RightDockWidgetArea, m_dock);
@@ -1340,7 +1340,7 @@ void DocumentTabsController::populateTabContextMenu(
 }
 
 void DocumentTabsController::showOpenDocumentsContextMenu(
-    int row, const QPoint& position)
+    int row, const QPoint& globalPosition)
 {
     if (row < 0 || row >= m_workspace->count()) {
         return;
@@ -1376,7 +1376,7 @@ void DocumentTabsController::showOpenDocumentsContextMenu(
             [this, row] { emit closeRightRequested(row); });
     connect(openPath, &QAction::triggered, this,
             [this, path] { emit openPathRequested(path); });
-    menu.exec(m_list->viewport()->mapToGlobal(position));
+    menu.exec(globalPosition);
 }
 
 int DocumentTabsController::targetTabAt(
