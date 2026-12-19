@@ -137,7 +137,9 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
         }
     }
     if (eventType == QEvent::Resize
-        && (watched == m_notebookDock || watched == m_aiDock)) {
+        && (watched == m_notebookDock
+            || watched == m_searchDock
+            || watched == m_aiDock)) {
         QTimer::singleShot(
             0, this,
             &MarkdownEditorWindow::updateDocumentTabAlignment);

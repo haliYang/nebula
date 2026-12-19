@@ -6,6 +6,7 @@
 #include "links/LinkRelationsPanel.h"
 #include "links/MarkdownRelationsController.h"
 #include "preview/PreviewCoordinator.h"
+#include "ui/DockChrome.h"
 
 #include <QDockWidget>
 #include <QDir>
@@ -83,6 +84,7 @@ void MarkdownEditorWindow::createRelationDocks()
             | QDockWidget::DockWidgetMovable
             | QDockWidget::DockWidgetFloatable);
         dock->setMinimumWidth(270);
+        hideDockTitleBar(dock);
         auto* panel = new LinkRelationsPanel(direction, dock);
         dock->setWidget(panel);
         connect(

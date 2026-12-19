@@ -30,7 +30,10 @@
 #include "preview/PreviewWebTheme.h"
 #include "preview/SafeMarkdownWebPage.h"
 #include "preview/WebPreviewController.h"
+#include "search/SearchPanel.h"
+#include "search/SearchService.h"
 #include "ui/ContentZoom.h"
+#include "ui/DockChrome.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
@@ -54,9 +57,11 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHostAddress>
 #include <QImage>
 #include <QJsonObject>
+#include <QLabel>
 #include <QMainWindow>
 #include <QLineEdit>
 #include <QListWidget>
@@ -242,6 +247,7 @@ private slots:
     void loadsEditorThemeStyle();
     void stylesDockSeparators();
     void stylesSelectionStates();
+    void hidesDockTitleBars();
     void highlightsRichMarkdownSyntax();
     void keepsCodeFencesSemantic();
     void recognizesDocumentTypes();
@@ -273,6 +279,9 @@ private slots:
     void showsSelectionTranslationPopup();
     void showsSelectionTranslationPopupForPreview();
     void buildsEditorViewActions();
+    void searchesDocumentContents();
+    void filtersSearchResultsByGlob();
+    void buildsSearchPanelAndOpensResult();
     void buildsFormattingToolbar();
     void loadsBuiltInSkillResources();
     void loadsEditorReadme();
@@ -1896,6 +1905,32 @@ void MarkdownEditorComponentsTest::stylesDockSeparators()
         "{ background: @ACCENT@; }")));
 }
 
+void MarkdownEditorComponentsTest::hidesDockTitleBars()
+{
+    QMainWindow window;
+    auto* dock = new QDockWidget(QStringLiteral("Dock"), &window);
+    dock->setObjectName(QStringLiteral("TestDock"));
+    dock->setWidget(new QLabel(QStringLiteral("Content"), dock));
+
+    hideDockTitleBar(dock);
+
+    QWidget* titleBar = dock->titleBarWidget();
+    QVERIFY(titleBar);
+    QCOMPARE(
+        titleBar->objectName(),
+        QStringLiteral("HiddenDockTitleBar"));
+    QCOMPARE(titleBar->minimumHeight(), 0);
+    QCOMPARE(titleBar->maximumHeight(), 0);
+    QVERIFY(titleBar->testAttribute(Qt::WA_TransparentForMouseEvents));
+
+    window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+    window.resize(360, 240);
+    window.show();
+    QCoreApplication::processEvents();
+    QCOMPARE(titleBar->height(), 0);
+    QVERIFY(dock->widget()->isVisible());
+}
+
 void MarkdownEditorComponentsTest::stylesSelectionStates()
 {
     QFile stylesheet(
@@ -1914,11 +1949,9 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QToolButton#OutlineTitleBarButton:checked:hover "
         "{ background: transparent; border-color: transparent; }")));
     QVERIFY(css.contains(QStringLiteral(
-        "QTabBar#DocumentTabs::tab { background: @TOOLBAR_BG@; "
-        "color: @MUTED@; border: 1px solid @BORDER@; border-bottom: 0; "
-        "border-top-left-radius: 7px; border-top-right-radius: 7px; "
-        "padding: 5px 10px; margin: 5px 0 0; "
-        "min-width: 100px; max-width: 220px; }")));
+        "QTabBar#DocumentTabs { background: transparent; border: 0; }")));
+    QVERIFY(!css.contains(QStringLiteral(
+        "QTabBar#DocumentTabs::tab")));
     QVERIFY(!css.contains(
         QStringLiteral("TitleBarSeparatorLine")));
     QVERIFY(css.contains(QStringLiteral(
@@ -3408,6 +3441,10 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.selectTab(0, false);
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
     QVERIFY(tabs.openDocumentsDock());
+    QVERIFY(tabs.openDocumentsDock()->titleBarWidget());
+    QCOMPARE(
+        tabs.openDocumentsDock()->titleBarWidget()->objectName(),
+        QStringLiteral("HiddenDockTitleBar"));
 
     for (int index = 2; index < 6; ++index) {
         workspace.add(
@@ -3687,7 +3724,24 @@ void MarkdownEditorComponentsTest::buildsEditorViewActions()
     QVERIFY(actions.liveModeAction());
     QCOMPARE(actions.liveModeAction()->data().toInt(), 3);
     QCOMPARE(actions.renderGroup()->actions().size(), 4);
-    QCOMPARE(actions.navigationGroup()->actions().size(), 2);
+    QCOMPARE(actions.navigationGroup()->actions().size(), 3);
+    QVERIFY(actions.searchNavAction());
+    QCOMPARE(
+        actions.searchNavAction()->objectName(),
+        QStringLiteral("SearchNavAction"));
+    QVERIFY(actions.searchNavAction()->isCheckable());
+    QCOMPARE(
+        actions.searchNavAction()->shortcut(),
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
+    QVERIFY(actions.navigationGroup()->actions().contains(
+        actions.searchNavAction()));
+    QSignalSpy navigationPageSpy(
+        &actions, &EditorViewActions::navigationPageRequested);
+    actions.searchNavAction()->trigger();
+    QCOMPARE(navigationPageSpy.count(), 1);
+    QCOMPARE(
+        navigationPageSpy.takeFirst().at(0).toInt(), 3);
+    QVERIFY(actions.searchNavAction()->isChecked());
 
     QSignalSpy layoutSpy(
         &actions, &EditorViewActions::layoutModeRequested);
@@ -3726,6 +3780,404 @@ void MarkdownEditorComponentsTest::buildsFormattingToolbar()
     QCOMPARE(
         toolbar.boldAction()->shortcut(),
         QKeySequence(Qt::CTRL | Qt::Key_B));
+}
+
+void MarkdownEditorComponentsTest::searchesDocumentContents()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QDir root(directory.path());
+    QVERIFY(root.mkpath(QStringLiteral("notes/nested")));
+    QVERIFY(root.mkpath(QStringLiteral("other")));
+    QVERIFY(root.mkpath(QStringLiteral("node_modules/pkg")));
+
+    auto writeFile = [&root](
+                         const QString& relative,
+                         const QByteArray& content) {
+        QFile file(root.filePath(relative));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        return file.write(content) == content.size();
+    };
+
+    QVERIFY(writeFile(
+        QStringLiteral("notes/alpha.md"),
+        "Nebula search sample\n"
+        "second line with Nebula again\n"
+        "Case Nebula\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("notes/nested/beta.md"),
+        "Nothing here\n"
+        "find NEBULA in caps\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("notes/skip.txt"),
+        "Nebula in text\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("other/gamma.md"),
+        "Nebula outside notes\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("node_modules/pkg/delta.md"),
+        "Nebula dependency\n"));
+
+    DocumentSearchRequest request;
+    request.roots = QStringList{directory.path()};
+    request.query = QStringLiteral("Nebula");
+
+    const DocumentSearchResponse response =
+        DocumentSearchService::search(request);
+    QVERIFY(response.error.isEmpty());
+    QVERIFY(!response.cancelled);
+    QCOMPARE(response.results.size(), 7);
+
+    bool alphaFound = false;
+    bool betaFound = false;
+    for (const DocumentSearchResult& result : response.results) {
+        if (result.fileName == QStringLiteral("alpha.md")
+            && result.line == 1) {
+            alphaFound = true;
+            QCOMPARE(result.column, 0);
+            QCOMPARE(result.matchLength, 6);
+            QCOMPARE(
+                result.preview,
+                QStringLiteral("Nebula search sample"));
+            QCOMPARE(result.highlightStart, 0);
+            QCOMPARE(result.highlightLength, 6);
+            QCOMPARE(
+                result.directoryLabel,
+                QFileInfo(directory.path()).fileName()
+                    + QStringLiteral("/notes"));
+            QVERIFY(result.filePath.endsWith(
+                QStringLiteral("notes/alpha.md")));
+        }
+        if (result.fileName == QStringLiteral("beta.md")) {
+            betaFound = true;
+            QCOMPARE(result.line, 2);
+            QCOMPARE(result.column, 5);
+            QCOMPARE(
+                result.preview,
+                QStringLiteral("find NEBULA in caps"));
+            QCOMPARE(result.highlightStart, 5);
+            QCOMPARE(result.highlightLength, 6);
+            QCOMPARE(
+                result.directoryLabel,
+                QFileInfo(directory.path()).fileName()
+                    + QStringLiteral("/notes/nested"));
+        }
+    }
+    QVERIFY(alphaFound);
+    QVERIFY(betaFound);
+
+    // Case-sensitive search excludes the uppercase match.
+    request.caseSensitive = true;
+    const DocumentSearchResponse caseSensitive =
+        DocumentSearchService::search(request);
+    QVERIFY(caseSensitive.error.isEmpty());
+    QCOMPARE(caseSensitive.results.size(), 6);
+    for (const DocumentSearchResult& result : caseSensitive.results) {
+        QVERIFY(result.preview.contains(QStringLiteral("Nebula")));
+    }
+
+    // Whole-word matching does not treat a prefix as a match.
+    request.caseSensitive = false;
+    request.query = QStringLiteral("Neb");
+    request.wholeWord = true;
+    QVERIFY(DocumentSearchService::search(request).results.isEmpty());
+    request.wholeWord = false;
+    QCOMPARE(
+        DocumentSearchService::search(request).results.size(),
+        7);
+
+    // Regular expressions are supported; invalid patterns report an error.
+    request.query = QStringLiteral("Neb\\w+");
+    request.useRegex = true;
+    QCOMPARE(
+        DocumentSearchService::search(request).results.size(),
+        7);
+    request.query = QStringLiteral("(");
+    const DocumentSearchResponse invalid =
+        DocumentSearchService::search(request);
+    QVERIFY(!invalid.error.isEmpty());
+    QVERIFY(invalid.results.isEmpty());
+
+    // Empty content queries do not scan the disk.
+    request.useRegex = false;
+    request.query.clear();
+    const DocumentSearchResponse empty =
+        DocumentSearchService::search(request);
+    QVERIFY(empty.error.isEmpty());
+    QVERIFY(empty.results.isEmpty());
+    QCOMPARE(empty.scannedFiles, 0);
+
+    // Empty file queries also return no files and do not scan the disk.
+    request.mode = DocumentSearchMode::Files;
+    const DocumentSearchResponse emptyFiles =
+        DocumentSearchService::search(request);
+    QVERIFY(emptyFiles.error.isEmpty());
+    QVERIFY(emptyFiles.results.isEmpty());
+    QCOMPARE(emptyFiles.scannedFiles, 0);
+
+    // A pre-cancelled search returns immediately.
+    auto cancelled = std::make_shared<std::atomic_bool>(true);
+    request.query = QStringLiteral("Nebula");
+    const DocumentSearchResponse cancelledResponse =
+        DocumentSearchService::search(request, cancelled);
+    QVERIFY(cancelledResponse.cancelled);
+    QVERIFY(cancelledResponse.results.isEmpty());
+}
+
+void MarkdownEditorComponentsTest::filtersSearchResultsByGlob()
+{
+    QVERIFY(DocumentSearchService::matchesFilters(
+        QStringLiteral("notes/a.md"),
+        QStringLiteral("a.md"),
+        QStringLiteral("*.md"),
+        QString(),
+        false));
+    QVERIFY(!DocumentSearchService::matchesFilters(
+        QStringLiteral("notes/a.txt"),
+        QStringLiteral("a.txt"),
+        QStringLiteral("*.md"),
+        QString(),
+        false));
+    QVERIFY(DocumentSearchService::matchesFilters(
+        QStringLiteral("notes/nested/b.md"),
+        QStringLiteral("b.md"),
+        QStringLiteral("notes/**"),
+        QString(),
+        false));
+    QVERIFY(!DocumentSearchService::matchesFilters(
+        QStringLiteral("other/b.md"),
+        QStringLiteral("b.md"),
+        QStringLiteral("notes/**"),
+        QString(),
+        false));
+    QVERIFY(!DocumentSearchService::matchesFilters(
+        QStringLiteral("node_modules/pkg/index.md"),
+        QStringLiteral("index.md"),
+        QString(),
+        QStringLiteral("node_modules"),
+        false));
+    QVERIFY(DocumentSearchService::matchesFilters(
+        QStringLiteral("notes/a.md"),
+        QStringLiteral("a.md"),
+        QStringLiteral("*.md, *.txt"),
+        QString(),
+        false));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QDir root(directory.path());
+    QVERIFY(root.mkpath(QStringLiteral("notes")));
+    QVERIFY(root.mkpath(QStringLiteral("node_modules/pkg")));
+    auto writeFile = [&root](
+                         const QString& relative,
+                         const QByteArray& content) {
+        QFile file(root.filePath(relative));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        return file.write(content) == content.size();
+    };
+    QVERIFY(writeFile(
+        QStringLiteral("notes/a.md"), "needle in notes\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("notes/a.txt"), "needle in text\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("node_modules/pkg/index.md"),
+        "needle in dependency\n"));
+
+    DocumentSearchRequest request;
+    request.roots = QStringList{directory.path()};
+    request.query = QStringLiteral("needle");
+    request.includePatterns = QStringLiteral("*.md");
+    request.excludePatterns = QStringLiteral("node_modules");
+
+    const DocumentSearchResponse response =
+        DocumentSearchService::search(request);
+    QVERIFY(response.error.isEmpty());
+    QCOMPARE(response.results.size(), 1);
+    QCOMPARE(
+        response.results.first().fileName, QStringLiteral("a.md"));
+    QCOMPARE(response.results.first().line, 1);
+
+    // File search matches the query against the file name and path.
+    DocumentSearchRequest fileRequest;
+    fileRequest.roots = QStringList{directory.path()};
+    fileRequest.query = QStringLiteral("index");
+    fileRequest.mode = DocumentSearchMode::Files;
+    const DocumentSearchResponse fileResponse =
+        DocumentSearchService::search(fileRequest);
+    QVERIFY(fileResponse.error.isEmpty());
+    QCOMPARE(fileResponse.results.size(), 1);
+    QCOMPARE(
+        fileResponse.results.first().fileName,
+        QStringLiteral("index.md"));
+    QCOMPARE(fileResponse.results.first().line, 0);
+    QVERIFY(fileResponse.results.first().preview.contains(
+        QStringLiteral("node_modules/pkg/index.md")));
+}
+
+void MarkdownEditorComponentsTest::buildsSearchPanelAndOpensResult()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QDir root(directory.path());
+    QVERIFY(root.mkpath(QStringLiteral("notes")));
+    auto writeFile = [&root](
+                         const QString& relative,
+                         const QByteArray& content) {
+        QFile file(root.filePath(relative));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        return file.write(content) == content.size();
+    };
+    QVERIFY(writeFile(
+        QStringLiteral("notes/alpha.md"),
+        "first line\n"
+        "Nebula search hit\n"));
+    QVERIFY(writeFile(
+        QStringLiteral("notes/beta.md"),
+        "Nebula in another note\n"));
+
+    QWidget parent;
+    parent.resize(420, 640);
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    auto* panel = new SearchPanel(&parent);
+    panel->setGeometry(parent.rect());
+    parent.show();
+
+    auto* tabs = panel->findChild<QTabBar*>(
+        QStringLiteral("SearchModeTabs"));
+    QVERIFY(tabs);
+    QCOMPARE(tabs->count(), 2);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("内容搜索"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("文件搜索"));
+    for (int index = 0; index < tabs->count(); ++index) {
+        QVERIFY(!tabs->tabText(index).contains(
+            QStringLiteral("双向")));
+    }
+
+    auto* queryEdit = panel->findChild<QLineEdit*>(
+        QStringLiteral("SearchQueryEdit"));
+    QVERIFY(queryEdit);
+    auto* caseButton = panel->findChild<QToolButton*>(
+        QStringLiteral("SearchCaseSensitiveButton"));
+    auto* wholeWordButton = panel->findChild<QToolButton*>(
+        QStringLiteral("SearchWholeWordButton"));
+    auto* regexButton = panel->findChild<QToolButton*>(
+        QStringLiteral("SearchRegexButton"));
+    QVERIFY(caseButton);
+    QVERIFY(wholeWordButton);
+    QVERIFY(regexButton);
+    QCOMPARE(caseButton->text(), QStringLiteral("Aa"));
+    QCOMPARE(wholeWordButton->text(), QStringLiteral("ab"));
+    QCOMPARE(regexButton->text(), QStringLiteral(".*"));
+    auto* includeEdit = panel->findChild<QLineEdit*>(
+        QStringLiteral("SearchIncludeEdit"));
+    auto* excludeEdit = panel->findChild<QLineEdit*>(
+        QStringLiteral("SearchExcludeEdit"));
+    auto* queryFrame = panel->findChild<QFrame*>(
+        QStringLiteral("SearchQueryFrame"));
+    QVERIFY(includeEdit);
+    QVERIFY(excludeEdit);
+    QVERIFY(queryFrame);
+
+    // The query box and both file filter inputs share one left edge.
+    QCoreApplication::processEvents();
+    const int queryLeft =
+        queryFrame->mapTo(panel, QPoint(0, 0)).x();
+    QCOMPARE(
+        includeEdit->mapTo(panel, QPoint(0, 0)).x(),
+        queryLeft);
+    QCOMPARE(
+        excludeEdit->mapTo(panel, QPoint(0, 0)).x(),
+        queryLeft);
+    const auto filterLabels = panel->findChildren<QLabel*>(
+        QStringLiteral("SearchFilterLabel"));
+    QCOMPARE(filterLabels.size(), 2);
+    for (QLabel* label : filterLabels) {
+        QCOMPARE(
+            label->mapTo(panel, QPoint(0, 0)).x(),
+            queryLeft);
+    }
+
+    auto* results = panel->findChild<QListWidget*>(
+        QStringLiteral("SearchResultList"));
+    QVERIFY(results);
+    auto* emptyLabel = panel->findChild<QLabel*>(
+        QStringLiteral("SearchEmptyLabel"));
+    auto* statusLabel = panel->findChild<QLabel*>(
+        QStringLiteral("SearchStatusLabel"));
+    QVERIFY(emptyLabel);
+    QVERIFY(statusLabel);
+
+    panel->setSearchRoots({directory.path()});
+    QSignalSpy openSpy(
+        panel, &SearchPanel::openResultRequested);
+
+    // File search does not list all files before a query is entered.
+    tabs->setCurrentIndex(1);
+    QTRY_COMPARE_WITH_TIMEOUT(results->count(), 0, 2000);
+    QCOMPARE(
+        emptyLabel->text(),
+        QStringLiteral("输入文件名或路径搜索笔记"));
+    QCOMPARE(
+        statusLabel->text(),
+        QStringLiteral("输入文件名或路径开始搜索"));
+    tabs->setCurrentIndex(0);
+    QCoreApplication::processEvents();
+    queryEdit->setText(QStringLiteral("Nebula"));
+    QTRY_COMPARE_WITH_TIMEOUT(results->count(), 2, 4000);
+
+    QCOMPARE(openSpy.count(), 0);
+    const QRect firstRect =
+        results->visualItemRect(results->item(0));
+    QTest::mouseClick(
+        results->viewport(), Qt::LeftButton, Qt::NoModifier,
+        firstRect.center());
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 1000);
+    const QList<QVariant> arguments = openSpy.takeFirst();
+    QVERIFY(arguments.at(0).toString().endsWith(
+        QStringLiteral("alpha.md")));
+    QCOMPARE(arguments.at(1).toInt(), 2);
+    QCOMPARE(arguments.at(2).toInt(), 0);
+    QCOMPARE(arguments.at(3).toInt(), 6);
+
+    // Switching to file search and typing a name opens a file result.
+    tabs->setCurrentIndex(1);
+    queryEdit->setText(QStringLiteral("beta"));
+    QTRY_COMPARE_WITH_TIMEOUT(results->count(), 1, 4000);
+    const QRect betaRect =
+        results->visualItemRect(results->item(0));
+    QTest::mouseClick(
+        results->viewport(), Qt::LeftButton, Qt::NoModifier,
+        betaRect.center());
+    QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 1000);
+    const QList<QVariant> fileArguments = openSpy.takeFirst();
+    QVERIFY(fileArguments.at(0).toString().endsWith(
+        QStringLiteral("beta.md")));
+    QCOMPARE(fileArguments.at(1).toInt(), 0);
+
+    // Clearing a file query returns to the prompt instead of
+    // listing all files.
+    tabs->setCurrentIndex(1);
+    queryEdit->clear();
+    QTRY_COMPARE_WITH_TIMEOUT(results->count(), 0, 2000);
+    QCOMPARE(
+        emptyLabel->text(),
+        QStringLiteral("输入文件名或路径搜索笔记"));
+    QCOMPARE(
+        statusLabel->text(),
+        QStringLiteral("输入文件名或路径开始搜索"));
+
+    // Clearing the content query empties the result list.
+    tabs->setCurrentIndex(0);
+    QTRY_COMPARE_WITH_TIMEOUT(results->count(), 0, 2000);
+    QCOMPARE(
+        emptyLabel->text(),
+        QStringLiteral("输入关键词搜索笔记内容"));
 }
 
 void MarkdownEditorComponentsTest::loadsBuiltInSkillResources()

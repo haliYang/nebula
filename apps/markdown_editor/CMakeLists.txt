@@ -361,6 +361,10 @@ add_executable(nebula_markdown_editor
     notebooks/NotebookWorkflow.h
     notebooks/NewNoteDialog.cpp
     notebooks/NewNoteDialog.h
+    search/SearchPanel.cpp
+    search/SearchPanel.h
+    search/SearchService.cpp
+    search/SearchService.h
     preview/MarkdownPreviewWidgets.cpp
     preview/MarkdownPreviewWidgets.h
     preview/OutlineParser.cpp
@@ -379,6 +383,7 @@ add_executable(nebula_markdown_editor
     webengine_suite/WebEngineSuiteLoader.h
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/DockChrome.h
     ui/EditorThemeStyle.cpp
     ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp
@@ -759,6 +764,7 @@ source_group("Markdown Editor" FILES
     preview/WebPreviewControllerLite.cpp
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
+    ui/DockChrome.h
     ui/EditorThemeStyle.cpp
     ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp

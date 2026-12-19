@@ -19,6 +19,7 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QImageWriter>
+#include <QLineEdit>
 #include <QLinearGradient>
 #include <QMenu>
 #include <QMessageBox>
@@ -57,6 +58,7 @@ QStringList documentPathsFromArguments(const QStringList& arguments)
         QStringLiteral("--jump-heading"),
         QStringLiteral("--tab-index"),
         QStringLiteral("--navigation-page"),
+        QStringLiteral("--search-query"),
         QStringLiteral("--screenshot"),
         QStringLiteral("--screenshot-delay"),
         QStringLiteral("--show-initial-readme")
@@ -539,10 +541,24 @@ int main(int argc, char* argv[])
                     ? QStringLiteral("OutlineNavAction")
                     : (navigationPage == QStringLiteral("ai")
                            ? QStringLiteral("AiNavAction")
-                           : QStringLiteral("NotebooksNavAction"));
+                           : (navigationPage == QStringLiteral("search")
+                                  ? QStringLiteral("SearchNavAction")
+                                  : QStringLiteral("NotebooksNavAction")));
             if (QAction* action =
                     window.findChild<QAction*>(objectName)) {
                 action->trigger();
+            }
+        });
+    }
+
+    const QString searchQuery = argumentValue(
+        app.arguments(), QStringLiteral("--search-query"));
+    if (!searchQuery.isEmpty()) {
+        QTimer::singleShot(720, &window, [&window, searchQuery] {
+            if (auto* edit = window.findChild<QLineEdit*>(
+                    QStringLiteral("SearchQueryEdit"))) {
+                edit->setText(searchQuery);
+                edit->setFocus();
             }
         });
     }

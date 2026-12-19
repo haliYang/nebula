@@ -682,6 +682,14 @@ Not saved</translation>
         <translation>Show notebook structure</translation>
     </message>
     <message>
+        <source>搜索</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>搜索知识库中的内容和文件 (Ctrl+Shift+F)</source>
+        <translation>Search notebook content and files (Ctrl+Shift+F)</translation>
+    </message>
+    <message>
         <source>大纲</source>
         <translation>Outline</translation>
     </message>
@@ -1238,6 +1246,141 @@ The tool runs only after you click “Allow Once”.</translation>
     <message>
         <source>扩展中心</source>
         <translation>Extensions</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>已打开：%1</source>
+        <translation>Opened: %1</translation>
+    </message>
+    <message>
+        <source>已定位到 %1:%2</source>
+        <translation>Located at %1:%2</translation>
+    </message>
+</context>
+<context>
+    <name>SearchPanel</name>
+    <message>
+        <source>内容搜索</source>
+        <translation>Content Search</translation>
+    </message>
+    <message>
+        <source>文件搜索</source>
+        <translation>File Search</translation>
+    </message>
+    <message>
+        <source>搜索内容</source>
+        <translation>Search content</translation>
+    </message>
+    <message>
+        <source>区分大小写</source>
+        <translation>Match case</translation>
+    </message>
+    <message>
+        <source>全词匹配</source>
+        <translation>Match whole word</translation>
+    </message>
+    <message>
+        <source>使用正则表达式</source>
+        <translation>Use regular expression</translation>
+    </message>
+    <message>
+        <source>要包含的文件</source>
+        <translation>Files to include</translation>
+    </message>
+    <message>
+        <source>文件筛选选项</source>
+        <translation>File filter options</translation>
+    </message>
+    <message>
+        <source>仅搜索 Markdown 文件</source>
+        <translation>Search Markdown files only</translation>
+    </message>
+    <message>
+        <source>清空包含与排除规则</source>
+        <translation>Clear include and exclude rules</translation>
+    </message>
+    <message>
+        <source>例如 *.md, notes/**</source>
+        <translation>e.g. *.md, notes/**</translation>
+    </message>
+    <message>
+        <source>要排除的文件</source>
+        <translation>Files to exclude</translation>
+    </message>
+    <message>
+        <source>例如 node_modules, dist</source>
+        <translation>e.g. node_modules, dist</translation>
+    </message>
+    <message>
+        <source>输入关键词开始搜索</source>
+        <translation>Enter a keyword to start searching</translation>
+    </message>
+    <message>
+        <source>输入关键词搜索笔记内容</source>
+        <translation>Enter a keyword to search note content</translation>
+    </message>
+    <message>
+        <source>没有可搜索的知识库</source>
+        <translation>No notebook available to search</translation>
+    </message>
+    <message>
+        <source>正在搜索...</source>
+        <translation>Searching...</translation>
+    </message>
+    <message>
+        <source>搜索失败</source>
+        <translation>Search failed</translation>
+    </message>
+    <message>
+        <source>搜索失败：%1</source>
+        <translation>Search failed: %1</translation>
+    </message>
+    <message>
+        <source>没有匹配的文件</source>
+        <translation>No matching files</translation>
+    </message>
+    <message>
+        <source>未找到匹配结果</source>
+        <translation>No matches found</translation>
+    </message>
+    <message>
+        <source>0 个结果</source>
+        <translation>0 results</translation>
+    </message>
+    <message>
+        <source>%1 个结果（仅显示前 %2 个）</source>
+        <translation>%1 results (showing first %2)</translation>
+    </message>
+    <message>
+        <source>%1 个结果</source>
+        <translation>%1 results</translation>
+    </message>
+    <message>
+        <source>\n第 %1 行</source>
+        <translation>\nLine %1</translation>
+    </message>
+    <message>
+        <source>搜索文件名或路径</source>
+        <translation>Search file names or paths</translation>
+    </message>
+    <message>
+        <source>输入文件名或路径搜索笔记</source>
+        <translation>Enter a file name or path to search notes</translation>
+    </message>
+    <message>
+        <source>输入文件名或路径开始搜索</source>
+        <translation>Enter a file name or path to start searching</translation>
+    </message>
+    <message>
+        <source>收起文件筛选</source>
+        <translation>Collapse file filters</translation>
+    </message>
+    <message>
+        <source>展开文件筛选</source>
+        <translation>Expand file filters</translation>
     </message>
 </context>
 <context>

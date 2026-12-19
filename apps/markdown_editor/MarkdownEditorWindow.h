@@ -36,6 +36,7 @@ class QLabel;
 class MarkdownHighlighter;
 class NotebookPanel;
 class NotebookWorkflow;
+class SearchPanel;
 class ConversationPanel;
 class AiExtensionsPage;
 class DocumentSkillPanel;
@@ -138,6 +139,7 @@ private:
     void createToolBars();
     void createWorkspace();
     void createOutlineDock();
+    void createSearchDock();
     void createDocumentSkillDock();
     void setupUpdateService();
     void handleUpdateButtonClicked();
@@ -157,6 +159,8 @@ private:
         int line,
         bool backlink);
     void setLeftNavigationVisible(bool visible);
+    void activateLeftNavigationDock(QDockWidget* dock);
+    void syncLeftNavigationAction();
     void createStatusBar();
     void setupDocumentTabs();
     void updateDocumentTabAlignment();
@@ -164,6 +168,11 @@ private:
     void initializeDeferredServices();
     void showEmptyWorkspace();
     void openPathLocation(const QString& path);
+    void openSearchResult(
+        const QString& filePath,
+        int line,
+        int column,
+        int length);
     void openWikiLink(
         const QString& target,
         const QString& fragment);
@@ -349,6 +358,7 @@ private:
     QLabel* m_documentLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;
     QDockWidget* m_notebookDock = nullptr;
+    QDockWidget* m_searchDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
     QFrame* m_dockSeparatorHighlight = nullptr;
     QToolBar* m_navigationActivityBar = nullptr;
@@ -370,6 +380,7 @@ private:
     QTreeWidget* m_outlineTree = nullptr;
     NotebookPanel* m_notebookPanel = nullptr;
     NotebookWorkflow* m_notebookWorkflow = nullptr;
+    SearchPanel* m_searchPanel = nullptr;
     ConversationPanel* m_conversationPanel = nullptr;
     QGridLayout* m_workspaceLayout = nullptr;
     QWidget* m_emptyWorkspacePage = nullptr;

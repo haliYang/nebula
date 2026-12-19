@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QDateTime>
+#include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QTabBar>
@@ -33,6 +34,28 @@ bool isWithinDoubleClickInterval(qint64 elapsedMs)
         && elapsedMs <= QApplication::doubleClickInterval();
 }
 } // namespace
+
+void MarkdownWindowTitleBar::changeEvent(QEvent* event)
+{
+    QToolBar::changeEvent(event);
+    if (event->type() == QEvent::StyleChange && layout()) {
+        layout()->setContentsMargins(2, 0, 2, 0);
+    }
+}
+
+void MarkdownWindowTitleBar::paintEvent(QPaintEvent* event)
+{
+    QToolBar::paintEvent(event);
+    if (height() <= 0 || width() <= 0) {
+        return;
+    }
+    QPainter painter(this);
+    const QColor border = DesignThemeManager::instance()->color(
+        QStringLiteral("appBorder"),
+        QColor(QStringLiteral("#2A323D")));
+    painter.fillRect(
+        QRect(0, height() - 1, width(), 1), border);
+}
 
 bool MarkdownWindowTitleBar::beginWindowPress(
     QMouseEvent* event)

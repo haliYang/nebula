@@ -122,14 +122,17 @@ EditorViewActions::EditorViewActions(QObject* parent)
                                    const QString& objectName,
                                    const QString& tip,
                                    int page) {
-        auto* action = addIconAction(
-            text,
-            page == 0
-                ? QStringLiteral("ic_fluent_notebook_20_regular")
-                : (page == 1
-                       ? QStringLiteral(
-                             "ic_fluent_text_bullet_list_ltr_20_regular")
-                       : QStringLiteral("ic_fluent_sparkle_20_regular")));
+        const QString iconName = page == 0
+            ? QStringLiteral("ic_fluent_notebook_20_regular")
+            : (page == 1
+                   ? QStringLiteral(
+                         "ic_fluent_text_bullet_list_ltr_20_regular")
+                   : (page == 2
+                          ? QStringLiteral(
+                                "ic_fluent_sparkle_20_regular")
+                          : QStringLiteral(
+                                "ic_fluent_search_20_regular")));
+        auto* action = addIconAction(text, iconName);
         action->setObjectName(objectName);
         action->setCheckable(true);
         action->setToolTip(tip);
@@ -142,6 +145,11 @@ EditorViewActions::EditorViewActions(QObject* parent)
         tr("知识库"), QStringLiteral("NotebooksNavAction"),
         tr("显示知识库结构"), 0);
     m_notebooksNavAction->setChecked(true);
+    m_searchNavAction = addNavigationAction(
+        tr("搜索"), QStringLiteral("SearchNavAction"),
+        tr("搜索知识库中的内容和文件 (Ctrl+Shift+F)"), 3);
+    m_searchNavAction->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
     m_outlineNavAction = addIconAction(
         tr("大纲"),
         QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
@@ -211,6 +219,7 @@ QAction* EditorViewActions::relationshipGraphAction() const { return m_relations
 QAction* EditorViewActions::aiExtensionsAction() const { return m_aiExtensionsAction; }
 QActionGroup* EditorViewActions::navigationGroup() const { return m_navigationGroup; }
 QAction* EditorViewActions::notebooksNavAction() const { return m_notebooksNavAction; }
+QAction* EditorViewActions::searchNavAction() const { return m_searchNavAction; }
 QAction* EditorViewActions::outlineNavAction() const { return m_outlineNavAction; }
 QAction* EditorViewActions::aiNavAction() const { return m_aiNavAction; }
 

@@ -3,6 +3,8 @@
 
 #include "../ai/ConversationController.h"
 #include "../ui/ClosableListWidget.h"
+#include "../ui/DockChrome.h"
+#include "../ui/EditorThemeStyle.h"
 
 #include <nebula/icons/IconCatalog.h>
 #include <nebula/theme/widget/DesignThemeManager.h>
@@ -15,10 +17,16 @@
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QMenu>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
+#include <QProxyStyle>
 #include <QSignalBlocker>
+#include <QStyleOptionTab>
 #include <QTabBar>
 #include <QToolButton>
 #include <QWidgetAction>
@@ -27,9 +35,398 @@ namespace {
 constexpr int kDefaultTabStripWidth = 640;
 constexpr int kMinTabWidth = 100;
 constexpr int kMaxTabWidth = 220;
-constexpr int kTabChromeWidth = 84;
+constexpr int kTabChromeWidth = 80;
 constexpr int kOverflowButtonWidth = 24;
 constexpr int kOverflowButtonGap = 8;
+constexpr int kTabBarHeight = 42;
+constexpr int kTabTopMargin = 5;
+constexpr int kTabFlare = 5;
+constexpr int kTabTopRadius = 8;
+constexpr int kTabLeftPadding = 12;
+constexpr int kTabRightPadding = 8;
+constexpr int kTabIconGap = 6;
+constexpr int kTabCloseGap = 6;
+
+class DocumentTabStyle final : public QProxyStyle
+{
+public:
+    DocumentTabStyle()
+        : QProxyStyle()
+    {
+        refreshTheme();
+    }
+
+    void refreshTheme()
+    {
+        const EditorThemeStyle style = EditorThemeStyle::loadPalette();
+        m_activeFill = style.input;
+        DesignThemeManager* theme = DesignThemeManager::instance();
+        if (theme->hasBackgroundImage()) {
+            const int panelAlpha = qBound(
+                72, qRound(theme->panelOpacity() * 2.55), 235);
+            m_activeFill.setAlpha(panelAlpha);
+        }
+        m_hoverFill = style.hover;
+        m_border = style.border;
+        m_text = style.text;
+        m_muted = style.muted;
+    }
+
+    void drawControl(
+        ControlElement element,
+        const QStyleOption* option,
+        QPainter* painter,
+        const QWidget* widget) const override
+    {
+        if (widget
+            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            if (element == CE_TabBarTabShape) {
+                if (const auto* tab =
+                        qstyleoption_cast<const QStyleOptionTab*>(option)) {
+                    drawTabShape(*tab, painter);
+                    return;
+                }
+            }
+            if (element == CE_TabBarTabLabel) {
+                if (const auto* tab =
+                        qstyleoption_cast<const QStyleOptionTab*>(option)) {
+                    drawTabLabel(*tab, painter, widget);
+                    return;
+                }
+            }
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
+
+    QRect subElementRect(
+        SubElement element,
+        const QStyleOption* option,
+        const QWidget* widget) const override
+    {
+        if (widget
+            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            if (const auto* tab =
+                    qstyleoption_cast<const QStyleOptionTab*>(option)) {
+                if (element == SE_TabBarTabText) {
+                    return tabTextRect(*tab);
+                }
+                if (element == SE_TabBarTabLeftButton) {
+                    return tabButtonRect(*tab, true);
+                }
+                if (element == SE_TabBarTabRightButton) {
+                    return tabButtonRect(*tab, false);
+                }
+            }
+        }
+        return QProxyStyle::subElementRect(element, option, widget);
+    }
+
+    QSize sizeFromContents(
+        ContentsType type,
+        const QStyleOption* option,
+        const QSize& size,
+        const QWidget* widget) const override
+    {
+        if (type == CT_TabBarTab
+            && widget
+            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            if (const auto* tab =
+                    qstyleoption_cast<const QStyleOptionTab*>(option)) {
+                int width = tab->fontMetrics.horizontalAdvance(tab->text)
+                    + 2 * kTabFlare
+                    + kTabLeftPadding
+                    + kTabRightPadding;
+                if (!tab->icon.isNull()) {
+                    const QSize iconSize = tab->iconSize.isValid()
+                        ? tab->iconSize : QSize(16, 16);
+                    width += iconSize.width() + kTabIconGap;
+                }
+                if (!tab->rightButtonSize.isEmpty()) {
+                    width += tab->rightButtonSize.width() + kTabCloseGap;
+                }
+                return QSize(
+                    qBound(kMinTabWidth, width, kMaxTabWidth),
+                    kTabBarHeight);
+            }
+        }
+        return QProxyStyle::sizeFromContents(type, option, size, widget);
+    }
+
+    int pixelMetric(
+        PixelMetric metric,
+        const QStyleOption* option,
+        const QWidget* widget) const override
+    {
+        if (widget
+            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            if (metric == PM_TabBarTabHSpace) {
+                return 34;
+            }
+            if (metric == PM_TabBarTabVSpace) {
+                return 8;
+            }
+            if (metric == PM_TabBarTabOverlap) {
+                return 0;
+            }
+        }
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+
+private:
+    QRect tabBodyRect(const QStyleOptionTab& tab) const
+    {
+        const QRect rect = tab.rect;
+        return QRect(
+            rect.left() + kTabFlare,
+            rect.top() + kTabTopMargin,
+            qMax(0, rect.width() - 2 * kTabFlare),
+            qMax(0, rect.height() - kTabTopMargin));
+    }
+
+    QRect tabButtonRect(
+        const QStyleOptionTab& tab,
+        bool leftSide) const
+    {
+        const QSize buttonSize = leftSide
+            ? tab.leftButtonSize : tab.rightButtonSize;
+        if (buttonSize.isEmpty()) {
+            return QRect();
+        }
+        const QRect body = tabBodyRect(tab);
+        const int x = leftSide
+            ? body.left() + kTabRightPadding
+            : body.right() - kTabRightPadding - buttonSize.width() + 1;
+        const int y = body.top()
+            + qMax(0, (body.height() - buttonSize.height()) / 2);
+        return QRect(QPoint(x, y), buttonSize);
+    }
+
+    QRect tabIconRect(const QStyleOptionTab& tab) const
+    {
+        if (tab.icon.isNull()) {
+            return QRect();
+        }
+        const QRect body = tabBodyRect(tab);
+        const QSize iconSize = tab.iconSize.isValid()
+            ? tab.iconSize : QSize(16, 16);
+        int left = body.left() + kTabLeftPadding;
+        const QRect leftButton = tabButtonRect(tab, true);
+        if (!leftButton.isEmpty()) {
+            left = leftButton.right() + 1 + kTabIconGap;
+        }
+        const int top = body.top()
+            + qMax(0, (body.height() - iconSize.height()) / 2);
+        return QRect(QPoint(left, top), iconSize);
+    }
+
+    QRect tabTextRect(const QStyleOptionTab& tab) const
+    {
+        const QRect body = tabBodyRect(tab);
+        int left = body.left() + kTabLeftPadding;
+        const QRect leftButton = tabButtonRect(tab, true);
+        if (!leftButton.isEmpty()) {
+            left = leftButton.right() + 1 + kTabIconGap;
+        }
+        if (!tab.icon.isNull()) {
+            const QSize iconSize = tab.iconSize.isValid()
+                ? tab.iconSize : QSize(16, 16);
+            left += iconSize.width() + kTabIconGap;
+        }
+        int right = body.right() - kTabRightPadding;
+        const QRect rightButton = tabButtonRect(tab, false);
+        if (!rightButton.isEmpty()) {
+            right = rightButton.left() - 1 - kTabCloseGap;
+        }
+        return QRect(
+            left,
+            body.top(),
+            qMax(0, right - left + 1),
+            body.height());
+    }
+
+    QPainterPath tabContour(
+        qreal top,
+        qreal bodyLeft,
+        qreal bodyRight,
+        qreal baseline) const
+    {
+        const qreal flare = kTabFlare;
+        const qreal radius = kTabTopRadius;
+        const qreal flareEnd = baseline - flare;
+
+        QPainterPath path;
+        path.moveTo(bodyLeft - flare, baseline);
+        path.arcTo(
+            QRectF(
+                bodyLeft - 2.0 * flare,
+                baseline - 2.0 * flare,
+                2.0 * flare,
+                2.0 * flare),
+            270.0,
+            90.0);
+        path.lineTo(bodyLeft, top + radius);
+        path.arcTo(
+            QRectF(bodyLeft, top, 2.0 * radius, 2.0 * radius),
+            180.0,
+            -90.0);
+        path.lineTo(bodyRight - radius, top);
+        path.arcTo(
+            QRectF(
+                bodyRight - 2.0 * radius,
+                top,
+                2.0 * radius,
+                2.0 * radius),
+            90.0,
+            -90.0);
+        path.lineTo(bodyRight, flareEnd);
+        path.arcTo(
+            QRectF(
+                bodyRight,
+                baseline - 2.0 * flare,
+                2.0 * flare,
+                2.0 * flare),
+            180.0,
+            90.0);
+        return path;
+    }
+
+    void drawTabShape(
+        const QStyleOptionTab& tab,
+        QPainter* painter) const
+    {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+
+        const bool selected =
+            tab.state & QStyle::State_Selected;
+        if (!selected) {
+            if (tab.state & QStyle::State_MouseOver) {
+                const QRectF hoverRect(
+                    tab.rect.left(),
+                    tab.rect.top() + kTabTopMargin,
+                    tab.rect.width(),
+                    qMax(0, tab.rect.height() - kTabTopMargin - 1));
+                if (hoverRect.isValid()) {
+                    QPainterPath hover;
+                    hover.addRoundedRect(
+                        hoverRect,
+                        kTabTopRadius,
+                        kTabTopRadius);
+                    painter->fillPath(hover, m_hoverFill);
+                }
+            }
+            painter->restore();
+            return;
+        }
+
+        const QRect rect = tab.rect;
+        const qreal left = rect.left();
+        const qreal right = rect.right() + 1.0;
+        const qreal baseline = rect.bottom() - 1.0;
+        const qreal fillBottom = rect.bottom() + 2.0;
+        const qreal top = rect.top() + kTabTopMargin;
+        const qreal bodyLeft = left + kTabFlare;
+        const qreal bodyRight = right - kTabFlare;
+
+        const QPainterPath outline = tabContour(
+            top, bodyLeft, bodyRight, baseline);
+        QPainterPath fill = outline;
+        fill.lineTo(right, fillBottom);
+        fill.lineTo(left, fillBottom);
+        fill.closeSubpath();
+        painter->fillPath(fill, m_activeFill);
+
+        QPen pen(m_border, 1.0);
+        pen.setCapStyle(Qt::FlatCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(outline);
+        painter->restore();
+    }
+
+    void drawTabLabel(
+        const QStyleOptionTab& tab,
+        QPainter* painter,
+        const QWidget* widget) const
+    {
+        const bool enabled = tab.state & QStyle::State_Enabled;
+        const bool emphasized = (tab.state & QStyle::State_Selected)
+            || (tab.state & QStyle::State_MouseOver);
+        QColor color = emphasized ? m_text : m_muted;
+        if (!enabled) {
+            color.setAlpha(130);
+        }
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+        if (widget) {
+            painter->setFont(widget->font());
+        }
+        painter->setPen(color);
+
+        if (!tab.icon.isNull()) {
+            const QRect slot = tabIconRect(tab);
+            const QIcon::Mode mode = enabled
+                ? QIcon::Normal : QIcon::Disabled;
+            const QIcon::State state =
+                (tab.state & QStyle::State_Selected)
+                ? QIcon::On : QIcon::Off;
+            const QSize iconSize = tab.iconSize.isValid()
+                ? tab.iconSize : QSize(16, 16);
+            const QSize actual = tab.icon.actualSize(
+                iconSize, mode, state);
+            const QPixmap pixmap = tab.icon.pixmap(
+                iconSize, mode, state);
+            if (!slot.isEmpty() && !actual.isEmpty()) {
+                const QRect target(
+                    slot.left() + (slot.width() - actual.width()) / 2,
+                    slot.top() + (slot.height() - actual.height()) / 2,
+                    actual.width(),
+                    actual.height());
+                painter->drawPixmap(target, pixmap);
+            }
+        }
+
+        const QRect textRect = tabTextRect(tab);
+        if (textRect.width() > 0) {
+            painter->drawText(
+                textRect,
+                Qt::AlignVCenter | Qt::AlignLeft
+                    | Qt::TextSingleLine | Qt::TextShowMnemonic,
+                tab.text);
+        }
+        painter->restore();
+    }
+
+    QColor m_activeFill;
+    QColor m_hoverFill;
+    QColor m_border;
+    QColor m_text;
+    QColor m_muted;
+};
+
+class DocumentTabBar final : public QTabBar
+{
+public:
+    explicit DocumentTabBar(QWidget* parent = nullptr)
+        : QTabBar(parent)
+        , m_tabStyle(new DocumentTabStyle())
+    {
+        m_tabStyle->setParent(this);
+        setStyle(m_tabStyle);
+    }
+
+    void refreshTheme()
+    {
+        m_tabStyle->refreshTheme();
+        update();
+    }
+
+private:
+    DocumentTabStyle* m_tabStyle = nullptr;
+};
 
 QIcon themedIcon(const QString& name, int size)
 {
@@ -82,7 +479,7 @@ DocumentTabsController::DocumentTabsController(
     , m_conversations(conversations)
     , m_window(window)
     , m_tabStrip(new QWidget(tabParent))
-    , m_tabs(new QTabBar(m_tabStrip))
+    , m_tabs(new DocumentTabBar(m_tabStrip))
     , m_newTabButton(new QToolButton(m_tabStrip))
     , m_overflowButton(new QToolButton(m_tabStrip))
     , m_overflowMenu(new QMenu(m_overflowButton))
@@ -150,6 +547,7 @@ DocumentTabsController::DocumentTabsController(
         | QDockWidget::DockWidgetMovable
         | QDockWidget::DockWidgetFloatable);
     m_dock->setMinimumWidth(190);
+    hideDockTitleBar(m_dock);
     m_list->setObjectName(QStringLiteral("OpenDocumentsList"));
     m_list->setIconSize(QSize(14, 14));
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -440,6 +838,7 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
 
 void DocumentTabsController::refreshIcons()
 {
+    static_cast<DocumentTabBar*>(m_tabs)->refreshTheme();
     const QIcon markdownIcon = themedIcon(
         QStringLiteral("ic_fluent_document_markdown_20_regular"), 14);
     const QIcon documentIcon = themedIcon(

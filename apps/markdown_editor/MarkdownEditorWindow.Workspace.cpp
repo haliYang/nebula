@@ -17,6 +17,7 @@
 #include "graph/RelationshipGraphPageController.h"
 #include "notebooks/NotebookPanel.h"
 #include "preview/PreviewCoordinator.h"
+#include "search/SearchPanel.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
 #include <nebula/extensions/ExtensionRuntime.h>
@@ -1144,6 +1145,14 @@ void MarkdownEditorWindow::refreshNotebookTree()
     if (m_notebookPanel) {
         m_notebookPanel->refreshAsync(
             m_notebookRepository.notebooks());
+    }
+    if (m_searchPanel) {
+        QStringList roots;
+        for (const NotebookInfo& notebook :
+             m_notebookRepository.notebooks()) {
+            roots.append(notebook.rootPath);
+        }
+        m_searchPanel->setSearchRoots(roots);
     }
     const DocumentTab* current =
         m_documentWorkspace

@@ -255,11 +255,14 @@ if(BUILD_TESTING)
         apps/markdown_editor/preview/PreviewWebTheme.cpp
         apps/markdown_editor/preview/SafeMarkdownWebPage.cpp
         apps/markdown_editor/preview/WebPreviewController.cpp
+        apps/markdown_editor/search/SearchPanel.cpp
+        apps/markdown_editor/search/SearchService.cpp
         apps/markdown_editor/translation/SelectionTranslationController.cpp
         apps/markdown_editor/ui/EditorThemeStyle.cpp
         apps/markdown_editor/ui/EditorViewActions.cpp
         apps/markdown_editor/ui/FormattingToolBar.cpp
         apps/markdown_editor/ui/ClosableListWidget.cpp
+        apps/markdown_editor/ui/DockChrome.h
         apps/markdown_editor/webengine_suite/WebEngineSuiteLoader.cpp
     )
     target_include_directories(

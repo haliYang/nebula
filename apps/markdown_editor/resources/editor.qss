@@ -24,10 +24,6 @@ QToolBar#SourceFormatToolBar::separator { width: 1px; background: @BORDER@; marg
 QToolBar#SourceFormatToolBar QToolBarExtension { padding: 0; }
 QWidget#DocumentTabStrip { background: transparent; }
 QTabBar#DocumentTabs { background: transparent; border: 0; }
-QTabBar#DocumentTabs::tab { background: @TOOLBAR_BG@; color: @MUTED@; border: 1px solid @BORDER@; border-bottom: 0; border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 5px 10px; margin: 5px 0 0; min-width: 100px; max-width: 220px; }
-QTabBar#DocumentTabs::tab:hover { background: @HOVER@; color: @TEXT@; }
-QTabBar#DocumentTabs::tab:selected { background: @PANE_BG@; color: @TEXT@; border-color: @BORDER_STRONG@; border-bottom-color: @PANE_BG@; }
-QTabBar#DocumentTabs::tab:!selected { border-top: 0; }
 QToolButton#DocumentTabsNewButton { background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 0; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }
 QToolButton#DocumentTabsNewButton:hover { background: @HOVER@; border-color: @BORDER@; }
 QToolButton#DocumentTabsNewButton:pressed { background: @SELECTION@; }
@@ -49,6 +45,8 @@ QDockWidget#NotebookDock, QDockWidget#OutlineDock, QDockWidget#AIConversationDoc
 QDockWidget#NotebookDock, QDockWidget#AIConversationDock { border-left: 0; }
 QDockWidget#NotebookDock, QDockWidget#AIConversationDock, QDockWidget#OutlineDock, QDockWidget#OpenDocumentsDock { background: @CHROME_BG@; }
 QDockWidget#NotebookDock::title, QDockWidget#OutlineDock::title, QDockWidget#AIConversationDock::title, QDockWidget#OpenDocumentsDock::title, QDockWidget#PolishDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER_STRONG@; padding: 4px 8px; text-align: left; }
+QDockWidget#SearchDock { color: @TEXT@; background: @CHROME_BG@; border: 0; border-left: 0; }
+QDockWidget#SearchDock::title { background: @TOOLBAR_BG@; color: @MUTED@; border-bottom: 1px solid @BORDER_STRONG@; padding: 4px 8px; text-align: left; }
 QToolBar#NavigationActivityBar { background: @CHROME_BG@; border: 0; border-top: 0; border-right: 0; padding: 6px 2px; spacing: 4px; }
 QToolBar#NavigationActivityBar QToolButton { background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 4px; min-width: 30px; min-height: 30px; }
 QToolBar#NavigationActivityBar QToolButton:hover { background: @HOVER@; }
@@ -68,6 +66,29 @@ QTreeWidget#NotebookTree { background: @CHROME_BG@; color: @TEXT@; border: 0; pa
 QTreeWidget#NotebookTree::item { min-height: 22px; padding: 2px 4px; border-radius: 4px; }
 QTreeWidget#NotebookTree::item:hover { background: @HOVER@; }
 QTreeWidget#NotebookTree::item:selected { background: @SELECTION@; color: @TEXT@; }
+QWidget#SearchPanel, QWidget#SearchContent, QWidget#SearchEmptyPage { background: @CHROME_BG@; color: @TEXT@; }
+QTabBar#SearchModeTabs { background: @CHROME_BG@; border-bottom: 1px solid @BORDER@; }
+QTabBar#SearchModeTabs::tab { background: transparent; color: @MUTED@; border: 0; border-bottom: 2px solid transparent; padding: 9px 12px; margin: 0; min-width: 64px; }
+QTabBar#SearchModeTabs::tab:hover { color: @TEXT@; }
+QTabBar#SearchModeTabs::tab:selected { color: @TEXT@; border-bottom-color: @ACCENT@; }
+QToolButton#SearchFilterToggle { background: transparent; border: 0; border-radius: 4px; padding: 0; color: @MUTED@; }
+QToolButton#SearchFilterToggle:hover { background: @HOVER@; color: @TEXT@; }
+QFrame#SearchQueryFrame { background: @EDITOR_BG@; border: 1px solid @BORDER_STRONG@; border-radius: 5px; }
+QLineEdit#SearchQueryEdit { background: transparent; color: @TEXT@; border: 0; padding: 0 3px; selection-background-color: @ACCENT@; }
+QToolButton#SearchCaseSensitiveButton, QToolButton#SearchWholeWordButton, QToolButton#SearchRegexButton { background: transparent; color: @MUTED@; border: 0; border-radius: 4px; padding: 0; font-family: @SANS@; font-size: @SMALL_SIZE@; font-weight: 600; }
+QToolButton#SearchCaseSensitiveButton:hover, QToolButton#SearchWholeWordButton:hover, QToolButton#SearchRegexButton:hover { background: @HOVER@; color: @TEXT@; }
+QToolButton#SearchCaseSensitiveButton:checked, QToolButton#SearchWholeWordButton:checked, QToolButton#SearchRegexButton:checked { background: @SELECTION@; color: @ACCENT@; }
+QLabel#SearchFilterLabel { color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; padding: 2px 0 0 0; }
+QToolButton#SearchFilterOptionsButton { background: transparent; border: 0; border-radius: 4px; padding: 0; color: @MUTED@; }
+QToolButton#SearchFilterOptionsButton:hover { background: @HOVER@; color: @TEXT@; }
+QToolButton#SearchFilterOptionsButton::menu-indicator { image: none; width: 0; height: 0; }
+QLineEdit#SearchIncludeEdit, QLineEdit#SearchExcludeEdit { background: @EDITOR_BG@; color: @TEXT@; border: 1px solid @BORDER@; border-radius: 4px; padding: 5px 7px; selection-background-color: @ACCENT@; }
+QLineEdit#SearchIncludeEdit:focus, QLineEdit#SearchExcludeEdit:focus { border-color: @ACCENT@; }
+QLabel#SearchStatusLabel { color: @MUTED@; font-family: @SANS@; font-size: @SMALL_SIZE@; padding: 4px 2px 5px; }
+QStackedWidget#SearchResultsStack { background: transparent; }
+QListWidget#SearchResultList { background: @CHROME_BG@; color: @TEXT@; border: 0; outline: 0; }
+QListWidget#SearchResultList::item { background: transparent; border: 0; padding: 0; }
+QLabel#SearchEmptyLabel { color: @MUTED@; font-family: @SANS@; font-size: @BODY_SIZE@; }
 QWidget#AiNavigationPage { background: @CHROME_BG@; }
 QListWidget#historyList { background: @CHROME_BG@; color: @TEXT@; border: 0; padding: 4px; outline: 0; }
 QListWidget#historyList::item { min-height: 28px; padding: 2px 5px; border-radius: 4px; }

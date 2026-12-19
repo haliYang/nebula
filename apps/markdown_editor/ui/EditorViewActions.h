@@ -37,6 +37,7 @@ public:
 
     QActionGroup* navigationGroup() const;
     QAction* notebooksNavAction() const;
+    QAction* searchNavAction() const;
     QAction* outlineNavAction() const;
     QAction* aiNavAction() const;
 
@@ -84,6 +85,7 @@ private:
     QAction* m_aiExtensionsAction = nullptr;
     QActionGroup* m_navigationGroup = nullptr;
     QAction* m_notebooksNavAction = nullptr;
+    QAction* m_searchNavAction = nullptr;
     QAction* m_outlineNavAction = nullptr;
     QAction* m_aiNavAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_icons;

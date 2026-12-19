@@ -31,6 +31,8 @@
 #include "preview/PreviewCoordinator.h"
 #include "preview/PreviewDocumentBuilder.h"
 #include "preview/PreviewThemeStyle.h"
+#include "search/SearchPanel.h"
+#include "ui/DockChrome.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/ContentZoom.h"
 #include "ui/EditorViewActions.h"
@@ -544,6 +546,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     createMenus();
     createToolBars();
     createOutlineDock();
+    createSearchDock();
     createStatusBar();
     setupDocumentTabs();
     createDocumentSkillDock();
@@ -953,6 +956,8 @@ void MarkdownEditorWindow::createToolBars()
     m_navigationActivityBar->setFixedWidth(40);
     m_navigationActivityBar->addAction(
         m_viewActions->notebooksNavAction());
+    m_navigationActivityBar->addAction(
+        m_viewActions->searchNavAction());
     m_navigationActivityBar->addAction(m_viewActions->aiNavAction());
     m_navigationActivityBar->addAction(
         m_viewActions->relationshipGraphAction());
@@ -1358,11 +1363,48 @@ void MarkdownEditorWindow::createToolBars()
     }
 }
 
+void MarkdownEditorWindow::syncLeftNavigationAction()
+{
+    QAction* outlineAction = m_viewActions
+        ? m_viewActions->outlineAction() : nullptr;
+    if (!outlineAction) {
+        return;
+    }
+    const bool visible =
+        (m_notebookDock && m_notebookDock->isVisible())
+        || (m_searchDock && m_searchDock->isVisible())
+        || (m_aiDock && m_aiDock->isVisible());
+    const QSignalBlocker blocker(outlineAction);
+    outlineAction->setChecked(visible);
+}
+
+void MarkdownEditorWindow::activateLeftNavigationDock(
+    QDockWidget* dock)
+{
+    if (!dock) {
+        return;
+    }
+    if (m_notebookDock && m_notebookDock != dock) {
+        m_notebookDock->hide();
+    }
+    if (m_searchDock && m_searchDock != dock) {
+        m_searchDock->hide();
+    }
+    if (m_aiDock && m_aiDock != dock) {
+        m_aiDock->hide();
+    }
+    dock->show();
+    dock->raise();
+}
+
 void MarkdownEditorWindow::setLeftNavigationVisible(bool visible)
 {
     if (!visible) {
         if (m_notebookDock) {
             m_notebookDock->hide();
+        }
+        if (m_searchDock) {
+            m_searchDock->hide();
         }
         if (m_aiDock) {
             m_aiDock->hide();
@@ -1374,14 +1416,19 @@ void MarkdownEditorWindow::setLeftNavigationVisible(bool visible)
     }
 
     QDockWidget* dock = m_notebookDock;
-    if (m_viewActions->aiNavAction()->isChecked()) {
+    if (m_viewActions->searchNavAction()->isChecked()) {
+        dock = m_searchDock;
+    } else if (m_viewActions->aiNavAction()->isChecked()) {
         dock = m_aiDock;
     }
     if (!dock) {
         return;
     }
-    dock->show();
-    dock->raise();
+    activateLeftNavigationDock(dock);
+    if (dock == m_searchDock && m_searchPanel) {
+        QTimer::singleShot(
+            0, m_searchPanel, &SearchPanel::focusSearchInput);
+    }
     QTimer::singleShot(
         0, this,
         &MarkdownEditorWindow::updateDocumentTabAlignment);
@@ -1405,20 +1452,9 @@ void MarkdownEditorWindow::createOutlineDock()
             | QDockWidget::DockWidgetMovable
             | QDockWidget::DockWidgetFloatable);
         dock->setMinimumWidth(210);
+        hideDockTitleBar(dock);
         return dock;
     };
-    QAction* outlineAction = m_viewActions->outlineAction();
-    auto syncLeftNavigationAction = [outlineAction, this] {
-        if (!outlineAction) {
-            return;
-        }
-        const bool visible =
-            (m_notebookDock && m_notebookDock->isVisible())
-            || (m_aiDock && m_aiDock->isVisible());
-        const QSignalBlocker blocker(outlineAction);
-        outlineAction->setChecked(visible);
-    };
-
     m_notebookDock = createNavigationDock(
         tr("知识库"), QStringLiteral("NotebookDock"));
     m_dockSeparatorHighlight = new QFrame(this);
@@ -1511,7 +1547,7 @@ void MarkdownEditorWindow::createOutlineDock()
                 jumpToHeading(current);
             });
     connect(m_notebookDock, &QDockWidget::visibilityChanged,
-            this, [syncLeftNavigationAction](bool) {
+            this, [this](bool) {
                 syncLeftNavigationAction();
             });
     connect(m_outlineDock, &QDockWidget::visibilityChanged,
@@ -1526,13 +1562,12 @@ void MarkdownEditorWindow::createOutlineDock()
                 }
             });
     connect(m_aiDock, &QDockWidget::visibilityChanged,
-            this, [syncLeftNavigationAction](bool) {
+            this, [this](bool) {
                 syncLeftNavigationAction();
             });
 
     addDockWidget(Qt::LeftDockWidgetArea, m_notebookDock);
     addDockWidget(Qt::LeftDockWidgetArea, m_aiDock);
-    tabifyDockWidget(m_notebookDock, m_aiDock);
     addDockWidget(Qt::RightDockWidgetArea, m_outlineDock);
     if (QDockWidget* openDocuments = findChild<QDockWidget*>(
             QStringLiteral("OpenDocumentsDock"))) {
@@ -1540,6 +1575,55 @@ void MarkdownEditorWindow::createOutlineDock()
     }
     m_outlineDock->hide();
     m_aiDock->hide();
+    syncLeftNavigationAction();
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
+}
+
+void MarkdownEditorWindow::createSearchDock()
+{
+    m_searchDock = new QDockWidget(tr("搜索"), this);
+    m_searchDock->setObjectName(QStringLiteral("SearchDock"));
+    m_searchDock->setAllowedAreas(
+        Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea
+        | Qt::TopDockWidgetArea | Qt::BottomDockWidgetArea);
+    m_searchDock->setFeatures(
+        QDockWidget::DockWidgetClosable
+        | QDockWidget::DockWidgetMovable
+        | QDockWidget::DockWidgetFloatable);
+    m_searchDock->setMinimumWidth(300);
+    hideDockTitleBar(m_searchDock);
+
+    m_searchPanel = new SearchPanel(m_searchDock);
+    m_searchDock->setWidget(m_searchPanel);
+    connect(
+        m_searchPanel, &SearchPanel::openResultRequested,
+        this, &MarkdownEditorWindow::openSearchResult);
+    connect(
+        m_searchPanel, &SearchPanel::statusMessage,
+        this, [this](const QString& message) {
+            statusBar()->showMessage(message, 4000);
+        });
+    connect(
+        m_searchDock, &QDockWidget::visibilityChanged,
+        this, [this](bool visible) {
+            syncLeftNavigationAction();
+            if (visible && m_searchPanel) {
+                QTimer::singleShot(
+                    0, m_searchPanel,
+                    &SearchPanel::focusSearchInput);
+            }
+        });
+
+    addDockWidget(Qt::LeftDockWidgetArea, m_searchDock);
+    if (m_notebookDock) {
+        tabifyDockWidget(m_notebookDock, m_searchDock);
+    }
+    if (m_aiDock) {
+        tabifyDockWidget(m_searchDock, m_aiDock);
+    }
+    m_searchDock->hide();
     syncLeftNavigationAction();
     QTimer::singleShot(
         0, this,
@@ -1558,6 +1642,7 @@ void MarkdownEditorWindow::createDocumentSkillDock()
         | QDockWidget::DockWidgetMovable
         | QDockWidget::DockWidgetFloatable);
     m_documentSkillDock->setMinimumWidth(340);
+    hideDockTitleBar(m_documentSkillDock);
 
     m_documentSkillPanel = new DocumentSkillPanel(
         QCoreApplication::applicationDirPath(),
@@ -1595,30 +1680,60 @@ void MarkdownEditorWindow::createDocumentSkillDock()
 
 void MarkdownEditorWindow::selectNavigationPage(int index)
 {
-    QDockWidget* dock = index == 0
-        ? m_notebookDock
-        : (index == 1 ? m_outlineDock : m_aiDock);
+    QDockWidget* dock = nullptr;
+    QAction* action = nullptr;
+    switch (index) {
+    case 0:
+        dock = m_notebookDock;
+        action = m_viewActions->notebooksNavAction();
+        break;
+    case 1:
+        dock = m_outlineDock;
+        action = m_viewActions->outlineNavAction();
+        break;
+    case 2:
+        dock = m_aiDock;
+        action = m_viewActions->aiNavAction();
+        break;
+    case 3:
+        dock = m_searchDock;
+        action = m_viewActions->searchNavAction();
+        break;
+    default:
+        break;
+    }
     if (!dock) {
         return;
     }
-    QAction* action = index == 0
-        ? m_viewActions->notebooksNavAction()
-        : (index == 1 ? m_viewActions->outlineNavAction()
-                      : m_viewActions->aiNavAction());
     if (action && !action->isChecked()) {
         const QSignalBlocker blocker(m_viewActions->navigationGroup());
         action->setChecked(true);
     }
-    dock->show();
-    dock->raise();
+    if (dock == m_searchDock && m_searchPanel) {
+        QStringList roots;
+        for (const NotebookInfo& notebook :
+             m_notebookRepository.notebooks()) {
+            roots.append(notebook.rootPath);
+        }
+        m_searchPanel->setSearchRoots(roots);
+        QTimer::singleShot(
+            0, m_searchPanel, &SearchPanel::focusSearchInput);
+    }
     if (dock == m_outlineDock) {
+        dock->show();
+        dock->raise();
         updateHeadingOutline();
+    } else {
+        activateLeftNavigationDock(dock);
     }
     QAction* outlineAction = m_viewActions->outlineAction();
     if (index != 1 && outlineAction) {
         const QSignalBlocker blocker(outlineAction);
         outlineAction->setChecked(true);
     }
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
 }
 
 void MarkdownEditorWindow::createWorkspace()
@@ -2682,6 +2797,69 @@ void MarkdownEditorWindow::openPathLocation(const QString& path)
             QUrl::fromLocalFile(directory))) {
         statusBar()->showMessage(
             tr("无法打开路径：%1").arg(directory), 3000);
+    }
+}
+
+void MarkdownEditorWindow::openSearchResult(
+    const QString& filePath,
+    int line,
+    int column,
+    int length)
+{
+    if (filePath.trimmed().isEmpty()
+        || !openMarkdownFile(filePath)) {
+        return;
+    }
+    DocumentTab* activeTab = m_documentWorkspace->at(
+        m_documentWorkspace->currentIndex());
+    if (!activeTab) {
+        return;
+    }
+    const QString fileName = QFileInfo(filePath).fileName();
+    if (line <= 0) {
+        statusBar()->showMessage(
+            tr("已打开：%1").arg(fileName), 1800);
+        return;
+    }
+
+    const QTextBlock block =
+        m_editor->document()->findBlockByNumber(line - 1);
+    if (block.isValid()) {
+        QTextCursor cursor(block);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        const int maximumOffset = qMax(0, block.length() - 1);
+        const int targetColumn = qBound(0, column, maximumOffset);
+        if (targetColumn > 0) {
+            cursor.movePosition(
+                QTextCursor::Right,
+                QTextCursor::MoveAnchor,
+                targetColumn);
+        }
+        if (length > 0) {
+            const int selectedLength = qBound(
+                0, length, maximumOffset - targetColumn);
+            if (selectedLength > 0) {
+                cursor.movePosition(
+                    QTextCursor::Right,
+                    QTextCursor::KeepAnchor,
+                    selectedLength);
+            }
+        }
+        m_editor->setTextCursor(cursor);
+        m_editor->centerCursor();
+        if (m_layoutMode == LayoutMode::Live
+            && activeTab->type == DocumentTabType::Markdown
+            && ensureLiveEditor()
+            && m_liveEditor) {
+            m_liveEditor->scrollToSourceLine(
+                line, m_editor->document()->blockCount());
+            m_liveEditor->focus();
+        } else {
+            m_editor->setFocus();
+        }
+        statusBar()->showMessage(
+            tr("已定位到 %1:%2").arg(fileName).arg(line),
+            1800);
     }
 }
 
@@ -4128,6 +4306,9 @@ void MarkdownEditorWindow::refreshActionIcons()
     }
     m_viewActions->refreshIcons();
     updateViewModeMenuButton();
+    if (m_searchPanel) {
+        m_searchPanel->refreshIcons();
+    }
     m_conversationPanel->applyTheme();
     m_formatToolBar->refreshIcons();
     m_windowChrome->refreshIcons();
