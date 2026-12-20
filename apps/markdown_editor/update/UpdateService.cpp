@@ -25,13 +25,56 @@
 #include <QVersionNumber>
 
 #include <algorithm>
+#include <iterator>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 constexpr auto kLastCheckKey = "updates/lastCheckUtc";
+constexpr auto kPreparedUpdateFileName = "prepared-update.json";
 constexpr int kCheckCacheSeconds = 24 * 60 * 60;
 constexpr int kCheckTimeoutMs = 30 * 1000;
 constexpr int kDownloadTimeoutMs = 2 * 60 * 1000;
 constexpr qint64 kReservedDiskBytes = 64LL * 1024 * 1024;
+
+#ifdef Q_OS_WIN
+QString loadedQtCoreLibraryPath()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#if defined(QT_DEBUG) || defined(_DEBUG)
+    constexpr wchar_t libraryName[] = L"Qt6Cored.dll";
+#else
+    constexpr wchar_t libraryName[] = L"Qt6Core.dll";
+#endif
+#else
+#if defined(QT_DEBUG) || defined(_DEBUG)
+    constexpr wchar_t libraryName[] = L"Qt5Cored.dll";
+#else
+    constexpr wchar_t libraryName[] = L"Qt5Core.dll";
+#endif
+#endif
+    HMODULE module = GetModuleHandleW(libraryName);
+    if (!module) {
+        return QString();
+    }
+    wchar_t buffer[32768];
+    const DWORD length = GetModuleFileNameW(
+        module, buffer, static_cast<DWORD>(std::size(buffer)));
+    if (length == 0 || length >= std::size(buffer)) {
+        return QString();
+    }
+    return QDir::fromNativeSeparators(
+        QString::fromWCharArray(buffer, static_cast<int>(length)));
+}
+#endif
 
 QNetworkRequest makeRequest(const QUrl& url)
 {
@@ -138,6 +181,7 @@ UpdateService::UpdateService(QObject* parent)
             .filePath(QStringLiteral("backups")),
         30);
     pruneOldUpdateDirectories(m_downloadDirectory, 30);
+    restorePreparedUpdate();
 }
 
 UpdateService::~UpdateService()
@@ -216,6 +260,9 @@ void UpdateService::setCurrentVersion(const QString& version)
     const QString normalized = normalizedVersion(version, &ok);
     if (ok) {
         m_currentVersion = normalized;
+        if (m_state == State::Idle) {
+            restorePreparedUpdate();
+        }
     }
 }
 
@@ -237,6 +284,9 @@ void UpdateService::setDownloadDirectory(const QString& directory)
 {
     if (!m_activeReply && !directory.trimmed().isEmpty()) {
         m_downloadDirectory = directory;
+        if (m_state == State::Idle) {
+            restorePreparedUpdate();
+        }
     }
 }
 
@@ -301,6 +351,7 @@ bool UpdateService::selectRelease(
 
     m_release = selected;
     m_archivePath.clear();
+    clearPreparedUpdate();
     m_userInitiated = userInitiated;
     setState(State::UpdateAvailable);
     return true;
@@ -412,6 +463,7 @@ void UpdateService::downloadUpdate(bool userInitiated)
             m_release.sha256,
             &verifyError)) {
         m_archivePath = archivePath;
+        persistPreparedUpdate();
         setState(State::ReadyToInstall);
         emit downloadReady(m_release.version, userInitiated);
         return;
@@ -469,6 +521,48 @@ void UpdateService::cancelDownload()
     m_activeReply->abort();
 }
 
+bool UpdateService::prepareUpdaterRuntime(
+    const QString& updaterPath,
+    const QString& runtimeDirectory,
+    QString* error)
+{
+    const auto fail = [error](const QString& message) {
+        if (error) {
+            *error = message;
+        }
+        return false;
+    };
+    if (updaterPath.trimmed().isEmpty()
+        || !QFileInfo(updaterPath).isFile()) {
+        return fail(tr("找不到更新器：%1").arg(updaterPath));
+    }
+    if (!QDir().mkpath(runtimeDirectory)) {
+        return fail(tr("无法创建更新器运行目录。"));
+    }
+    const QDir runtime(runtimeDirectory);
+    const QString helperPath = runtime.filePath(
+        QStringLiteral("nebula_updater.exe"));
+    if (!QFile::copy(
+            QFileInfo(updaterPath).absoluteFilePath(),
+            helperPath)) {
+        return fail(tr("无法准备独立更新器。"));
+    }
+
+#ifdef Q_OS_WIN
+    const QString coreLibraryPath = loadedQtCoreLibraryPath();
+    if (coreLibraryPath.isEmpty()
+        || !QFileInfo(coreLibraryPath).isFile()) {
+        return fail(tr("无法定位独立更新器所需的 Qt 运行库。"));
+    }
+    const QString coreTarget =
+        runtime.filePath(QFileInfo(coreLibraryPath).fileName());
+    if (!QFile::copy(coreLibraryPath, coreTarget)) {
+        return fail(tr("无法准备独立更新器的 Qt 运行库。"));
+    }
+#endif
+    return true;
+}
+
 bool UpdateService::launchUpdater(QString* error)
 {
     const auto fail = [error](const QString& message) {
@@ -512,16 +606,13 @@ bool UpdateService::launchUpdater(QString* error)
             m_release.version + QLatin1Char('-')
             + QUuid::createUuid().toString(
                 QUuid::WithoutBraces));
-    if (!QDir().mkpath(runtimeDirectory)) {
-        return fail(tr("无法创建更新器运行目录。"));
+    if (!prepareUpdaterRuntime(
+            updaterPath, runtimeDirectory, error)) {
+        return false;
     }
-
     const QString helperPath =
         QDir(runtimeDirectory).filePath(
             QStringLiteral("nebula_updater.exe"));
-    if (!QFile::copy(updaterPath, helperPath)) {
-        return fail(tr("无法准备独立更新器。"));
-    }
 
     const QString backupDirectory =
         QDir(m_downloadDirectory)
@@ -956,6 +1047,7 @@ void UpdateService::finishDownloadRequest(
     m_downloadHash = nullptr;
     m_archivePath = finalPath;
     m_partialPath.clear();
+    persistPreparedUpdate();
     setState(State::ReadyToInstall);
     emit downloadReady(
         m_release.version, m_userInitiated);
@@ -1008,6 +1100,144 @@ void UpdateService::cleanupDownloadObjects(bool cancelWriting)
     }
     m_partialPath.clear();
     m_receivedBytes = 0;
+}
+
+QString UpdateService::preparedUpdatePath() const
+{
+    return QDir(m_downloadDirectory).filePath(
+        QString::fromLatin1(kPreparedUpdateFileName));
+}
+
+void UpdateService::clearPreparedUpdate() const
+{
+    const QString path = preparedUpdatePath();
+    if (QFileInfo::exists(path)) {
+        QFile::remove(path);
+    }
+}
+
+void UpdateService::persistPreparedUpdate()
+{
+    if (m_archivePath.isEmpty()
+        || m_release.version.isEmpty()
+        || m_release.assetName.isEmpty()
+        || m_release.sha256.size() != 64
+        || m_release.assetSize <= 0
+        || m_currentVersion.isEmpty()
+        || compareVersions(
+               m_currentVersion, m_release.version) == 0) {
+        // Reinstalling the current version cannot be distinguished from a
+        // completed reinstall by version number alone. Keep it session-only.
+        clearPreparedUpdate();
+        return;
+    }
+
+    QJsonObject state;
+    state.insert(QStringLiteral("schema"), 1);
+    state.insert(
+        QStringLiteral("sourceVersion"), m_currentVersion);
+    state.insert(
+        QStringLiteral("targetVersion"), m_release.version);
+    state.insert(
+        QStringLiteral("assetName"), m_release.assetName);
+    state.insert(
+        QStringLiteral("assetSize"), m_release.assetSize);
+    state.insert(
+        QStringLiteral("sha256"), m_release.sha256);
+
+    const QString path = preparedUpdatePath();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning("Nebula Markdown Editor: cannot persist prepared update: %s",
+                 qPrintable(file.errorString()));
+        return;
+    }
+    const QByteArray payload =
+        QJsonDocument(state).toJson(QJsonDocument::Compact);
+    if (file.write(payload) != payload.size()
+        || !file.commit()) {
+        qWarning("Nebula Markdown Editor: cannot commit prepared update state.");
+    }
+}
+
+void UpdateService::restorePreparedUpdate()
+{
+    if (m_state != State::Idle || m_activeReply) {
+        return;
+    }
+    const QString path = preparedUpdatePath();
+    QFile file(path);
+    if (!file.exists()) {
+        return;
+    }
+    if (m_currentVersion.isEmpty() || file.size() > 64 * 1024
+        || !file.open(QIODevice::ReadOnly)) {
+        clearPreparedUpdate();
+        return;
+    }
+    const QJsonDocument document =
+        QJsonDocument::fromJson(file.readAll());
+    file.close();
+    if (!document.isObject()) {
+        clearPreparedUpdate();
+        return;
+    }
+    const QJsonObject state = document.object();
+    bool targetOk = false;
+    bool sourceOk = false;
+    const QString targetVersion = normalizedVersion(
+        state.value(
+            QStringLiteral("targetVersion")).toString(),
+        &targetOk);
+    const QString sourceVersion = normalizedVersion(
+        state.value(
+            QStringLiteral("sourceVersion")).toString(),
+        &sourceOk);
+    const QString assetName =
+        state.value(QStringLiteral("assetName")).toString();
+    const QString sha256 = state.value(
+        QStringLiteral("sha256")).toString().toLower();
+    const qint64 assetSize = state.value(
+        QStringLiteral("assetSize")).toVariant().toLongLong();
+    const bool safeAssetName =
+        !assetName.isEmpty()
+        && QFileInfo(assetName).fileName() == assetName
+        && assetName != QStringLiteral(".")
+        && assetName != QStringLiteral("..");
+    if (state.value(QStringLiteral("schema")).toInt() != 1
+        || !targetOk || !sourceOk
+        || !safeAssetName
+        || sha256.size() != 64
+        || assetSize <= 0) {
+        clearPreparedUpdate();
+        return;
+    }
+
+    if (m_currentVersion == targetVersion
+        || m_currentVersion != sourceVersion) {
+        // The version change completed, or another version was installed.
+        clearPreparedUpdate();
+        return;
+    }
+
+    const QString archivePath =
+        QDir(m_downloadDirectory)
+            .filePath(targetVersion + QLatin1Char('/') + assetName);
+    if (!verifyArchive(
+            archivePath, assetSize, sha256)) {
+        clearPreparedUpdate();
+        return;
+    }
+
+    m_release = ReleaseInfo();
+    m_release.version = targetVersion;
+    m_release.tagName = QStringLiteral("v") + targetVersion;
+    m_release.assetName = assetName;
+    m_release.sha256 = sha256;
+    m_release.assetSize = assetSize;
+    m_archivePath = archivePath;
+    m_userInitiated = false;
+    setState(State::ReadyToInstall);
 }
 
 bool UpdateService::verifyArchive(

@@ -1,6 +1,8 @@
 #include <QtTest>
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -22,6 +24,8 @@ private slots:
     void listsAndSelectsRollbackRelease();
     void downloadsAndVerifiesUpdate();
     void rejectsCorruptedDownload();
+    void restoresPreparedUpdate();
+    void stagesSelfContainedUpdaterRuntime();
 
 private:
     static QByteArray releaseJson(
@@ -295,6 +299,106 @@ void UpdateServiceTest::rejectsCorruptedDownload()
     QVERIFY(errorSpy.count() >= 1);
     QVERIFY(!QFileInfo::exists(
         service.archivePath()));
+}
+
+void UpdateServiceTest::restoresPreparedUpdate()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QByteArray payload("persistent update payload");
+    const QString payloadPath =
+        directory.filePath(QStringLiteral("update.zip"));
+    QFile payloadFile(payloadPath);
+    QVERIFY(payloadFile.open(QIODevice::WriteOnly));
+    QCOMPARE(payloadFile.write(payload), payload.size());
+    payloadFile.close();
+
+    const QString digest =
+        QStringLiteral("sha256:")
+        + QString::fromLatin1(
+            QCryptographicHash::hash(
+                payload, QCryptographicHash::Sha256).toHex());
+    const QByteArray json = releaseJson(
+        payload,
+        QUrl::fromLocalFile(payloadPath).toString(),
+        digest);
+    const QString apiPath =
+        directory.filePath(QStringLiteral("latest.json"));
+    QFile apiFile(apiPath);
+    QVERIFY(apiFile.open(QIODevice::WriteOnly));
+    QCOMPARE(apiFile.write(json), json.size());
+    apiFile.close();
+
+    const QString updatesDirectory =
+        directory.filePath(QStringLiteral("updates"));
+    {
+        UpdateService service;
+        service.setCurrentVersion(QStringLiteral("1.5.0"));
+        service.setApiUrl(QUrl::fromLocalFile(apiPath));
+        service.setDownloadDirectory(updatesDirectory);
+        QSignalSpy readySpy(
+            &service, &UpdateService::downloadReady);
+        service.checkForUpdates(true, true);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            service.state(),
+            UpdateService::State::UpdateAvailable,
+            5000);
+        service.downloadUpdate(true);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            service.state(),
+            UpdateService::State::ReadyToInstall,
+            5000);
+        QCOMPARE(readySpy.count(), 1);
+    }
+    const QString preparedPath = QDir(updatesDirectory).filePath(
+        QStringLiteral("prepared-update.json"));
+    QVERIFY(QFileInfo::exists(preparedPath));
+
+    {
+        UpdateService restored;
+        restored.setCurrentVersion(QStringLiteral("1.5.0"));
+        restored.setDownloadDirectory(updatesDirectory);
+        QCOMPARE(
+            restored.state(),
+            UpdateService::State::ReadyToInstall);
+        QCOMPARE(
+            restored.targetVersion(),
+            QStringLiteral("9.9.9"));
+        QVERIFY(QFileInfo::exists(restored.archivePath()));
+    }
+
+    {
+        UpdateService completed;
+        completed.setCurrentVersion(QStringLiteral("9.9.9"));
+        completed.setDownloadDirectory(updatesDirectory);
+        QCOMPARE(completed.state(), UpdateService::State::Idle);
+        QVERIFY(!QFileInfo::exists(preparedPath));
+    }
+}
+
+void UpdateServiceTest::stagesSelfContainedUpdaterRuntime()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString runtimeDirectory =
+        directory.filePath(QStringLiteral("runtime"));
+    QString error;
+    QVERIFY2(
+        UpdateService::prepareUpdaterRuntime(
+            QCoreApplication::applicationFilePath(),
+            runtimeDirectory,
+            &error),
+        qPrintable(error));
+    const QDir runtime(runtimeDirectory);
+    QVERIFY(QFileInfo(runtime.filePath(
+        QStringLiteral("nebula_updater.exe"))).size() > 0);
+#ifdef Q_OS_WIN
+    const QStringList coreLibraries = runtime.entryList(
+        {QStringLiteral("Qt*Core*.dll")}, QDir::Files);
+    QCOMPARE(coreLibraries.size(), 1);
+    QVERIFY(QFileInfo(
+        runtime.filePath(coreLibraries.first())).size() > 0);
+#endif
 }
 
 QTEST_GUILESS_MAIN(UpdateServiceTest)

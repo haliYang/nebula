@@ -19,5 +19,4 @@ private:
     QPixmap m_background;
     QString m_fitMode = QStringLiteral("cover");
     int m_imageOpacity = 0;
-    int m_imageBlur = 0;
 };

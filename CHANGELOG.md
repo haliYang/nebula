@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.9.3 - 2026-12-20
+
+### Markdown Editor
+
+- Removed theme background-image blur in the Markdown Editor so image
+  backgrounds render at their original sharpness while preserving fit,
+  opacity, and theme selection controls.
+- Changed application updates to continue automatically after download
+  verification: documents and sessions are saved, the updater is launched,
+  and the editor closes for installation without a second confirmation.
+- Persisted verified prepared updates for upgrades and rollbacks so a failed
+  updater run can resume installation after the previous version restarts.
+- Kept verified download caches available when saving or installation is
+  interrupted.
+
+### Updater
+
+- Staged the independent updater with its loaded Qt Core runtime library so it
+  no longer depends on a developer Qt installation being present on `PATH`.
+- Added standard Windows PowerShell and PowerShell 7 fallback paths for update
+  archive extraction when executable lookup through `PATH` fails.
+- Added explicit logging and user guidance when the application cannot be
+  restarted after an update or rollback attempt.
+
 ## v1.9.2 - 2026-12-20
 
 ### Markdown Editor

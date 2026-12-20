@@ -306,15 +306,19 @@ void VersionManagerDialog::applySelectedVersion()
         title = tr("确认回退版本");
         prompt = tr("即将从 v%1 回退到 v%2。\n\n"
                     "建议先备份重要笔记。更新器会保留用户文件和自定义 app.qss，"
-                    "并在替换失败时自动回滚。\n\n是否继续下载回退包？")
+                    "并在替换失败时自动回滚。\n\n"
+                    "是否继续下载回退包？下载完成后将自动保存文档并重启回退。")
                      .arg(m_service->currentVersion(), version);
     } else if (comparison > 0) {
         title = tr("确认升级版本");
-        prompt = tr("即将从 v%1 升级到 v%2。\n\n是否继续下载更新包？")
+        prompt = tr("即将从 v%1 升级到 v%2。\n\n"
+                    "是否继续下载更新包？下载完成后将自动保存文档、"
+                    "关闭程序并安装新版本。")
                      .arg(m_service->currentVersion(), version);
     } else {
         title = tr("确认重新安装");
-        prompt = tr("即将重新下载并安装 v%1。\n\n是否继续？")
+        prompt = tr("即将重新下载并安装 v%1。\n\n"
+                    "是否继续？下载完成后将自动保存文档并重启重新安装。")
                      .arg(version);
     }
     if (QMessageBox::question(

@@ -77,6 +77,10 @@ public:
     bool launchUpdater(QString* error = nullptr);
     bool installDirectoryWritable(QString* error = nullptr) const;
 
+    static bool prepareUpdaterRuntime(
+        const QString& updaterPath,
+        const QString& runtimeDirectory,
+        QString* error = nullptr);
     static ReleaseInfo parseRelease(
         const QByteArray& json,
         const QString& currentVersion,
@@ -122,6 +126,10 @@ private:
     void handleDownloadData();
     void failDownload(const QString& message);
     void cleanupDownloadObjects(bool cancelWriting);
+    void persistPreparedUpdate();
+    void restorePreparedUpdate();
+    void clearPreparedUpdate() const;
+    QString preparedUpdatePath() const;
     bool verifyArchive(
         const QString& path,
         qint64 expectedSize,

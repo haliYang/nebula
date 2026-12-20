@@ -2513,7 +2513,7 @@ void MarkdownEditorWindow::setupUpdateService()
                 dialog.setText(
                     tr("Nebula %1 可用。").arg(version));
                 dialog.setInformativeText(
-                    tr("安装包大小：%1\n\n下载完成后会校验 SHA-256，并询问是否重启安装。")
+                    tr("安装包大小：%1\n\n下载完成后会校验 SHA-256，并自动保存文档、重启安装。")
                         .arg(formatDocumentSize(size)));
                 if (!releaseUrl.isEmpty()) {
                     dialog.setDetailedText(releaseUrl);
@@ -2570,47 +2570,15 @@ void MarkdownEditorWindow::setupUpdateService()
     connect(m_updateService, &UpdateService::downloadReady,
             this, [this](const QString& version, bool) {
                 refreshUpdateButton();
-                const bool downgrade =
-                    m_updateService->targetIsDowngrade();
-                const bool reinstall =
-                    m_updateService->targetIsReinstall();
-                const QString title =
-                    downgrade
-                    ? tr("回退包已就绪")
-                    : (reinstall
-                           ? tr("重新安装包已就绪")
-                           : tr("更新已就绪"));
-                QString prompt;
-                if (downgrade) {
-                    prompt =
-                        tr("Nebula %1 回退包已下载并通过校验。\n\n"
-                           "文档、设置、Skills 和 MCP 配置不会被删除。"
-                           "较新版本写入的数据字段可能不被旧版本识别。\n\n"
-                           "是否立即保存文档并重启回退？")
-                            .arg(version);
-                } else if (reinstall) {
-                    prompt =
-                        tr("Nebula %1 安装包已下载并通过校验。\n\n"
-                           "是否立即保存文档并重启重新安装？")
-                            .arg(version);
-                } else {
-                    prompt =
-                        tr("Nebula %1 已下载并通过校验。\n\n"
-                           "是否立即保存文档并重启安装？")
-                            .arg(version);
-                }
-                const QMessageBox::StandardButton choice =
-                    QMessageBox::question(
-                        this, title, prompt,
-                        QMessageBox::Yes | QMessageBox::No,
-                        QMessageBox::Yes);
-                if (choice == QMessageBox::Yes) {
-                    installPreparedUpdate();
-                } else {
-                    statusBar()->showMessage(
-                        tr("版本包已下载，点击左侧更新按钮即可重启切换。"),
-                        5000);
-                }
+                statusBar()->showMessage(
+                    tr("Nebula %1 已下载并通过校验，正在保存文档并重启安装...")
+                        .arg(version),
+                    0);
+                // Let the download request and UI state updates finish before
+                // the modal save checks and closing the window.
+                QTimer::singleShot(
+                    0, this,
+                    &MarkdownEditorWindow::installPreparedUpdate);
             });
     connect(m_updateService, &UpdateService::downloadCancelled,
             this, [this] {
@@ -2629,6 +2597,17 @@ void MarkdownEditorWindow::setupUpdateService()
                     statusBar()->showMessage(message, 5000);
                 }
             });
+    if (m_updateService->state()
+        == UpdateService::State::ReadyToInstall) {
+        const QString version =
+            m_updateService->targetVersion();
+        QTimer::singleShot(0, this, [this, version] {
+            statusBar()->showMessage(
+                tr("已恢复待安装的 Nebula %1，点击更新按钮继续安装。")
+                    .arg(version),
+                10000);
+        });
+    }
 }
 
 void MarkdownEditorWindow::handleUpdateButtonClicked()
@@ -2786,6 +2765,9 @@ void MarkdownEditorWindow::installPreparedUpdate()
         return;
     }
     if (!maybeSaveAll()) {
+        statusBar()->showMessage(
+            tr("更新已暂停。保存或关闭未保存的文档后，点击更新按钮继续安装。"),
+            8000);
         return;
     }
     saveSession();

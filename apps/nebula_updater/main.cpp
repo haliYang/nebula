@@ -366,9 +366,34 @@ finally {
         QStandardPaths::findExecutable(
             QStringLiteral("powershell.exe"));
     if (powershell.isEmpty()) {
+        const QString systemRoot =
+            qEnvironmentVariable("SystemRoot");
+        if (!systemRoot.isEmpty()) {
+            const QString windowsPowerShell =
+                QDir(systemRoot).filePath(
+                    QStringLiteral(
+                        "System32/WindowsPowerShell/v1.0/powershell.exe"));
+            if (QFileInfo(windowsPowerShell).isFile()) {
+                powershell = windowsPowerShell;
+            }
+        }
+    }
+    if (powershell.isEmpty()) {
         powershell =
             QStandardPaths::findExecutable(
                 QStringLiteral("pwsh.exe"));
+    }
+    if (powershell.isEmpty()) {
+        const QString programFiles =
+            qEnvironmentVariable("ProgramFiles");
+        if (!programFiles.isEmpty()) {
+            const QString pwsh =
+                QDir(programFiles).filePath(
+                    QStringLiteral("PowerShell/7/pwsh.exe"));
+            if (QFileInfo(pwsh).isFile()) {
+                powershell = pwsh;
+            }
+        }
     }
     if (powershell.isEmpty()) {
         *error = QStringLiteral("PowerShell is unavailable.");
@@ -833,17 +858,23 @@ bool installPackage(
     return true;
 }
 
-void restartApplication(const Arguments& arguments)
+bool restartApplication(const Arguments& arguments)
 {
     if (arguments.noRestart) {
-        return;
+        return true;
     }
     qint64 ignoredPid = 0;
-    QProcess::startDetached(
+    const bool started = QProcess::startDetached(
         arguments.restartExecutable,
         arguments.restartArguments,
         QFileInfo(arguments.restartExecutable).absolutePath(),
         &ignoredPid);
+    if (!started) {
+        writeLog(QStringLiteral(
+            "Unable to restart the application: %1")
+                     .arg(arguments.restartExecutable));
+    }
+    return started;
 }
 }
 
@@ -879,7 +910,12 @@ int main(int argc, char* argv[])
     const auto failAndRestart =
         [&arguments](const QString& message) {
             showMessage(message, true);
-            restartApplication(arguments);
+            if (!restartApplication(arguments)) {
+                showMessage(
+                    QStringLiteral(
+                        "Nebula 未能自动重新启动，请手动打开程序并重试更新。"),
+                    true);
+            }
             return 1;
         };
 
@@ -944,7 +980,13 @@ int main(int argc, char* argv[])
     }
 
     writeLog(QStringLiteral("Update installed successfully."));
-    restartApplication(arguments);
+    const bool restarted = restartApplication(arguments);
+    if (!restarted) {
+        showMessage(
+            QStringLiteral(
+                "Nebula 已更新，但未能自动重新启动，请手动打开程序。"),
+            true);
+    }
     QFile::remove(arguments.archive);
-    return 0;
+    return restarted ? 0 : 1;
 }

@@ -9,6 +9,25 @@ $updater = Join-Path $projectRoot `
 if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) {
     throw "Build nebula_updater first."
 }
+$qtCore = $null
+foreach ($directory in ($env:PATH -split ';')) {
+    if (-not $directory) {
+        continue
+    }
+    foreach ($name in @("Qt5Core.dll", "Qt6Core.dll")) {
+        $candidate = Join-Path $directory $name
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $qtCore = $candidate
+            break
+        }
+    }
+    if ($qtCore) {
+        break
+    }
+}
+if (-not $qtCore) {
+    throw "Cannot find Qt5Core.dll or Qt6Core.dll on PATH."
+}
 
 $testRoot = Join-Path $projectRoot `
     "build\updater-smoke-$PID"
@@ -20,8 +39,15 @@ $packageRoot = Join-Path $testRoot "package"
 $backupRoot = Join-Path $testRoot "backup"
 $archive = Join-Path $testRoot `
     "Nebula-9.9.9-Windows-x64.zip"
+$restartMarker = Join-Path $testRoot "restart-marker.txt"
+$runtimeRoot = Join-Path $testRoot "staged-runtime"
 New-Item -ItemType Directory -Force `
-    -Path $installRoot, $packageRoot | Out-Null
+    -Path $installRoot, $packageRoot, $runtimeRoot | Out-Null
+Copy-Item -LiteralPath $updater `
+    -Destination (Join-Path $runtimeRoot "nebula_updater.exe") -Force
+Copy-Item -LiteralPath $qtCore `
+    -Destination (Join-Path $runtimeRoot (Split-Path -Leaf $qtCore)) -Force
+$stagedUpdater = Join-Path $runtimeRoot "nebula_updater.exe"
 
 function Write-TestFile([string]$Path, [string]$Content) {
     $parent = Split-Path -Parent $Path
@@ -102,11 +128,13 @@ $argumentList = @(
     "--wait-pid", "999999",
     "--archive", $archive,
     "--install-dir", $installRoot,
-    "--restart-exe", (Join-Path $installRoot "nebula_markdown_editor.exe"),
+    "--restart-exe", $env:ComSpec,
     "--expected-version", "9.9.9",
     "--sha256", $archiveHash,
     "--backup-dir", $backupRoot,
-    "--no-restart",
+    "--restart-arg", "/d",
+    "--restart-arg", "/c",
+    "--restart-arg", "echo restarted>$restartMarker",
     "--silent"
 )
 $argumentText = ($argumentList | ForEach-Object {
@@ -117,11 +145,15 @@ $argumentText = ($argumentList | ForEach-Object {
     }
 }) -join ' '
 $processInfo = New-Object System.Diagnostics.ProcessStartInfo
-$processInfo.FileName = $updater
+$processInfo.FileName = $stagedUpdater
 $processInfo.Arguments = $argumentText
 $processInfo.UseShellExecute = $false
 $processInfo.CreateNoWindow = $true
-$processInfo.WorkingDirectory = $projectRoot
+$processInfo.WorkingDirectory = $runtimeRoot
+# Match the packaged application: the staged updater must not depend on a
+# developer Qt installation being present on PATH.
+$processInfo.EnvironmentVariables["PATH"] = `
+    "$env:SystemRoot\System32;$env:SystemRoot"
 $process = [System.Diagnostics.Process]::Start($processInfo)
 if (-not $process.WaitForExit(120000)) {
     $process.Kill()
@@ -129,6 +161,17 @@ if (-not $process.WaitForExit(120000)) {
 }
 if ($process.ExitCode -ne 0) {
     throw "Updater exited with code $($process.ExitCode)."
+}
+$restartDeadline = [DateTime]::UtcNow.AddSeconds(10)
+while (-not (Test-Path -LiteralPath $restartMarker -PathType Leaf) `
+        -and [DateTime]::UtcNow -lt $restartDeadline) {
+    Start-Sleep -Milliseconds 100
+}
+if (-not (Test-Path -LiteralPath $restartMarker -PathType Leaf)) {
+    throw "Updater did not restart the application."
+}
+if ((Get-Content -LiteralPath $restartMarker -Raw).Trim() -ne "restarted") {
+    throw "Restarted process did not complete its startup action."
 }
 
 $newExecutable = Get-Content `
@@ -197,11 +240,13 @@ $legacyArgumentText = ($legacyArguments | ForEach-Object {
     }
 }) -join ' '
 $legacyInfo = New-Object System.Diagnostics.ProcessStartInfo
-$legacyInfo.FileName = $updater
+$legacyInfo.FileName = $stagedUpdater
 $legacyInfo.Arguments = $legacyArgumentText
 $legacyInfo.UseShellExecute = $false
 $legacyInfo.CreateNoWindow = $true
-$legacyInfo.WorkingDirectory = $projectRoot
+$legacyInfo.WorkingDirectory = $runtimeRoot
+$legacyInfo.EnvironmentVariables["PATH"] = `
+    "$env:SystemRoot\System32;$env:SystemRoot"
 $legacyProcess = [System.Diagnostics.Process]::Start($legacyInfo)
 if (-not $legacyProcess.WaitForExit(120000)) {
     $legacyProcess.Kill()
