@@ -11,12 +11,12 @@ QToolBar { background: @TOOLBAR_BG@; border: 0; border-bottom: 1px solid @BORDER
 QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; border-bottom: 0; spacing: 0; padding: 0 2px; }
 QToolBar#FileToolBar QToolButton::menu-indicator { image: none; width: 0; height: 0; }
 QWidget#TitleBarDragSpacer { background: transparent; }
-QToolButton#RelationshipGraphTitleBarButton, QToolButton#NavigationPaneToggleButton, QToolButton#NotebookNavTitleButton, QToolButton#SearchNavTitleButton, QToolButton#AiNavTitleButton, QToolButton#RightDockTitleBarButton, QToolButton#OpenDocumentsTitleBarButton, QToolButton#OutlineTitleBarButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; }
-QToolButton#RelationshipGraphTitleBarButton:hover, QToolButton#NavigationPaneToggleButton:hover, QToolButton#NotebookNavTitleButton:hover, QToolButton#SearchNavTitleButton:hover, QToolButton#AiNavTitleButton:hover, QToolButton#RightDockTitleBarButton:hover, QToolButton#OpenDocumentsTitleBarButton:hover, QToolButton#OutlineTitleBarButton:hover { background: @HOVER@; border-color: @BORDER@; }
+QToolButton#RelationshipGraphTitleBarButton, QToolButton#NavigationPaneToggleButton, QToolButton#NotebookNavTitleButton, QToolButton#SearchNavTitleButton, QToolButton#AiNavTitleButton, QToolButton#RightDockTitleBarButton, QToolButton#OpenDocumentsTitleBarButton { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0; }
+QToolButton#RelationshipGraphTitleBarButton:hover, QToolButton#NavigationPaneToggleButton:hover, QToolButton#NotebookNavTitleButton:hover, QToolButton#SearchNavTitleButton:hover, QToolButton#AiNavTitleButton:hover, QToolButton#RightDockTitleBarButton:hover, QToolButton#OpenDocumentsTitleBarButton:hover { background: @HOVER@; border-color: @BORDER@; }
 QToolButton#RelationshipGraphTitleBarButton:pressed { background: @SELECTION@; border-color: @BORDER@; }
 QToolButton#NotebookNavTitleButton:checked, QToolButton#SearchNavTitleButton:checked, QToolButton#AiNavTitleButton:checked, QToolButton#NotebookNavTitleButton:checked:hover, QToolButton#SearchNavTitleButton:checked:hover, QToolButton#AiNavTitleButton:checked:hover { background: transparent; border-color: transparent; }
 QToolButton#NavigationPaneToggleButton:checked, QToolButton#RightDockTitleBarButton:checked, QToolButton#NavigationPaneToggleButton:checked:hover, QToolButton#RightDockTitleBarButton:checked:hover { background: transparent; border-color: transparent; }
-QToolButton#OpenDocumentsTitleBarButton:checked, QToolButton#OutlineTitleBarButton:checked, QToolButton#OpenDocumentsTitleBarButton:checked:hover, QToolButton#OutlineTitleBarButton:checked:hover { background: transparent; border-color: transparent; }
+QToolButton#OpenDocumentsTitleBarButton:checked, QToolButton#OpenDocumentsTitleBarButton:checked:hover { background: transparent; border-color: transparent; }
 QToolBar#SourceFormatToolBar { background: transparent; border: 0; spacing: 0; padding: 0; }
 QToolBar#SourceFormatToolBar QToolButton { padding: 0 1px; min-height: 16px; min-width: 16px; font-family: @SANS@; font-size: @SMALL_SIZE@; }
 QToolBar#SourceFormatToolBar::separator { width: 1px; background: @BORDER@; margin: 4px 2px; }
@@ -209,9 +209,9 @@ QPushButton#SelectionTranslationSecondary { background: transparent; color: @TEX
 QPushButton#SelectionTranslationSecondary:hover { background: @HOVER@; border-color: @BORDER_STRONG@; }
 QToolButton#SelectionTranslationClose { background: transparent; color: @MUTED@; border: 0; border-radius: 4px; }
 QToolButton#SelectionTranslationClose:hover { background: @HOVER@; color: @TEXT@; }
-QToolButton#PreviousTabToolbarButton, QToolButton#NextTabToolbarButton, QToolButton#ViewModeToolbarButton, QToolButton#RenderModeToolbarButton, QToolButton#DevToolsToolbarButton, QToolButton#MoreOptionsToolbarButton { background: transparent; border: 0; border-radius: 5px; padding: 0; color: @MUTED@; }
-QToolButton#PreviousTabToolbarButton:hover, QToolButton#NextTabToolbarButton:hover, QToolButton#ViewModeToolbarButton:hover, QToolButton#RenderModeToolbarButton:hover, QToolButton#DevToolsToolbarButton:hover, QToolButton#MoreOptionsToolbarButton:hover { background: @HOVER@; color: @TEXT@; }
-QToolButton#ViewModeToolbarButton:pressed, QToolButton#RenderModeToolbarButton:pressed, QToolButton#DevToolsToolbarButton:checked, QToolButton#MoreOptionsToolbarButton:pressed { background: @SELECTION@; color: @TEXT@; }
+QToolButton#PreviousTabToolbarButton, QToolButton#NextTabToolbarButton, QToolButton#ViewModeToolbarButton, QToolButton#RenderModeToolbarButton, QToolButton#DevToolsToolbarButton, QToolButton#OutlineTitleBarButton, QToolButton#MoreOptionsToolbarButton { background: transparent; border: 0; border-radius: 5px; padding: 0; color: @MUTED@; }
+QToolButton#PreviousTabToolbarButton:hover, QToolButton#NextTabToolbarButton:hover, QToolButton#ViewModeToolbarButton:hover, QToolButton#RenderModeToolbarButton:hover, QToolButton#DevToolsToolbarButton:hover, QToolButton#OutlineTitleBarButton:hover, QToolButton#MoreOptionsToolbarButton:hover { background: @HOVER@; color: @TEXT@; }
+QToolButton#ViewModeToolbarButton:pressed, QToolButton#RenderModeToolbarButton:pressed, QToolButton#DevToolsToolbarButton:checked, QToolButton#OutlineTitleBarButton:checked, QToolButton#MoreOptionsToolbarButton:pressed { background: @SELECTION@; color: @TEXT@; }
 QToolButton#TabDangerMenuItem { background: transparent; border: 0; border-radius: 4px; color: #F05B62; padding: 4px 22px 4px 28px; text-align: left; }
 QToolButton#TabDangerMenuItem:hover { background: rgba(240, 91, 98, 0.14); color: #FF737A; }
 QToolButton#TabDangerMenuItem:disabled { color: @MUTED@; }

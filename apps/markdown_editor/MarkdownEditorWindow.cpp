@@ -1027,44 +1027,6 @@ void MarkdownEditorWindow::createToolBars()
     // “新建标签页”仍可通过菜单和快捷键使用；标题栏不再展示独立按钮。
     m_documentTabsController->newTabButton()->hide();
 
-    m_backlinksButton = new QToolButton(fileToolBar);
-    m_backlinksButton->setObjectName(
-        QStringLiteral("BacklinksTitleButton"));
-    m_backlinksButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_arrow_import_20_regular"), 16));
-    m_backlinksButton->setIconSize(QSize(16, 16));
-    m_backlinksButton->setFixedSize(34, 34);
-    m_backlinksButton->setAutoRaise(true);
-    m_backlinksButton->setCheckable(true);
-    m_backlinksButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_backlinksButton->setToolTip(
-        tr("显示引用当前文档的反链"));
-    m_backlinksButton->setAccessibleName(
-        tr("显示反链停靠窗"));
-    connect(m_backlinksButton, &QToolButton::toggled,
-            this, &MarkdownEditorWindow::showBacklinksDock);
-    fileToolBar->addWidget(m_backlinksButton);
-
-    m_outlinksButton = new QToolButton(fileToolBar);
-    m_outlinksButton->setObjectName(
-        QStringLiteral("OutlinksTitleButton"));
-    m_outlinksButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_arrow_export_20_regular"), 16));
-    m_outlinksButton->setIconSize(QSize(16, 16));
-    m_outlinksButton->setFixedSize(34, 34);
-    m_outlinksButton->setAutoRaise(true);
-    m_outlinksButton->setCheckable(true);
-    m_outlinksButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_outlinksButton->setToolTip(
-        tr("显示当前文档指向的其他笔记"));
-    m_outlinksButton->setAccessibleName(
-        tr("显示出链停靠窗"));
-    connect(m_outlinksButton, &QToolButton::toggled,
-            this, &MarkdownEditorWindow::showOutlinksDock);
-    fileToolBar->addWidget(m_outlinksButton);
-
     auto* openDocumentsButton = new QToolButton(fileToolBar);
     openDocumentsButton->setDefaultAction(
         m_viewActions->openDocumentsAction());
@@ -1076,17 +1038,6 @@ void MarkdownEditorWindow::createToolBars()
     openDocumentsButton->setToolButtonStyle(
         Qt::ToolButtonIconOnly);
     fileToolBar->addWidget(openDocumentsButton);
-
-    auto* outlineButton = new QToolButton(fileToolBar);
-    outlineButton->setDefaultAction(
-        m_viewActions->outlineNavAction());
-    outlineButton->setObjectName(
-        QStringLiteral("OutlineTitleBarButton"));
-    outlineButton->setAutoRaise(true);
-    outlineButton->setFixedSize(38, 38);
-    outlineButton->setIconSize(QSize(16, 16));
-    outlineButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(outlineButton);
 
     auto* rightDockButton = new QToolButton(fileToolBar);
     rightDockButton->setDefaultAction(
@@ -1219,6 +1170,51 @@ void MarkdownEditorWindow::createToolBars()
     m_devToolsButton->setToolTip(
         tr("显示或隐藏 WebEngine 开发者工具 (F12)"));
     commandBarLayout->addWidget(m_devToolsButton);
+
+    // 反链、出链和大纲与开发者工具同属文档工具栏，紧跟其右侧排列。
+    m_backlinksButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_backlinksButton->setObjectName(
+        QStringLiteral("BacklinksTitleButton"));
+    m_backlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_import_20_regular"), 16));
+    m_backlinksButton->setIconSize(QSize(16, 16));
+    m_backlinksButton->setFixedSize(28, 26);
+    m_backlinksButton->setAutoRaise(true);
+    m_backlinksButton->setCheckable(true);
+    m_backlinksButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_backlinksButton->setToolTip(
+        tr("显示引用当前文档的反链"));
+    m_backlinksButton->setAccessibleName(
+        tr("显示反链停靠窗"));
+    connect(m_backlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showBacklinksDock);
+    commandBarLayout->addWidget(m_backlinksButton);
+
+    m_outlinksButton =
+        new QToolButton(m_workspaceCommandBar);
+    m_outlinksButton->setObjectName(
+        QStringLiteral("OutlinksTitleButton"));
+    m_outlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_export_20_regular"), 16));
+    m_outlinksButton->setIconSize(QSize(16, 16));
+    m_outlinksButton->setFixedSize(28, 26);
+    m_outlinksButton->setAutoRaise(true);
+    m_outlinksButton->setCheckable(true);
+    m_outlinksButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_outlinksButton->setToolTip(
+        tr("显示当前文档指向的其他笔记"));
+    m_outlinksButton->setAccessibleName(
+        tr("显示出链停靠窗"));
+    connect(m_outlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showOutlinksDock);
+    commandBarLayout->addWidget(m_outlinksButton);
+
+    commandBarLayout->addWidget(createNavigationButton(
+        m_viewActions->outlineNavAction(),
+        QStringLiteral("OutlineTitleBarButton")));
 
     m_moreOptionsButton =
         new QToolButton(m_workspaceCommandBar);
@@ -2850,10 +2846,7 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
 
     int fixedRightWidth = 0;
     const QStringList fixedRightButtons = {
-        QStringLiteral("BacklinksTitleButton"),
-        QStringLiteral("OutlinksTitleButton"),
         QStringLiteral("OpenDocumentsTitleBarButton"),
-        QStringLiteral("OutlineTitleBarButton"),
         QStringLiteral("RightDockTitleBarButton"),
         QStringLiteral("windowControlButton"),
         QStringLiteral("windowCloseButton")

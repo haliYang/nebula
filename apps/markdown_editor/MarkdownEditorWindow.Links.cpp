@@ -182,9 +182,11 @@ void MarkdownEditorWindow::showBacklinksDock(bool visible)
         showRightDock(m_backlinksDock, false);
         return;
     }
-    if (!m_backlinksButton->isEnabled()) {
-        const QSignalBlocker blocker(m_backlinksButton);
-        m_backlinksButton->setChecked(false);
+    if (!m_backlinksButton || !m_backlinksButton->isEnabled()) {
+        if (m_backlinksButton) {
+            const QSignalBlocker blocker(m_backlinksButton);
+            m_backlinksButton->setChecked(false);
+        }
         return;
     }
     showRightDock(m_backlinksDock, true);
@@ -200,9 +202,11 @@ void MarkdownEditorWindow::showOutlinksDock(bool visible)
         showRightDock(m_outlinksDock, false);
         return;
     }
-    if (!m_outlinksButton->isEnabled()) {
-        const QSignalBlocker blocker(m_outlinksButton);
-        m_outlinksButton->setChecked(false);
+    if (!m_outlinksButton || !m_outlinksButton->isEnabled()) {
+        if (m_outlinksButton) {
+            const QSignalBlocker blocker(m_outlinksButton);
+            m_outlinksButton->setChecked(false);
+        }
         return;
     }
     showRightDock(m_outlinksDock, true);

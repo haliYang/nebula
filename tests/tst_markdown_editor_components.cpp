@@ -2217,10 +2217,16 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "{ background: transparent; border-color: transparent; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#OpenDocumentsTitleBarButton:checked, "
-        "QToolButton#OutlineTitleBarButton:checked, "
-        "QToolButton#OpenDocumentsTitleBarButton:checked:hover, "
-        "QToolButton#OutlineTitleBarButton:checked:hover "
+        "QToolButton#OpenDocumentsTitleBarButton:checked:hover "
         "{ background: transparent; border-color: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#DevToolsToolbarButton, "
+        "QToolButton#OutlineTitleBarButton, "
+        "QToolButton#MoreOptionsToolbarButton "
+        "{ background: transparent; border: 0; border-radius: 5px; "
+        "padding: 0; color: @MUTED@; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#OutlineTitleBarButton:checked")));
     QVERIFY(css.contains(QStringLiteral(
         "QTabBar#DocumentTabs { background: transparent; border: 0; }")));
     QVERIFY(!css.contains(QStringLiteral(

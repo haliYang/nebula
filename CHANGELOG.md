@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.9.4 - 2026-12-20
+
+### Markdown Editor
+
+- Moved the backlinks, outlinks, and outline toggles from the title bar to the
+  document toolbar immediately after the WebEngine developer tools button.
+- Matched the moved toggles to the document toolbar sizing and selected-state
+  styling while keeping the open-documents toggle and window controls in the
+  title bar.
+- Updated the editor documentation and component style coverage for the new
+  toolbar arrangement.
+
 ## v1.9.3 - 2026-12-20
 
 ### Markdown Editor
