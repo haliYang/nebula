@@ -951,18 +951,6 @@ void MarkdownEditorWindow::createToolBars()
     fileToolBar->setIconSize(QSize(16, 16));
     fileToolBar->setToolButtonStyle(Qt::ToolButtonTextOnly);
 
-    auto* relationshipGraphButton = new QToolButton(fileToolBar);
-    relationshipGraphButton->setDefaultAction(
-        m_viewActions->relationshipGraphAction());
-    relationshipGraphButton->setObjectName(
-        QStringLiteral("RelationshipGraphTitleBarButton"));
-    relationshipGraphButton->setAutoRaise(true);
-    relationshipGraphButton->setFixedSize(38, 38);
-    relationshipGraphButton->setIconSize(QSize(18, 18));
-    relationshipGraphButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(relationshipGraphButton);
-
     auto* navigationPaneButton = new QToolButton(fileToolBar);
     navigationPaneButton->setDefaultAction(
         m_viewActions->navigationBarAction());
@@ -995,6 +983,18 @@ void MarkdownEditorWindow::createToolBars()
     fileToolBar->addWidget(createTitleNavigationButton(
         m_viewActions->aiNavAction(),
         QStringLiteral("AiNavTitleButton")));
+
+    auto* relationshipGraphButton = new QToolButton(fileToolBar);
+    relationshipGraphButton->setDefaultAction(
+        m_viewActions->relationshipGraphAction());
+    relationshipGraphButton->setObjectName(
+        QStringLiteral("RelationshipGraphTitleBarButton"));
+    relationshipGraphButton->setAutoRaise(true);
+    relationshipGraphButton->setFixedSize(38, 38);
+    relationshipGraphButton->setIconSize(QSize(18, 18));
+    relationshipGraphButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    fileToolBar->addWidget(relationshipGraphButton);
 
     m_documentTabsLeftSpacer = new QWidget(fileToolBar);
     m_documentTabsLeftSpacer->setObjectName(
