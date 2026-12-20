@@ -77,6 +77,7 @@
 #include <QPlainTextEdit>
 #include <QPlainTextDocumentLayout>
 #include <QProcess>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QQuickItem>
 #include <QQuickView>
@@ -2125,12 +2126,28 @@ void MarkdownEditorComponentsTest::animatesDockVisibilitySmoothly()
     const int expandedWidth = dock->width();
     QVERIFY(expandedWidth >= 220);
     QVERIFY(animator.targetVisible(dock));
+    const auto runningAnimation = [dock]() {
+        for (QPropertyAnimation* animation :
+             dock->findChildren<QPropertyAnimation*>(
+                 QStringLiteral(
+                     "NebulaDockVisibilityAnimation"))) {
+            if (animation->state()
+                == QAbstractAnimation::Running) {
+                return animation;
+            }
+        }
+        return static_cast<QPropertyAnimation*>(nullptr);
+    };
 
     animator.setVisible(dock, false, true);
     QVERIFY(animator.isAnimating(dock));
-    QTest::qWait(70);
-    QVERIFY(dock->width() > 0);
-    QVERIFY(dock->width() < expandedWidth);
+    QPropertyAnimation* collapse = runningAnimation();
+    QVERIFY(collapse);
+    QVERIFY(collapse->duration() > 0);
+    QVERIFY(collapse->duration() <= 100);
+    collapse->setCurrentTime(collapse->duration() / 2);
+    QVERIFY(dock->maximumWidth() > 0);
+    QVERIFY(dock->maximumWidth() < expandedWidth);
     QTRY_VERIFY_WITH_TIMEOUT(
         !animator.isAnimating(dock), 1000);
     QVERIFY(dock->isHidden());
@@ -2139,10 +2156,14 @@ void MarkdownEditorComponentsTest::animatesDockVisibilitySmoothly()
 
     animator.setVisible(dock, true, true);
     QVERIFY(animator.isAnimating(dock));
-    QTest::qWait(70);
+    QPropertyAnimation* expand = runningAnimation();
+    QVERIFY(expand);
+    QVERIFY(expand->duration() > 0);
+    QVERIFY(expand->duration() <= 100);
+    expand->setCurrentTime(expand->duration() / 2);
     QVERIFY(dock->isVisible());
-    QVERIFY(dock->width() > 0);
-    QVERIFY(dock->width() < expandedWidth);
+    QVERIFY(dock->maximumWidth() > 0);
+    QVERIFY(dock->maximumWidth() < expandedWidth);
     QTRY_VERIFY_WITH_TIMEOUT(
         !animator.isAnimating(dock), 1000);
     QCOMPARE(dock->width(), expandedWidth);
@@ -2152,8 +2173,10 @@ void MarkdownEditorComponentsTest::animatesDockVisibilitySmoothly()
     // Reversing halfway through a close must continue from the current
     // geometry instead of snapping the dock open or closed.
     animator.setVisible(dock, false, true);
-    QTest::qWait(70);
-    const int reversedFromWidth = dock->width();
+    QPropertyAnimation* interrupted = runningAnimation();
+    QVERIFY(interrupted);
+    interrupted->setCurrentTime(interrupted->duration() / 2);
+    const int reversedFromWidth = dock->maximumWidth();
     QVERIFY(reversedFromWidth < expandedWidth);
     animator.setVisible(dock, true, true);
     QVERIFY(animator.isAnimating(dock));

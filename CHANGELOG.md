@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.9.2 - 2026-12-20
+
+### Markdown Editor
+
+- Refined the title bar with graph and theme controls placed beside their
+  related navigation and settings actions.
+- Added crisp animated showing and hiding for left and right dock panels,
+  including interruption-safe reversal and tab-stack switching.
+- Added a dedicated editor settings experience with improved appearance,
+  provider, skill, MCP, and version-management controls.
+- Improved the live Markdown editor toolbar, commands, history behavior, and
+  selection translation workflow.
+
+### Relationship Graph
+
+- Moved graph scanning, Markdown reading, link parsing, and graph construction
+  to a cancellable background task with stale-result rejection.
+- Reused cached snapshots for immediate display and refreshed them in the
+  background with throttling.
+- Avoided building the hidden native graphics scene while the Web graph is
+  active and delayed WebEngine creation until graph data is ready.
+- Pushed graph and theme updates into the loaded Canvas page without reloading
+  the document, paused rendering when hidden, and limited ambient repainting
+  to 30 FPS with reduced shadow work.
+
 ## v1.9.1 - 2026-12-10
 
 ### Markdown Editor
