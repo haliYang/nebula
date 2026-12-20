@@ -41,6 +41,20 @@ void LiveEditorController::connectBackendSignals()
         backendObject, SIGNAL(cursorMoved(int,int)),
         this, SIGNAL(cursorMoved(int,int)));
     connect(
+        backendObject, SIGNAL(selectionChanged(int,int,int,int)),
+        this, SIGNAL(selectionChanged(int,int,int,int)));
+    connect(
+        backendObject, SIGNAL(historyChanged(bool,bool)),
+        this, SIGNAL(historyChanged(bool,bool)));
+    connect(
+        backendObject,
+        SIGNAL(hostCommandRequested(QString,QVariant)),
+        this,
+        SIGNAL(hostCommandRequested(QString,QVariant)));
+    connect(
+        backendObject, SIGNAL(imagePasted(QString,QString)),
+        this, SIGNAL(imagePasted(QString,QString)));
+    connect(
         backendObject, SIGNAL(wikiLinkActivated(QString)),
         this, SIGNAL(wikiLinkActivated(QString)));
     connect(

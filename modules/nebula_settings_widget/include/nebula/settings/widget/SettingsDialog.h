@@ -39,12 +39,18 @@ public:
      */
     void setEmbeddedMode(bool embedded);
 
+    /// Detach a configured page so an editor-specific settings shell can
+    /// reuse its controls while this dialog remains the value controller.
+    QWidget* takePage(int index);
+    void refreshAppearance();
+
     /// 将控件值收集为一份新的配置；对话框对象销毁后仍可安全使用。
     AppConfig config() const;
 
 signals:
     void embeddedAccepted();
     void embeddedCanceled();
+    void configChanged();
 
 protected:
     void accept() override;
@@ -69,6 +75,7 @@ private:
     void saveThemeChanges();
     void createNewTheme();
     void deleteCurrentTheme();
+    void emitConfigChanged();
 
     QListWidget* m_categoryList;
     QStackedWidget* m_pages;

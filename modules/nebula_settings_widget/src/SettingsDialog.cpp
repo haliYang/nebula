@@ -296,6 +296,41 @@ SettingsDialog::SettingsDialog(const AppConfig& config, QWidget* parent)
         this, [this](int) { onProviderChanged(); });
 
     populateFromConfig(config);
+
+    connect(m_provider,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { emitConfigChanged(); });
+    connect(m_language,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { emitConfigChanged(); });
+    connect(m_markdownRenderer,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { emitConfigChanged(); });
+    connect(m_endpoint, &QLineEdit::textChanged,
+            this, [this](const QString&) { emitConfigChanged(); });
+    connect(m_model, &QComboBox::currentTextChanged,
+            this, [this](const QString&) { emitConfigChanged(); });
+    connect(m_apiKey, &QLineEdit::textChanged,
+            this, [this](const QString&) { emitConfigChanged(); });
+    connect(m_rememberKey, &QCheckBox::toggled,
+            this, [this](bool) { emitConfigChanged(); });
+    connect(m_systemPrompt, &QPlainTextEdit::textChanged,
+            this, [this] { emitConfigChanged(); });
+    connect(m_stream, &QCheckBox::toggled,
+            this, [this](bool) { emitConfigChanged(); });
+    connect(m_temperature,
+            QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+            this, [this](double) { emitConfigChanged(); });
+    connect(m_maxTokens,
+            QOverload<int>::of(&QSpinBox::valueChanged),
+            this, [this](int) { emitConfigChanged(); });
+}
+
+void SettingsDialog::emitConfigChanged()
+{
+    if (!m_populating) {
+        emit configChanged();
+    }
 }
 
 void SettingsDialog::setEmbeddedMode(bool embedded)
@@ -319,6 +354,21 @@ void SettingsDialog::setEmbeddedMode(bool embedded)
         header->hide();
     }
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+QWidget* SettingsDialog::takePage(int index)
+{
+    if (!m_pages || index < 0 || index >= m_pages->count()) {
+        return nullptr;
+    }
+    QWidget* page = m_pages->widget(index);
+    m_pages->removeWidget(page);
+    return page;
+}
+
+void SettingsDialog::refreshAppearance()
+{
+    populateAppearance();
 }
 
 QWidget* SettingsDialog::createConnectionPage()

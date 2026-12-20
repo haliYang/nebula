@@ -49,6 +49,13 @@ signals:
     void textChanged(
         const QString& stateId, const QString& text);
     void cursorMoved(int line, int column);
+    void selectionChanged(
+        int anchor, int head, int popupX, int popupY);
+    void historyChanged(bool canUndo, bool canRedo);
+    void hostCommandRequested(
+        const QString& command, const QVariant& argument);
+    void imagePasted(
+        const QString& mimeType, const QString& base64);
     void wikiLinkActivated(const QString& target);
     void documentLinkActivated(const QString& target);
 

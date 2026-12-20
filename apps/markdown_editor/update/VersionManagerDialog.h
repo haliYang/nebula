@@ -16,6 +16,7 @@ public:
     explicit VersionManagerDialog(
         UpdateService* service,
         QWidget* parent = nullptr);
+    void setEmbeddedMode(bool embedded);
 
 private:
     void loadReleases();

@@ -84,6 +84,15 @@ void SettingsDialogTest::providesRoomForMarkdownRendererRow()
             || themeActions.contains(QStringLiteral("保存为自定义主题")));
     QVERIFY(themeActions.contains(QStringLiteral("新增主题")));
     QVERIFY(themeActions.contains(QStringLiteral("删除主题")));
+
+    QSignalSpy configChanged(
+        &dialog, &SettingsDialog::configChanged);
+    language->setCurrentIndex(
+        language->findData(QStringLiteral("en_US")));
+    QTRY_VERIFY(!configChanged.isEmpty());
+    QCOMPARE(
+        dialog.config().interfaceLanguage,
+        QStringLiteral("en_US"));
 }
 
 void SettingsDialogTest::persistsInterfaceLanguagePreference()

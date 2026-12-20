@@ -206,11 +206,15 @@ QString resolveWikiTarget(
 }
 
 QStringList scanMarkdownFiles(
-    const QStringList& rootPaths)
+    const QStringList& rootPaths,
+    const Builder::CancelPredicate& cancelled = {})
 {
     QSet<QString> keys;
     QStringList paths;
     for (const QString& rootPath : rootPaths) {
+        if (cancelled && cancelled()) {
+            return {};
+        }
         const QFileInfo rootInfo(rootPath);
         if (!rootInfo.exists() || !rootInfo.isDir()) {
             continue;
@@ -220,6 +224,9 @@ QStringList scanMarkdownFiles(
             QDir::Files | QDir::NoDotAndDotDot,
             QDirIterator::Subdirectories);
         while (iterator.hasNext()) {
+            if (cancelled && cancelled()) {
+                return {};
+            }
             const QString path = iterator.next();
             if (!isMarkdownPath(path)) {
                 continue;
@@ -708,11 +715,16 @@ QString resolveLocalPath(
 
 } // namespace MarkdownLink
 
-Snapshot Builder::scan(const QStringList& rootPaths)
+Snapshot Builder::scan(
+    const QStringList& rootPaths,
+    const CancelPredicate& cancelled)
 {
     Snapshot result;
     const QStringList paths =
-        scanMarkdownFiles(rootPaths);
+        scanMarkdownFiles(rootPaths, cancelled);
+    if (cancelled && cancelled()) {
+        return result;
+    }
     result.scannedNotes = paths.size();
 
     QHash<QString, QString> byPath;
@@ -721,6 +733,9 @@ Snapshot Builder::scan(const QStringList& rootPaths)
     contents.reserve(paths.size());
 
     for (const QString& path : paths) {
+        if (cancelled && cancelled()) {
+            return result;
+        }
         const QString content = readDocument(path);
         const QString title = documentTitle(path, content);
         Node node;
@@ -747,6 +762,9 @@ Snapshot Builder::scan(const QStringList& rootPaths)
 
     QSet<QString> edgeKeys;
     for (int index = 0; index < paths.size(); ++index) {
+        if (cancelled && cancelled()) {
+            return result;
+        }
         const QString sourceId = result.nodes.at(index).id;
         const QString& content = contents.at(index);
         const QVector<WikiLink::Reference> wikiLinks =
@@ -786,9 +804,13 @@ Snapshot Builder::build(
     const QStringList& rootPaths,
     const QString& currentPath,
     int maxDepth,
-    int maxNodes)
+    int maxNodes,
+    const CancelPredicate& cancelled)
 {
-    Snapshot full = scan(rootPaths);
+    Snapshot full = scan(rootPaths, cancelled);
+    if (cancelled && cancelled()) {
+        return {};
+    }
     const QString centerId = pathKey(currentPath);
     if (centerId.isEmpty()
         || std::none_of(
@@ -1202,16 +1224,8 @@ GraphWidget::GraphWidget(QWidget* parent)
     m_webPreviewButton->setToolTip(
         tr("打开早期 WebEngine 炫彩关系图"));
     m_webPreviewButton->setAutoRaise(true);
-    m_neuralPreviewButton = new QToolButton(header);
-    m_neuralPreviewButton->setObjectName(
-        QStringLiteral("RelationshipGraphNeuralPreview"));
-    m_neuralPreviewButton->setText(tr("神经网络"));
-    m_neuralPreviewButton->setToolTip(
-        tr("打开完整 React 光球与水母神经网络场景"));
-    m_neuralPreviewButton->setAutoRaise(true);
     headerLayout->addWidget(title);
     headerLayout->addWidget(m_summaryLabel, 1);
-    headerLayout->addWidget(m_neuralPreviewButton);
     headerLayout->addWidget(m_webPreviewButton);
     headerLayout->addWidget(m_refreshButton);
     layout->addWidget(header);
@@ -1235,11 +1249,9 @@ GraphWidget::GraphWidget(QWidget* parent)
     layout->addWidget(m_emptyLabel, 1);
 
     connect(m_refreshButton, &QToolButton::clicked,
-            this, [this] { refresh(m_currentPath); });
+            this, [this] { emit refreshRequested(m_currentPath); });
     connect(m_webPreviewButton, &QToolButton::clicked,
             this, &GraphWidget::webPreviewRequested);
-    connect(m_neuralPreviewButton, &QToolButton::clicked,
-            this, &GraphWidget::neuralPreviewRequested);
     rebuildScene();
 }
 
@@ -1250,12 +1262,37 @@ void GraphWidget::setRootPaths(const QStringList& rootPaths)
 
 void GraphWidget::refresh(const QString& currentPath)
 {
-    if (!currentPath.isEmpty()) {
-        m_currentPath = currentPath;
-    }
-    m_snapshot = Builder::build(
-        m_rootPaths, m_currentPath, 2, 80);
+    const QString requestedPath = currentPath.isEmpty()
+        ? m_currentPath : currentPath;
+    applySnapshot(
+        Builder::build(
+            m_rootPaths, requestedPath, 2, 80),
+        requestedPath);
+}
+
+void GraphWidget::applySnapshot(
+    const Snapshot& snapshot,
+    const QString& currentPath)
+{
+    m_currentPath = currentPath;
+    m_snapshot = snapshot;
+    m_loading = false;
+    m_refreshButton->setEnabled(true);
     rebuildScene();
+}
+
+void GraphWidget::setLoading(bool loading)
+{
+    if (m_loading == loading) {
+        return;
+    }
+    m_loading = loading;
+    m_refreshButton->setEnabled(!loading);
+    if (!loading) {
+        return;
+    }
+    m_summaryLabel->setText(tr("正在扫描笔记关系..."));
+    updateEmptyState();
 }
 
 Snapshot GraphWidget::snapshot() const
@@ -1405,11 +1442,13 @@ void GraphWidget::rebuildScene()
     updateEmptyState();
     const int visibleNodes = m_snapshot.nodes.size();
     const int visibleEdges = m_snapshot.edges.size();
-    m_summaryLabel->setText(
-        tr("已扫描 %1 个笔记 · 当前显示 %2 个节点、%3 条关系")
-            .arg(m_snapshot.scannedNotes)
-            .arg(visibleNodes)
-            .arg(visibleEdges));
+    if (!m_loading) {
+        m_summaryLabel->setText(
+            tr("已扫描 %1 个笔记 · 当前显示 %2 个节点、%3 条关系")
+                .arg(m_snapshot.scannedNotes)
+                .arg(visibleNodes)
+                .arg(visibleEdges));
+    }
     const QRectF contentBounds =
         scene->itemsBoundingRect();
     if (!contentBounds.isEmpty()) {
@@ -1430,7 +1469,16 @@ void GraphWidget::rebuildScene()
 
 void GraphWidget::updateEmptyState()
 {
+    if (m_loading) {
+        m_emptyLabel->setText(tr("正在扫描笔记关系..."));
+        m_emptyLabel->show();
+        m_view->hide();
+        return;
+    }
     const bool empty = m_snapshot.nodes.isEmpty();
+    m_emptyLabel->setText(
+        tr("当前笔记暂无可显示的关系。\n"
+           "使用 [[笔记名]] 或 Markdown 相对链接建立关联。"));
     m_emptyLabel->setVisible(empty);
     m_view->setVisible(!empty);
 }

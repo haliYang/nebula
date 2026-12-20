@@ -113,7 +113,7 @@ Markdown 通过 `MarkdownRuntime` 加载 `md4c-html` 渲染插件。插件只输
 HTML，Qt/QML/WebEngine 显示层保持不变。设置
 `NEBULA_DISABLE_MARKDOWN_PLUGINS` 可强制使用内置 md4c。
 
-关系图谱的 Canvas 与神经网络 Web 视图通过 `relationship-graph-web` 插件按需
+关系图谱的 Canvas Web 视图通过 `relationship-graph-web` 插件按需
 加载；原生 Qt 图谱和关系扫描仍由 `Nebula::RelationshipGraph` 提供。插件不
 存在、加载失败或设置 `NEBULA_DISABLE_RELATIONSHIP_GRAPH_PLUGINS` 时自动回退
 原生视图。Web 页面与视频位于插件资源目录，不嵌入主程序 EXE。

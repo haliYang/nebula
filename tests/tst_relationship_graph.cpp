@@ -35,6 +35,7 @@ private slots:
     void resolvesWikiLinkTargets();
     void parsesAndResolvesMarkdownLinks();
     void buildsTwoHopNeighborhood();
+    void cancelsGraphConstruction();
     void activatesGraphNode();
     void dragsOnlyTheSelectedNode();
     void pansCanvasFromEmptyArea();
@@ -206,6 +207,33 @@ void RelationshipGraphTest::buildsTwoHopNeighborhood()
         [](const Nebula::RelationshipGraph::Node& node) {
             return node.title == QStringLiteral("Epsilon");
         }));
+}
+
+void RelationshipGraphTest::cancelsGraphConstruction()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = directory.filePath(
+        QStringLiteral("notes"));
+    QVERIFY(QDir().mkpath(root));
+    writeFile(
+        QDir(root).filePath(QStringLiteral("alpha.md")),
+        "# Alpha\n\n[[Beta]]\n");
+    writeFile(
+        QDir(root).filePath(QStringLiteral("beta.md")),
+        "# Beta\n");
+
+    int checks = 0;
+    const auto snapshot =
+        Nebula::RelationshipGraph::Builder::build(
+            {root},
+            QDir(root).filePath(QStringLiteral("alpha.md")),
+            2,
+            80,
+            [&checks] { return ++checks >= 2; });
+    QVERIFY(checks >= 2);
+    QVERIFY(snapshot.nodes.isEmpty());
+    QCOMPARE(snapshot.scannedNotes, 0);
 }
 
 void RelationshipGraphTest::activatesGraphNode()

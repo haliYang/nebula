@@ -59,41 +59,8 @@
       background: var(--lp-scrollbar-hover);
       background-clip: padding-box;
     }
-    #toolbar {
-      height: 42px;
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 5px 10px;
-      background: var(--lp-surface);
-      border-bottom: 1px solid var(--lp-border);
-      user-select: none;
-    }
-    #toolbar .label {
-      margin-right: auto;
-      color: var(--lp-muted);
-      font-size: 12px;
-    }
-    #toolbar button {
-      min-width: 28px;
-      height: 28px;
-      padding: 0 7px;
-      border: 0;
-      border-radius: 5px;
-      background: transparent;
-      color: var(--lp-text);
-      font: 13px/1 var(--lp-sans);
-      cursor: pointer;
-    }
-    #toolbar button:hover {
-      background: rgba(127, 180, 255, .16);
-    }
-    #toolbar button:focus-visible {
-      outline: 1px solid var(--lp-accent);
-      outline-offset: 1px;
-    }
     #editor {
-      height: calc(100% - 42px);
+      height: 100%;
     }
     #live-error {
       position: fixed;
@@ -230,10 +197,53 @@
       padding-top: .5em;
       color: transparent;
     }
+    .cm-lp-highlight {
+      border-radius: 3px;
+      background: rgba(255, 211, 105, .26);
+      color: var(--lp-text);
+      padding: 1px 2px;
+    }
+    .cm-lp-inline-math {
+      display: inline-block;
+      padding: 0 2px;
+      color: var(--lp-accent);
+      vertical-align: baseline;
+    }
+    .cm-lp-footnote {
+      color: var(--lp-accent);
+      font-size: .76em;
+      font-weight: 700;
+      padding: 0 1px;
+    }
+    .cm-lp-footnote-definition {
+      border-left: 2px solid var(--lp-border);
+      color: var(--lp-muted);
+      padding-left: 12px !important;
+    }
+    .cm-lp-admonition {
+      border-left-color: var(--lp-accent);
+    }
+    .cm-lp-admonition-label {
+      color: var(--lp-accent);
+      font-weight: 700;
+    }
+    .cm-lp-admonition-warning,
+    .cm-lp-admonition-caution {
+      border-left-color: #f2b84b;
+    }
+    .cm-lp-admonition-warning .cm-lp-admonition-label,
+    .cm-lp-admonition-caution .cm-lp-admonition-label {
+      color: #f2b84b;
+    }
     .cm-lp-image-widget {
       display: flex;
       justify-content: center;
       padding: 10px 0;
+    }
+    .cm-lp-image-widget.cm-lp-image-inline {
+      display: inline-flex;
+      padding: 0 2px;
+      vertical-align: middle;
     }
     .cm-lp-image-widget img {
       display: block;
@@ -242,6 +252,13 @@
       border-radius: 8px;
       border: 1px solid var(--lp-border);
       object-fit: contain;
+    }
+    .cm-lp-image-widget.cm-lp-image-inline img {
+      max-width: min(100%, 320px);
+      max-height: 1.8em;
+      border: 0;
+      border-radius: 3px;
+      vertical-align: middle;
     }
     .cm-lp-table-widget {
       padding: 12px 0;
@@ -283,6 +300,102 @@
       white-space: pre-wrap;
       font-family: var(--lp-mono);
     }
+    .cm-lp-code-widget {
+      margin: 12px 0;
+      overflow: hidden;
+      border: 1px solid var(--lp-border);
+      border-radius: 7px;
+      background: var(--lp-code);
+      color: var(--lp-code-text);
+      font-family: var(--lp-mono);
+    }
+    .cm-lp-code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 30px;
+      padding: 3px 8px 3px 12px;
+      border-bottom: 1px solid var(--lp-border);
+      color: var(--lp-muted);
+      font: 12px/1.4 var(--lp-sans);
+    }
+    .cm-lp-code-header button {
+      padding: 2px 8px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--lp-accent);
+      cursor: pointer;
+    }
+    .cm-lp-code-header button:hover {
+      background: rgba(127, 180, 255, .14);
+    }
+    .cm-lp-code-widget pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow: auto;
+      white-space: pre;
+      tab-size: 4;
+    }
+    .cm-lp-code-widget code {
+      font: inherit;
+      color: inherit;
+      background: transparent;
+    }
+    .hljs-comment, .hljs-quote { color: var(--lp-muted); font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-literal { color: #c678dd; }
+    .hljs-string, .hljs-doctag, .hljs-regexp { color: #98c379; }
+    .hljs-number, .hljs-symbol, .hljs-bullet { color: #d19a66; }
+    .hljs-title, .hljs-section, .hljs-function { color: #61afef; }
+    .hljs-type, .hljs-built_in, .hljs-class .hljs-title { color: #e5c07b; }
+    .hljs-attr, .hljs-attribute, .hljs-variable { color: #e06c75; }
+    .cm-lp-table-widget code {
+      padding: 1px 3px;
+      border-radius: 3px;
+      background: var(--lp-code);
+      color: var(--lp-code-text);
+      font-family: var(--lp-mono);
+    }
+    .cm-lp-table-widget mark {
+      border-radius: 2px;
+      background: rgba(255, 211, 105, .26);
+      color: var(--lp-text);
+    }
+    .cm-lp-image-lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 36px;
+      background: rgba(5, 8, 12, .86);
+      backdrop-filter: blur(5px);
+      cursor: zoom-out;
+    }
+    .cm-lp-image-lightbox img {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 8px;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+      cursor: default;
+    }
+    .cm-lp-image-lightbox button {
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      width: 34px;
+      height: 34px;
+      border: 1px solid rgba(255, 255, 255, .24);
+      border-radius: 50%;
+      background: rgba(16, 20, 27, .82);
+      color: #fff;
+      font-size: 22px;
+      line-height: 30px;
+      cursor: pointer;
+    }
     .cm-lp-token-code { color: var(--lp-code-text); }
     .cm-lp-token-meta { color: #e06c75; }
     .cm-lp-token-muted { color: var(--lp-muted); }
@@ -312,7 +425,7 @@
       z-index: 1;
       display: none;
     }
-    #toolbar, #editor, #live-error {
+    #editor, #live-error {
       position: relative;
       z-index: 2;
     }
@@ -321,21 +434,6 @@
 <body>
   <img id="theme-background" alt="">
   <div id="theme-background-tint"></div>
-  <div id="toolbar">
-    <span class="label" id="live-status">实时预览编辑 · 正在初始化</span>
-    <button type="button" data-live-command="heading" data-heading="1"
-            title="一级标题">H1</button>
-    <button type="button" data-live-command="heading" data-heading="2"
-            title="二级标题">H2</button>
-    <button type="button" data-live-command="bold" title="粗体">B</button>
-    <button type="button" data-live-command="italic" title="斜体">I</button>
-    <button type="button" data-live-command="strike" title="删除线">S</button>
-    <button type="button" data-live-command="inlineCode" title="行内代码">&lt;/&gt;</button>
-    <button type="button" data-live-command="link" title="链接">Link</button>
-    <button type="button" data-live-command="quote" title="引用">Quote</button>
-    <button type="button" data-live-command="bulletList" title="无序列表">List</button>
-    <button type="button" data-live-command="codeBlock" title="代码块">Code</button>
-  </div>
   <div id="editor"></div>
   <div id="live-error"></div>
   <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
@@ -368,6 +466,7 @@
     }
   </script>
   <script src="qrc:///webvendor/mermaid/mermaid.min.js"></script>
+  <script src="qrc:///webvendor/highlight.min.js"></script>
   <script src="qrc:///webvendor/codemirror/nebula-live-preview.js"></script>
   <script>
     function showLiveError(message) {

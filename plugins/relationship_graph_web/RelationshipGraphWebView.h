@@ -33,18 +33,21 @@ protected:
 
 private:
     void loadCanvasPage();
-    void loadNeuralPage();
     void applyGraphData();
+    void applyThemeData();
+    void setPageActive(bool active);
 
     QWebEngineView* m_web = nullptr;
     QLabel* m_summary = nullptr;
     QToolButton* m_backButton = nullptr;
     QToolButton* m_canvasButton = nullptr;
-    QToolButton* m_neuralButton = nullptr;
     QString m_canvasTemplate;
     QJsonObject m_pendingGraph;
     QJsonObject m_pendingTheme;
+    QJsonObject m_loadedGraph;
+    QJsonObject m_loadedTheme;
     bool m_pageLoaded = false;
+    bool m_pageLoading = false;
     int m_applyAttempt = 0;
-    int m_viewMode = 2;
+    int m_viewMode = 1;
 };

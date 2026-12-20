@@ -15,10 +15,12 @@
 FormattingToolBar::FormattingToolBar(
     MarkdownEditorCommands* commands,
     std::function<QString()> currentFilePath,
-    QWidget* parent)
+    QWidget* parent,
+    CommandHandler commandHandler)
     : QToolBar(parent)
     , m_commands(commands)
     , m_currentFilePath(std::move(currentFilePath))
+    , m_commandHandler(std::move(commandHandler))
 {
     setObjectName(QStringLiteral("SourceFormatToolBar"));
     setMovable(false);
@@ -33,11 +35,16 @@ FormattingToolBar::FormattingToolBar(
     m_undoAction->setEnabled(m_commands && m_commands->canUndo());
     bindIcon(m_undoAction,
              QStringLiteral("ic_fluent_arrow_undo_20_regular"));
-    connect(m_undoAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::undo);
+    connect(m_undoAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::Undo);
+    });
     connect(
         m_commands, &MarkdownEditorCommands::undoAvailableChanged,
-        m_undoAction, &QAction::setEnabled);
+        this, [this](bool available) {
+            if (!m_liveHistoryState) {
+                m_undoAction->setEnabled(available);
+            }
+        });
 
     m_redoAction = new QAction(tr("重做"), this);
     m_redoAction->setObjectName(QStringLiteral("RedoAction"));
@@ -45,11 +52,16 @@ FormattingToolBar::FormattingToolBar(
     m_redoAction->setEnabled(m_commands && m_commands->canRedo());
     bindIcon(m_redoAction,
              QStringLiteral("ic_fluent_arrow_redo_20_regular"));
-    connect(m_redoAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::redo);
+    connect(m_redoAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::Redo);
+    });
     connect(
         m_commands, &MarkdownEditorCommands::redoAvailableChanged,
-        m_redoAction, &QAction::setEnabled);
+        this, [this](bool available) {
+            if (!m_liveHistoryState) {
+                m_redoAction->setEnabled(available);
+            }
+        });
 
     addAction(m_undoAction);
     addAction(m_redoAction);
@@ -62,9 +74,7 @@ FormattingToolBar::FormattingToolBar(
     boldFont.setBold(true);
     m_boldAction->setFont(boldFont);
     connect(m_boldAction, &QAction::triggered, this, [this] {
-        m_commands->wrapSelection(
-            QStringLiteral("**"), QStringLiteral("**"),
-            tr("粗体文字"));
+        dispatch(FormattingCommand::Bold);
     });
     bindIcon(m_boldAction,
              QStringLiteral("ic_fluent_text_bold_20_regular"));
@@ -76,9 +86,7 @@ FormattingToolBar::FormattingToolBar(
     italicFont.setItalic(true);
     m_italicAction->setFont(italicFont);
     connect(m_italicAction, &QAction::triggered, this, [this] {
-        m_commands->wrapSelection(
-            QStringLiteral("*"), QStringLiteral("*"),
-            tr("斜体文字"));
+        dispatch(FormattingCommand::Italic);
     });
     bindIcon(m_italicAction,
              QStringLiteral("ic_fluent_text_italic_20_regular"));
@@ -89,9 +97,7 @@ FormattingToolBar::FormattingToolBar(
     strikeFont.setStrikeOut(true);
     m_strikeAction->setFont(strikeFont);
     connect(m_strikeAction, &QAction::triggered, this, [this] {
-        m_commands->wrapSelection(
-            QStringLiteral("~~"), QStringLiteral("~~"),
-            tr("删除文字"));
+        dispatch(FormattingCommand::Strike);
     });
     bindIcon(m_strikeAction,
              QStringLiteral("ic_fluent_text_strikethrough_20_regular"));
@@ -101,9 +107,7 @@ FormattingToolBar::FormattingToolBar(
     m_inlineCodeAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft));
     connect(m_inlineCodeAction, &QAction::triggered, this, [this] {
-        m_commands->wrapSelection(
-            QStringLiteral("`"), QStringLiteral("`"),
-            QStringLiteral("code"));
+        dispatch(FormattingCommand::InlineCode);
     });
     bindIcon(m_inlineCodeAction,
              QStringLiteral("ic_fluent_code_20_regular"));
@@ -115,8 +119,9 @@ FormattingToolBar::FormattingToolBar(
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
     bindIcon(m_highlightAction,
              QStringLiteral("ic_fluent_highlight_20_regular"));
-    connect(m_highlightAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::applyHighlight);
+    connect(m_highlightAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::Highlight);
+    });
 
     addAction(m_boldAction);
     addAction(m_italicAction);
@@ -130,8 +135,9 @@ FormattingToolBar::FormattingToolBar(
         tr("链接"), tr("插入链接 (Ctrl+K)"),
         QStringLiteral("ic_fluent_link_20_regular"));
     m_linkAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
-    connect(m_linkAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::insertLink);
+    connect(m_linkAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::Link);
+    });
 
     m_wikiLinkAction = addIconAction(
         tr("双链"),
@@ -140,8 +146,9 @@ FormattingToolBar::FormattingToolBar(
             "ic_fluent_arrow_bidirectional_left_right_20_regular"));
     m_wikiLinkAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K));
-    connect(m_wikiLinkAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::insertWikiLink);
+    connect(m_wikiLinkAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::WikiLink);
+    });
 
     m_imageAction = addIconAction(
         tr("图片"), tr("插入本地图片 (Ctrl+Shift+I)"),
@@ -149,8 +156,7 @@ FormattingToolBar::FormattingToolBar(
     m_imageAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     connect(m_imageAction, &QAction::triggered, this, [this] {
-        m_commands->insertImage(
-            m_currentFilePath ? m_currentFilePath() : QString());
+        dispatch(FormattingCommand::Image);
     });
 
     addSeparator();
@@ -161,9 +167,7 @@ FormattingToolBar::FormattingToolBar(
             QStringLiteral("ic_fluent_text_header_%1_20_regular")
                 .arg(level));
         connect(action, &QAction::triggered, this, [this, level] {
-            m_commands->applyLinePrefix(
-                QString(level, QLatin1Char('#'))
-                + QLatin1Char(' '));
+            dispatch(FormattingCommand::Heading, level);
         });
         action->setShortcut(
             QKeySequence(Qt::CTRL | (Qt::Key_0 + level)));
@@ -173,45 +177,48 @@ FormattingToolBar::FormattingToolBar(
         tr("引用"), tr("引用"),
         QStringLiteral("ic_fluent_text_quote_20_regular"));
     connect(m_quoteAction, &QAction::triggered, this, [this] {
-        m_commands->applyLinePrefix(QStringLiteral("> "));
+        dispatch(FormattingCommand::Quote);
     });
     m_bulletAction = addIconAction(
         tr("无序列表"), tr("无序列表"),
         QStringLiteral("ic_fluent_text_bullet_list_ltr_20_regular"));
     connect(m_bulletAction, &QAction::triggered, this, [this] {
-        m_commands->applyLinePrefix(QStringLiteral("- "));
+        dispatch(FormattingCommand::BulletList);
     });
     m_bulletAction->setShortcut(
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8));
     m_orderedAction = addIconAction(
         tr("有序列表"), tr("有序列表"),
         QStringLiteral("ic_fluent_text_number_list_ltr_20_regular"));
-    connect(m_orderedAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::applyNumberedList);
+    connect(m_orderedAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::OrderedList);
+    });
     m_taskAction = addIconAction(
         tr("任务列表"), tr("任务列表"),
         QStringLiteral("ic_fluent_task_list_ltr_20_regular"));
     connect(m_taskAction, &QAction::triggered, this, [this] {
-        m_commands->applyLinePrefix(QStringLiteral("- [ ] "));
+        dispatch(FormattingCommand::TaskList);
     });
 
     addSeparator();
     m_codeBlockAction = addIconAction(
         tr("代码块"), tr("代码块"),
         QStringLiteral("ic_fluent_code_20_regular"));
-    connect(m_codeBlockAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::insertCodeBlock);
+    connect(m_codeBlockAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::CodeBlock);
+    });
     m_tableAction = addIconAction(
         tr("插入表格"), tr("插入表格"),
         QStringLiteral("ic_fluent_table_20_regular"));
-    connect(m_tableAction, &QAction::triggered,
-            m_commands, &MarkdownEditorCommands::insertTable);
+    connect(m_tableAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::Table);
+    });
     m_ruleAction = addIconAction(
         tr("插入分隔线"), tr("插入分隔线"),
         QStringLiteral("ic_fluent_line_horizontal_1_20_regular"));
-    connect(m_ruleAction, &QAction::triggered,
-            m_commands,
-            &MarkdownEditorCommands::insertHorizontalRule);
+    connect(m_ruleAction, &QAction::triggered, this, [this] {
+        dispatch(FormattingCommand::HorizontalRule);
+    });
 
     addSeparator();
     m_aiDocumentAction = addIconAction(
@@ -221,7 +228,114 @@ FormattingToolBar::FormattingToolBar(
         QStringLiteral("DocumentSkillAction"));
     connect(
         m_aiDocumentAction, &QAction::triggered,
-        this, &FormattingToolBar::aiDocumentRequested);
+        this, [this] {
+            dispatch(FormattingCommand::AiDocument);
+        });
+}
+
+void FormattingToolBar::dispatch(
+    FormattingCommand command,
+    const QVariant& argument)
+{
+    if (m_commandHandler
+        && m_commandHandler(command, argument)) {
+        return;
+    }
+    if (command == FormattingCommand::AiDocument) {
+        emit aiDocumentRequested();
+        return;
+    }
+    if (!m_commands) {
+        return;
+    }
+    switch (command) {
+    case FormattingCommand::Undo:
+        m_commands->undo();
+        break;
+    case FormattingCommand::Redo:
+        m_commands->redo();
+        break;
+    case FormattingCommand::Bold:
+        m_commands->wrapSelection(
+            QStringLiteral("**"), QStringLiteral("**"),
+            tr("粗体文字"));
+        break;
+    case FormattingCommand::Italic:
+        m_commands->wrapSelection(
+            QStringLiteral("*"), QStringLiteral("*"),
+            tr("斜体文字"));
+        break;
+    case FormattingCommand::Strike:
+        m_commands->wrapSelection(
+            QStringLiteral("~~"), QStringLiteral("~~"),
+            tr("删除文字"));
+        break;
+    case FormattingCommand::InlineCode:
+        m_commands->wrapSelection(
+            QStringLiteral("`"), QStringLiteral("`"),
+            QStringLiteral("code"));
+        break;
+    case FormattingCommand::Highlight:
+        m_commands->applyHighlight();
+        break;
+    case FormattingCommand::Link:
+        m_commands->insertLink();
+        break;
+    case FormattingCommand::WikiLink:
+        m_commands->insertWikiLink();
+        break;
+    case FormattingCommand::Image:
+        m_commands->insertImage(
+            m_currentFilePath ? m_currentFilePath() : QString());
+        break;
+    case FormattingCommand::Heading: {
+        const int level = qBound(1, argument.toInt(), 6);
+        m_commands->applyLinePrefix(
+            QString(level, QLatin1Char('#'))
+                + QLatin1Char(' '));
+        break;
+    }
+    case FormattingCommand::Quote:
+        m_commands->applyLinePrefix(QStringLiteral("> "));
+        break;
+    case FormattingCommand::BulletList:
+        m_commands->applyLinePrefix(QStringLiteral("- "));
+        break;
+    case FormattingCommand::OrderedList:
+        m_commands->applyNumberedList();
+        break;
+    case FormattingCommand::TaskList:
+        m_commands->applyLinePrefix(QStringLiteral("- [ ] "));
+        break;
+    case FormattingCommand::CodeBlock:
+        m_commands->insertCodeBlock();
+        break;
+    case FormattingCommand::Table:
+        m_commands->insertTable();
+        break;
+    case FormattingCommand::HorizontalRule:
+        m_commands->insertHorizontalRule();
+        break;
+    case FormattingCommand::AiDocument:
+        break;
+    }
+}
+
+void FormattingToolBar::setLiveHistoryState(
+    bool canUndo, bool canRedo)
+{
+    m_liveHistoryState = true;
+    m_undoAction->setEnabled(canUndo);
+    m_redoAction->setEnabled(canRedo);
+}
+
+void FormattingToolBar::restoreSourceHistoryState()
+{
+    m_liveHistoryState = false;
+    m_undoAction->setEnabled(
+        m_commands && m_commands->canUndo());
+    m_redoAction->setEnabled(
+        m_commands && m_commands->canRedo());
 }
 
 void FormattingToolBar::setSaveAction(QAction* action)

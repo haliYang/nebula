@@ -238,6 +238,8 @@ if(BUILD_TESTING)
         apps/markdown_editor/extensions/ExtensionBridge.cpp
         apps/markdown_editor/extensions/ExtensionMarketPage.cpp
         apps/markdown_editor/extensions/WebExtensionPage.cpp
+        apps/markdown_editor/graph/RelationshipGraphPageController.cpp
+        apps/markdown_editor/graph/RelationshipGraphPageController.h
         apps/markdown_editor/HeadingTreeWidget.cpp
         apps/markdown_editor/MarkdownHighlighter.cpp
         apps/markdown_editor/MarkdownTextEdit.cpp
@@ -263,6 +265,8 @@ if(BUILD_TESTING)
         apps/markdown_editor/ui/FormattingToolBar.cpp
         apps/markdown_editor/ui/ClosableListWidget.cpp
         apps/markdown_editor/ui/DockChrome.h
+        apps/markdown_editor/ui/DockVisibilityAnimator.cpp
+        apps/markdown_editor/ui/DockVisibilityAnimator.h
         apps/markdown_editor/webengine_suite/WebEngineSuiteLoader.cpp
     )
     target_include_directories(

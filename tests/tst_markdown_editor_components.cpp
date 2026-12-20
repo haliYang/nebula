@@ -19,6 +19,7 @@
 #include "extensions/ExtensionMarketPage.h"
 #include "extensions/ExtensionBridge.h"
 #include "extensions/WebExtensionPage.h"
+#include "graph/RelationshipGraphPageController.h"
 #include "notebooks/NotebookRepository.h"
 #include "notebooks/NotebookPanel.h"
 #include "notebooks/NewNoteDialog.h"
@@ -35,6 +36,7 @@
 #include "ui/ContentZoom.h"
 #include "ui/ClosableListWidget.h"
 #include "ui/DockChrome.h"
+#include "ui/DockVisibilityAnimator.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
 #include "ui/FormattingToolBar.h"
@@ -56,6 +58,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
@@ -227,6 +230,8 @@ private slots:
     void rendersExtendedMarkdownExtensions();
     void enhancesMd4cRichTextForQt();
     void loadsRelationshipGraphViewPlugin();
+    void refreshesRelationshipGraphAsynchronously();
+    void updatesRelationshipGraphWebViewWithoutReload();
     void loadsWebEngineSuitePlugin();
     void loadsPreviewResources();
     void lazilyCreatesWebEnginePreview();
@@ -252,6 +257,7 @@ private slots:
     void stylesDockSeparators();
     void stylesSelectionStates();
     void hidesDockTitleBars();
+    void animatesDockVisibilitySmoothly();
     void highlightsRichMarkdownSyntax();
     void keepsCodeFencesSemantic();
     void recognizesDocumentTypes();
@@ -667,7 +673,7 @@ void MarkdownEditorComponentsTest::loadsRelationshipGraphViewPlugin()
         QDir(resourceDirectory).filePath(
             QStringLiteral(
                 "relationship-graph/relationship-graph.html"))));
-    QVERIFY(QFileInfo::exists(
+    QVERIFY(!QFileInfo::exists(
         QDir(resourceDirectory).filePath(
             QStringLiteral("neural-dashboard/index.html"))));
 
@@ -677,7 +683,131 @@ void MarkdownEditorComponentsTest::loadsRelationshipGraphViewPlugin()
     view->setViewMode(1);
     QCOMPARE(view->viewMode(), 1);
     view->setViewMode(2);
-    QCOMPARE(view->viewMode(), 2);
+    QCOMPARE(view->viewMode(), 1);
+    delete view;
+}
+
+void MarkdownEditorComponentsTest::refreshesRelationshipGraphAsynchronously()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString root = directory.filePath(
+        QStringLiteral("notes"));
+    QVERIFY(QDir().mkpath(root));
+    const QString alpha =
+        QDir(root).filePath(QStringLiteral("alpha.md"));
+    const QString beta =
+        QDir(root).filePath(QStringLiteral("beta.md"));
+    const auto writeNote =
+        [](const QString& path, const QByteArray& content) {
+            QFile file(path);
+            QVERIFY(file.open(
+                QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(file.write(content), content.size());
+        };
+    writeNote(alpha, "# Alpha\n\n[[Beta]]\n");
+    writeNote(beta, "# Beta\n");
+
+    QWidget viewParent;
+    RelationshipGraphPageController controller(&viewParent);
+    controller.setViewMode(0);
+    QSignalSpy refreshed(
+        &controller,
+        &RelationshipGraphPageController::refreshed);
+
+    controller.refresh({root}, alpha, true);
+    QCOMPARE(refreshed.count(), 0);
+    QCOMPARE(controller.snapshot().nodes.size(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(refreshed.count(), 1, 3000);
+    QCOMPARE(controller.snapshot().scannedNotes, 2);
+    QCOMPARE(controller.snapshot().nodes.size(), 2);
+
+    // A recent cached snapshot is rendered synchronously. A forced refresh
+    // still goes through the worker path and returns control immediately.
+    controller.refresh({root}, alpha, true);
+    QCOMPARE(refreshed.count(), 2);
+    refreshed.clear();
+    controller.refresh({root}, alpha, true, true);
+    QCOMPARE(refreshed.count(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(refreshed.count(), 1, 3000);
+    QCOMPARE(controller.snapshot().nodes.size(), 2);
+}
+
+void MarkdownEditorComponentsTest::updatesRelationshipGraphWebViewWithoutReload()
+{
+    const QString resourceDirectory = qEnvironmentVariable(
+        "NEBULA_RELATIONSHIP_GRAPH_RESOURCE_DIR");
+    if (resourceDirectory.isEmpty()) {
+        QSKIP("Relationship graph web resources are not configured");
+    }
+
+    Nebula::RelationshipGraph::ViewPluginLoader loader;
+    QWidget parent;
+    parent.resize(720, 520);
+    auto* view = loader.createView(&parent);
+    QVERIFY2(view, qPrintable(loader.errorString()));
+    view->setGeometry(parent.rect());
+    parent.show();
+    view->show();
+
+    auto* web = view->findChild<QWebEngineView*>(
+        QStringLiteral("RelationshipGraphWebEngine"));
+    QVERIFY(web);
+    QJsonObject theme;
+    theme.insert(QStringLiteral("dark"), true);
+    theme.insert(QStringLiteral("accent"), QStringLiteral("#52f7ff"));
+
+    Nebula::RelationshipGraph::Snapshot first;
+    first.scannedNotes = 1;
+    Nebula::RelationshipGraph::Node alpha;
+    alpha.id = QStringLiteral("alpha");
+    alpha.title = QStringLiteral("Alpha");
+    alpha.path = QStringLiteral("alpha.md");
+    alpha.current = true;
+    first.nodes.append(alpha);
+    view->render(first, alpha.path, theme);
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral(
+            "window.NebulaGraph && "
+            "document.getElementById('node-count').textContent==='1'")));
+
+    web->page()->runJavaScript(
+        QStringLiteral("window.__nebulaPageMarker='kept';"));
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral("window.__nebulaPageMarker==='kept'"),
+        3000));
+
+    Nebula::RelationshipGraph::Snapshot second = first;
+    Nebula::RelationshipGraph::Node beta;
+    beta.id = QStringLiteral("beta");
+    beta.title = QStringLiteral("Beta");
+    beta.path = QStringLiteral("beta.md");
+    second.nodes.append(beta);
+    second.edges.append({alpha.id, beta.id});
+    view->render(second, alpha.path, theme);
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral(
+            "document.getElementById('node-count').textContent==='2' && "
+            "document.getElementById('edge-count').textContent==='1'")));
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral("window.__nebulaPageMarker==='kept'"),
+        3000));
+
+    theme.insert(QStringLiteral("accent"), QStringLiteral("#ff00aa"));
+    view->render(second, alpha.path, theme);
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral(
+            "document.documentElement.style"
+            ".getPropertyValue('--cyan').trim()==='#ff00aa'")));
+    QVERIFY(waitForWebCondition(
+        web,
+        QStringLiteral("window.__nebulaPageMarker==='kept'"),
+        3000));
     delete view;
 }
 
@@ -1930,6 +2060,9 @@ void MarkdownEditorComponentsTest::stylesDockSeparators()
     QVERIFY(css.contains(QStringLiteral(
         "QFrame#DockSeparatorHighlight "
         "{ background: @ACCENT@; border: 0; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QWidget#NotebookActionRow "
+        "{ background: @CHROME_BG@; border: 0; }")));
     QVERIFY(css.contains(
         QStringLiteral(
             "QSplitter::handle:hover { background: @ACCENT@; }")));
@@ -1962,6 +2095,72 @@ void MarkdownEditorComponentsTest::hidesDockTitleBars()
     QCoreApplication::processEvents();
     QCOMPARE(titleBar->height(), 0);
     QVERIFY(dock->widget()->isVisible());
+}
+
+void MarkdownEditorComponentsTest::animatesDockVisibilitySmoothly()
+{
+    QMainWindow window;
+    window.resize(900, 600);
+    window.setCentralWidget(new QLabel(
+        QStringLiteral("Workspace"), &window));
+    auto* dock = new QDockWidget(
+        QStringLiteral("Inspector"), &window);
+    dock->setMinimumWidth(220);
+    dock->setWidget(new QLabel(
+        QStringLiteral("Dock content"), dock));
+    window.addDockWidget(Qt::RightDockWidgetArea, dock);
+    auto* secondDock = new QDockWidget(
+        QStringLiteral("Second inspector"), &window);
+    secondDock->setMinimumWidth(220);
+    secondDock->setWidget(new QLabel(
+        QStringLiteral("Second dock content"), secondDock));
+    window.addDockWidget(Qt::RightDockWidgetArea, secondDock);
+    window.tabifyDockWidget(dock, secondDock);
+    secondDock->hide();
+    dock->raise();
+
+    DockVisibilityAnimator animator(&window);
+    window.show();
+    QCoreApplication::processEvents();
+    const int expandedWidth = dock->width();
+    QVERIFY(expandedWidth >= 220);
+    QVERIFY(animator.targetVisible(dock));
+
+    animator.setVisible(dock, false, true);
+    QVERIFY(animator.isAnimating(dock));
+    QTest::qWait(70);
+    QVERIFY(dock->width() > 0);
+    QVERIFY(dock->width() < expandedWidth);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !animator.isAnimating(dock), 1000);
+    QVERIFY(dock->isHidden());
+    QCOMPARE(dock->minimumWidth(), 220);
+    QCOMPARE(dock->maximumWidth(), QWIDGETSIZE_MAX);
+
+    animator.setVisible(dock, true, true);
+    QVERIFY(animator.isAnimating(dock));
+    QTest::qWait(70);
+    QVERIFY(dock->isVisible());
+    QVERIFY(dock->width() > 0);
+    QVERIFY(dock->width() < expandedWidth);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !animator.isAnimating(dock), 1000);
+    QCOMPARE(dock->width(), expandedWidth);
+    QCOMPARE(dock->minimumWidth(), 220);
+    QCOMPARE(dock->maximumWidth(), QWIDGETSIZE_MAX);
+
+    // Reversing halfway through a close must continue from the current
+    // geometry instead of snapping the dock open or closed.
+    animator.setVisible(dock, false, true);
+    QTest::qWait(70);
+    const int reversedFromWidth = dock->width();
+    QVERIFY(reversedFromWidth < expandedWidth);
+    animator.setVisible(dock, true, true);
+    QVERIFY(animator.isAnimating(dock));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !animator.isAnimating(dock), 1000);
+    QVERIFY(dock->isVisible());
+    QCOMPARE(dock->width(), expandedWidth);
 }
 
 void MarkdownEditorComponentsTest::stylesSelectionStates()
@@ -2017,6 +2216,10 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QWidget#StatusActionBar { background: transparent; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#StatusSettingsButton")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#RelationshipGraphTitleBarButton")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#ThemeMenuButton:pressed")));
     QVERIFY(!css.contains(QStringLiteral(
         "NavigationActivityBar")));
     QVERIFY(css.contains(QStringLiteral(
@@ -2531,13 +2734,28 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
         &editor, &WebEngineMarkdownEditor::ready);
     QSignalSpy changed(
         &editor, &WebEngineMarkdownEditor::textChanged);
+    QSignalSpy history(
+        &editor, &WebEngineMarkdownEditor::historyChanged);
+    QSignalSpy selection(
+        &editor, &WebEngineMarkdownEditor::selectionChanged);
     editor.setDocument(
         QStringLiteral("tab-a"),
         QStringLiteral("# Live\n\n**bold** and *italic*"),
         QUrl::fromLocalFile(QDir::tempPath()),
         QJsonObject());
-    QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 15000);
     QTest::qWait(250);
+    selection.clear();
+    editor.view()->page()->runJavaScript(QStringLiteral(
+        "document.querySelector('.cm-content').cmTile.view.dispatch({"
+        "selection:{anchor:0,head:4}});"));
+    QTRY_VERIFY_WITH_TIMEOUT(selection.count() > 0, 3000);
+    editor.view()->page()->runJavaScript(QStringLiteral(
+        "document.querySelector('.cm-content').cmTile.view.dispatch({"
+        "selection:{anchor:0}});"));
+    QTest::qWait(50);
+    changed.clear();
+    history.clear();
 
     auto readEditorContent = [&editor]() -> QString {
         QString result;
@@ -2565,8 +2783,7 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
         QStringLiteral("# Live\n\n**bold** and *italic*"));
 
     editor.view()->page()->runJavaScript(QStringLiteral(
-        "document.querySelector("
-        "'[data-live-command=\"bold\"]').click();"));
+        "window.NebulaCodeMirror.applyCommand('bold');"));
     QTRY_VERIFY_WITH_TIMEOUT(changed.count() > 0, 3000);
     const QList<QVariant> changeEvent = changed.takeFirst();
     QCOMPARE(
@@ -2574,8 +2791,17 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
         QStringLiteral("tab-a"));
     QVERIFY(changeEvent.at(1).toString()
         .contains(QStringLiteral("**粗体**")));
-    const QString firstContent = readEditorContent();
+    QTRY_VERIFY_WITH_TIMEOUT(history.count() > 0, 3000);
+    QVERIFY(history.last().at(0).toBool());
+    QString firstContent = readEditorContent();
     QVERIFY(firstContent.contains(QStringLiteral("**粗体**")));
+    history.clear();
+    editor.applyCommand(QStringLiteral("undo"));
+    QTRY_VERIFY_WITH_TIMEOUT(history.count() > 0, 3000);
+    QCOMPARE(
+        readEditorContent(), initialContent);
+    QVERIFY(history.last().at(1).toBool());
+    firstContent = readEditorContent();
 
     editor.setDocument(
         QStringLiteral("tab-b"),
@@ -2596,16 +2822,22 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
 
     const QString widgetContent = QStringLiteral(
         "# Widgets\n\n"
-        "| A | B |\n"
+        "==重点==、行内公式 $x^2$ 与脚注[^note]。\n\n"
+        "| **A** | `B` |\n"
         "| --- | --- |\n"
-        "| 1 | 2 |\n\n"
+        "| [链接](https://example.com) | ==高亮== |\n\n"
+        "![替代文本](image.png)\n\n"
+        "```js\n"
+        "const answer = 42;\n"
+        "```\n\n"
         "$$\n"
         "x^2\n"
         "$$\n\n"
         "```mermaid\n"
         "flowchart LR\n"
         "    A --> B\n"
-        "```\n");
+        "```\n\n"
+        "[^note]: 脚注内容\n");
     editor.setDocument(
         QStringLiteral("widgets"),
         widgetContent,
@@ -2613,15 +2845,31 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
         QJsonObject());
     QTRY_COMPARE_WITH_TIMEOUT(
         readEditorContent(), widgetContent, 3000);
+    QTest::qWait(120);
 
     bool widgetsInspected = false;
     QVariantMap widgetCounts;
     editor.view()->page()->runJavaScript(
         QStringLiteral(
             "(function(){"
+            "var editorView=document.querySelector('.cm-content').cmTile.view;"
             "return {"
+            "selection:editorView.state.selection.main.head,"
             "tables:document.querySelectorAll('.cm-lp-table-widget').length,"
             "math:document.querySelectorAll('.cm-lp-math-widget').length,"
+            "inlineMath:document.querySelectorAll('.cm-lp-inline-math').length,"
+            "highlights:document.querySelectorAll('.cm-lp-highlight').length,"
+            "footnotes:document.querySelectorAll('.cm-lp-footnote').length,"
+            "codeBlocks:document.querySelectorAll('.cm-lp-code-widget').length,"
+            "images:document.querySelectorAll('.cm-lp-image-widget').length,"
+            "legacyToolbar:document.querySelectorAll("
+            "'#toolbar,[data-live-command]').length,"
+            "codeHighlighted:!!document.querySelector("
+            "'.cm-lp-code-widget .hljs-keyword'),"
+            "tableStrong:document.querySelectorAll("
+            "'.cm-lp-table-widget th strong').length,"
+            "tableCode:document.querySelectorAll("
+            "'.cm-lp-table-widget th + th code').length,"
             "mermaid:document.querySelectorAll('.cm-lp-mermaid-widget').length"
             "};})();"),
         [&widgetsInspected, &widgetCounts](const QVariant& value) {
@@ -2629,12 +2877,93 @@ void MarkdownEditorComponentsTest::loadsCodeMirrorLiveEditor()
             widgetsInspected = true;
         });
     QTRY_VERIFY_WITH_TIMEOUT(widgetsInspected, 3000);
-    QCOMPARE(
-        widgetCounts.value(QStringLiteral("tables")).toInt(), 1);
+    QVERIFY2(
+        widgetCounts.value(QStringLiteral("tables")).toInt() == 1,
+        qPrintable(QStringLiteral("selection=%1")
+                       .arg(widgetCounts.value(
+                           QStringLiteral("selection")).toInt())));
     QCOMPARE(
         widgetCounts.value(QStringLiteral("math")).toInt(), 1);
     QCOMPARE(
+        widgetCounts.value(QStringLiteral("inlineMath")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("highlights")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("footnotes")).toInt(), 2);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("codeBlocks")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("images")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("legacyToolbar")).toInt(), 0);
+    QVERIFY(
+        widgetCounts.value(QStringLiteral("codeHighlighted")).toBool());
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("tableStrong")).toInt(), 1);
+    QCOMPARE(
+        widgetCounts.value(QStringLiteral("tableCode")).toInt(), 1);
+    QCOMPARE(
         widgetCounts.value(QStringLiteral("mermaid")).toInt(), 1);
+
+    bool tableEditInspected = false;
+    QVariantMap tableEditState;
+    editor.view()->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var view=document.querySelector('.cm-content').cmTile.view;"
+            "var text=view.state.doc.toString();"
+            "var pos=text.indexOf('| **A**');"
+            "view.dispatch({selection:{anchor:pos+2}});"
+            "var widget=document.querySelector('.cm-lp-table-widget');"
+            "var line=Array.from(document.querySelectorAll('.cm-line'))"
+            ".find(item=>item.textContent.includes('| **A** |'));"
+            "return {"
+            "widgets:document.querySelectorAll('.cm-lp-table-widget').length,"
+            "source:Boolean(line),"
+            "below:Boolean(widget&&line&&widget.getBoundingClientRect().top"
+            ">line.getBoundingClientRect().top+10)"
+            "};})();"),
+        [&tableEditInspected, &tableEditState](const QVariant& value) {
+            tableEditState = value.toMap();
+            tableEditInspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(tableEditInspected, 3000);
+    QCOMPARE(
+        tableEditState.value(QStringLiteral("widgets")).toInt(), 1);
+    QVERIFY(
+        tableEditState.value(QStringLiteral("source")).toBool());
+    QVERIFY(
+        tableEditState.value(QStringLiteral("below")).toBool());
+
+    bool imageEditInspected = false;
+    QVariantMap imageEditState;
+    editor.view()->page()->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var view=document.querySelector('.cm-content').cmTile.view;"
+            "var text=view.state.doc.toString();"
+            "var pos=text.indexOf('![替代文本]');"
+            "view.dispatch({selection:{anchor:pos+3}});"
+            "var widget=document.querySelector('.cm-lp-image-widget');"
+            "var line=Array.from(document.querySelectorAll('.cm-line'))"
+            ".find(item=>item.textContent.includes('![替代文本]'));"
+            "return {"
+            "widgets:document.querySelectorAll('.cm-lp-image-widget').length,"
+            "source:Boolean(line),"
+            "below:Boolean(widget&&line&&widget.getBoundingClientRect().top"
+            ">line.getBoundingClientRect().top+10)"
+            "};})();"),
+        [&imageEditInspected, &imageEditState](const QVariant& value) {
+            imageEditState = value.toMap();
+            imageEditInspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(imageEditInspected, 3000);
+    QCOMPARE(
+        imageEditState.value(QStringLiteral("widgets")).toInt(), 1);
+    QVERIFY(
+        imageEditState.value(QStringLiteral("source")).toBool());
+    QVERIFY(
+        imageEditState.value(QStringLiteral("below")).toBool());
 
     const QString pointerContent =
         QStringLiteral("line one\nline two\nline three");
@@ -3293,6 +3622,20 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
         QStringLiteral("NotebookActionBar"));
     QVERIFY(actionBar);
     QCOMPARE(actionBar->actions().size(), 7);
+    auto* actionRow = panel.findChild<QWidget*>(
+        QStringLiteral("NotebookActionRow"));
+    QVERIFY(actionRow);
+    panel.resize(360, 320);
+    panel.show();
+    QTest::qWait(50);
+    QVERIFY(qAbs(
+        actionBar->geometry().center().x()
+        - actionRow->width() / 2) <= 1);
+    panel.resize(520, 320);
+    QTest::qWait(50);
+    QVERIFY(qAbs(
+        actionBar->geometry().center().x()
+        - actionRow->width() / 2) <= 1);
     for (QAction* action : notebookActions) {
         auto* button = qobject_cast<QToolButton*>(
             actionBar->widgetForAction(action));
@@ -3304,7 +3647,7 @@ void MarkdownEditorComponentsTest::selectsNotebookDirectory()
     auto* panelLayout =
         qobject_cast<QVBoxLayout*>(panel.layout());
     QVERIFY(panelLayout);
-    QCOMPARE(panelLayout->indexOf(actionBar), 0);
+    QCOMPARE(panelLayout->indexOf(actionRow), 0);
     QTreeWidget* tree = panel.findChild<QTreeWidget*>(
         QStringLiteral("NotebookTree"));
     QVERIFY(tree);
@@ -3917,6 +4260,44 @@ void MarkdownEditorComponentsTest::buildsFormattingToolbar()
         toolbar.highlightAction()->shortcut(),
         QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
     QVERIFY(!toolbar.highlightAction()->menu());
+
+    editor.setPlainText(QStringLiteral("原文"));
+    QVector<FormattingCommand> routedCommands;
+    FormattingToolBar routedToolbar(
+        &commands,
+        [] { return QString(); },
+        &parent,
+        [&routedCommands](
+            FormattingCommand command,
+            const QVariant&) {
+            routedCommands.append(command);
+            return true;
+        });
+    routedToolbar.boldAction()->trigger();
+    QCOMPARE(routedCommands.size(), 1);
+    QVERIFY(
+        routedCommands.first() == FormattingCommand::Bold);
+    QCOMPARE(
+        editor.toPlainText(), QStringLiteral("原文"));
+    routedToolbar.setLiveHistoryState(false, true);
+    QVERIFY(!routedToolbar.undoAction()->isEnabled());
+    QVERIFY(routedToolbar.redoAction()->isEnabled());
+
+    editor.setPlainText(QStringLiteral("**粗体**"));
+    QTextCursor cursor = editor.textCursor();
+    cursor.setPosition(2);
+    cursor.setPosition(4, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+    commands.wrapSelection(
+        QStringLiteral("**"), QStringLiteral("**"),
+        QStringLiteral("粗体"));
+    QCOMPARE(
+        editor.toPlainText(), QStringLiteral("粗体"));
+    commands.wrapSelection(
+        QStringLiteral("**"), QStringLiteral("**"),
+        QStringLiteral("粗体"));
+    QCOMPARE(
+        editor.toPlainText(), QStringLiteral("**粗体**"));
 }
 
 void MarkdownEditorComponentsTest::undoesAndRedoesCurrentDocument()

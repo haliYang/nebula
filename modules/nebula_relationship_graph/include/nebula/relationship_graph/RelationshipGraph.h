@@ -7,6 +7,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QToolButton;
 
@@ -83,12 +85,17 @@ struct Snapshot
 class Builder final
 {
 public:
-    static Snapshot scan(const QStringList& rootPaths);
+    using CancelPredicate = std::function<bool()>;
+
+    static Snapshot scan(
+        const QStringList& rootPaths,
+        const CancelPredicate& cancelled = CancelPredicate());
     static Snapshot build(
         const QStringList& rootPaths,
         const QString& currentPath,
         int maxDepth = 2,
-        int maxNodes = 80);
+        int maxNodes = 80,
+        const CancelPredicate& cancelled = CancelPredicate());
 };
 
 class GraphView;
@@ -102,12 +109,16 @@ public:
 
     void setRootPaths(const QStringList& rootPaths);
     void refresh(const QString& currentPath = QString());
+    void applySnapshot(
+        const Snapshot& snapshot,
+        const QString& currentPath);
+    void setLoading(bool loading);
     Snapshot snapshot() const;
 
 signals:
     void noteActivated(const QString& path);
     void webPreviewRequested();
-    void neuralPreviewRequested();
+    void refreshRequested(const QString& currentPath);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -130,7 +141,7 @@ private:
     QLabel* m_emptyLabel = nullptr;
     QToolButton* m_refreshButton = nullptr;
     QToolButton* m_webPreviewButton = nullptr;
-    QToolButton* m_neuralPreviewButton = nullptr;
+    bool m_loading = false;
 };
 
 } // namespace Nebula::RelationshipGraph

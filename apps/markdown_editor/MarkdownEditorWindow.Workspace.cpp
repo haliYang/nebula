@@ -18,6 +18,7 @@
 #include "notebooks/NotebookPanel.h"
 #include "preview/PreviewCoordinator.h"
 #include "search/SearchPanel.h"
+#include "settings/EditorSettingsDialog.h"
 
 #include <nebula/markdown/MarkdownRuntime.h>
 #include <nebula/extensions/ExtensionRuntime.h>
@@ -187,75 +188,77 @@ int MarkdownEditorWindow::ensureAiConversationTab(
     return aiTabIndex;
 }
 
-int MarkdownEditorWindow::ensureSettingsTab(bool activate)
+void MarkdownEditorWindow::showEditorSettings()
 {
-    int settingsIndex = m_documentWorkspace->indexOfType(
-        DocumentTabType::Settings);
-
-    if (!m_settingsPage && m_workspaceLayout) {
-        m_aiConfig = SharedAiConfig::load();
-        m_settingsPage = new SettingsDialog(
-            m_aiConfig, m_workspaceLayout->parentWidget());
-        m_settingsPage->setObjectName(QStringLiteral("InlineSettingsPage"));
-        m_settingsPage->setEmbeddedMode(true);
-        m_settingsPage->hide();
-        m_workspaceLayout->addWidget(m_settingsPage, 0, 0, 2, 1);
-
-        auto closeSettingsTab = [this] {
-            const int index = m_documentWorkspace->indexOfType(
-                DocumentTabType::Settings);
-            if (index < 0) {
-                return;
+    if (m_editorSettingsDialog) {
+        m_editorSettingsDialog->show();
+        m_editorSettingsDialog->raise();
+        m_editorSettingsDialog->activateWindow();
+        return;
+    }
+    if (!m_deferredServicesInitialized) {
+        initializeDeferredServices();
+    }
+    m_aiConfig = SharedAiConfig::load();
+    auto* dialog = new EditorSettingsDialog(
+        m_aiConfig, m_updateService,
+        m_skillRuntime, m_extensionRuntime, m_mcpRuntime,
+        this);
+    m_editorSettingsDialog = dialog;
+    connect(
+        dialog, &EditorSettingsDialog::themeRequested,
+        this, &MarkdownEditorWindow::selectTheme);
+    connect(
+        dialog, &EditorSettingsDialog::statusMessage,
+        this, [this](const QString& message, int timeout) {
+            statusBar()->showMessage(message, timeout);
+        });
+    connect(
+        dialog, &EditorSettingsDialog::extensionOpenRequested,
+        this, [this](const QString& id) {
+            openWebExtension(id);
+        });
+    connect(
+        dialog, &EditorSettingsDialog::updateInstallRequested,
+        this, &MarkdownEditorWindow::installPreparedUpdate);
+    connect(
+        dialog, &EditorSettingsDialog::settingsChanged,
+        this, [this](const AppConfig& config) {
+            const bool languageChanged =
+                AppLanguage::normalizePreference(
+                    config.interfaceLanguage)
+                != AppLanguage::normalizePreference(
+                    m_aiConfig.interfaceLanguage);
+            const bool rendererChanged =
+                config.markdownRenderer
+                != m_aiConfig.markdownRenderer;
+            SharedAiConfig::save(config);
+            m_aiConfig = SharedAiConfig::load();
+            m_conversationController->setConfig(m_aiConfig);
+            if (languageChanged) {
+                applyTheme();
+                refreshThemeChoices();
             }
-            if (index != m_documentWorkspace->currentIndex()) {
-                m_documentTabsController->selectTab(index);
+            if (rendererChanged) {
+                applyRenderBackend(
+                    MarkdownRenderer::backendFromId(
+                        m_aiConfig.markdownRenderer));
             }
-            closeDocumentTab(index);
-        };
-        connect(m_settingsPage, &SettingsDialog::embeddedCanceled,
-                this, [closeSettingsTab] {
-                    closeSettingsTab();
-                });
-        connect(m_settingsPage, &SettingsDialog::embeddedAccepted,
-                this, [this, closeSettingsTab] {
-                    const AppConfig config = m_settingsPage->config();
-                    const bool languageChanged =
-                        AppLanguage::normalizePreference(
-                            config.interfaceLanguage)
-                        != AppLanguage::normalizePreference(
-                            m_aiConfig.interfaceLanguage);
-                    SharedAiConfig::save(config);
-                    m_aiConfig = SharedAiConfig::load();
-                    m_conversationController->setConfig(m_aiConfig);
-                    closeSettingsTab();
-                    applyTheme();
-                    refreshThemeChoices();
-                    applyRenderBackend(
-                        MarkdownRenderer::backendFromId(
-                            m_aiConfig.markdownRenderer));
-                    statusBar()->showMessage(
-                        languageChanged
-                            ? tr("语言已保存，重新启动程序后生效。")
-                            : tr("设置已保存"),
-                        languageChanged ? 5000 : 2500);
-                });
-    }
-
-    if (settingsIndex < 0) {
-        settingsIndex = addDocumentTab(
-            QString(), QString(), tr("设置"), false,
-            DocumentTabType::Settings);
-    }
-    if (activate) {
-        m_documentTabsController->selectTab(settingsIndex);
-    }
-    return settingsIndex;
+            if (languageChanged) {
+                statusBar()->showMessage(
+                    tr("语言已保存，重新启动程序后生效。"),
+                    5000);
+            }
+        });
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 }
 
 int MarkdownEditorWindow::ensureRelationshipGraphTab(bool activate)
 {
-    if (!m_deferredServicesInitialized) {
-        initializeDeferredServices();
+    if (!m_notebooksLoaded) {
+        loadNotebooks();
     }
     int graphIndex = m_documentWorkspace->indexOfType(
         DocumentTabType::RelationshipGraph);
@@ -919,8 +922,7 @@ void MarkdownEditorWindow::applySkillToCurrentDocument()
             : QUrl::fromLocalFile(
                   QFileInfo(tab->filePath).absolutePath()
                   + QLatin1Char('/')));
-    m_documentSkillDock->show();
-    m_documentSkillDock->raise();
+    showRightDock(m_documentSkillDock, true);
     statusBar()->showMessage(
         tr("已在右侧打开润色停靠窗。"), 2500);
 }
@@ -1118,6 +1120,10 @@ void MarkdownEditorWindow::sendAiMessage()
 
 void MarkdownEditorWindow::loadNotebooks()
 {
+    if (m_notebooksLoaded) {
+        return;
+    }
+    m_notebooksLoaded = true;
     StartupTrace::mark(QStringLiteral("notebooks.load.begin"));
     QString error;
     if (!m_notebookRepository.load(tr("我的笔记"), &error)

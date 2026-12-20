@@ -42,8 +42,11 @@ class AiExtensionsPage;
 class DocumentSkillPanel;
 class McpToolBridge;
 class DocumentTabsController;
+class DockVisibilityAnimator;
 class WindowChromeController;
 class FormattingToolBar;
+enum class FormattingCommand;
+class EditorSettingsDialog;
 class EditorViewActions;
 class MarkdownEditorCommands;
 class MarkdownPreviewBridge;
@@ -160,6 +163,7 @@ private:
         bool backlink);
     void setLeftNavigationVisible(bool visible);
     void activateLeftNavigationDock(QDockWidget* dock);
+    void showRightDock(QDockWidget* dock, bool visible);
     void syncLeftNavigationAction();
     void setRightDocksVisible(bool visible);
     void syncRightDockAction();
@@ -226,7 +230,7 @@ private:
     int ensureAiConversationTab(
         bool activate,
         const QString& conversationId = QString());
-    int ensureSettingsTab(bool activate);
+    void showEditorSettings();
     int ensureRelationshipGraphTab(bool activate);
     int ensureAiExtensionsTab(bool activate);
     int openWebExtension(
@@ -300,6 +304,9 @@ private:
     void syncLiveEditorFromSource();
     void handleLiveEditorText(
         const QString& stateId, const QString& text);
+    bool handleLiveFormattingCommand(
+        FormattingCommand command, const QVariant& argument);
+    void syncLiveSelectionToSource();
 
     void newDocument();
     bool saveDocument();
@@ -331,6 +338,9 @@ private:
     QSplitter* m_splitter = nullptr;
     PreviewCoordinator* m_previewCoordinator = nullptr;
     LiveEditorController* m_liveEditor = nullptr;
+    int m_liveSelectionAnchor = 0;
+    int m_liveSelectionHead = 0;
+    bool m_liveSizeFallbackPending = false;
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
     QMenu* m_renderModeMenu = nullptr;
@@ -369,6 +379,7 @@ private:
     QDockWidget* m_notebookDock = nullptr;
     QDockWidget* m_searchDock = nullptr;
     QDockWidget* m_aiDock = nullptr;
+    DockVisibilityAnimator* m_dockAnimator = nullptr;
     QFrame* m_dockSeparatorHighlight = nullptr;
     QWidget* m_statusActionBar = nullptr;
     QPointer<QDockWidget> m_activeRightDock;
@@ -395,6 +406,7 @@ private:
     QGridLayout* m_workspaceLayout = nullptr;
     QWidget* m_emptyWorkspacePage = nullptr;
     SettingsDialog* m_settingsPage = nullptr;
+    QPointer<EditorSettingsDialog> m_editorSettingsDialog;
     RelationshipGraphPageController* m_relationshipGraphPage = nullptr;
     QString m_relationshipGraphSourcePath;
     Nebula::Skills::Runtime* m_skillRuntime = nullptr;
@@ -439,9 +451,9 @@ private:
     bool m_startupPresentationComplete = false;
     bool m_largePreviewPlaceholderShown = false;
     bool m_largeOutlinePlaceholderShown = false;
-    bool m_changingRightDockGroup = false;
     bool m_darkTheme = true;
     bool m_themeSwitching = false;
     bool m_deferredServicesInitialized = false;
+    bool m_notebooksLoaded = false;
     bool m_updateRestartPending = false;
 };

@@ -325,6 +325,8 @@ add_executable(nebula_markdown_editor
     ai/SharedAiConfig.h
     update/VersionManagerDialog.cpp
     update/VersionManagerDialog.h
+    settings/EditorSettingsDialog.cpp
+    settings/EditorSettingsDialog.h
     document/DocumentSessionStore.cpp
     document/DocumentSessionStore.h
     document/DocumentDropTarget.cpp
@@ -384,6 +386,8 @@ add_executable(nebula_markdown_editor
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
     ui/DockChrome.h
+    ui/DockVisibilityAnimator.cpp
+    ui/DockVisibilityAnimator.h
     ui/EditorThemeStyle.cpp
     ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp
@@ -636,10 +640,9 @@ if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/resources/relationship-graph"
             "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/relationship-graph"
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/neural-dashboard"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/resources/neural-dashboard"
+        COMMAND ${CMAKE_COMMAND} -E remove_directory
+            "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/relationship-graph/media"
+        COMMAND ${CMAKE_COMMAND} -E remove_directory
             "$<TARGET_FILE_DIR:nebula_markdown_editor>/plugins/relationship_graph/resources/neural-dashboard"
         COMMENT "Bundling the optional relationship graph web views plugin"
     )
@@ -765,6 +768,8 @@ source_group("Markdown Editor" FILES
     ui/ClosableListWidget.cpp
     ui/ClosableListWidget.h
     ui/DockChrome.h
+    ui/DockVisibilityAnimator.cpp
+    ui/DockVisibilityAnimator.h
     ui/EditorThemeStyle.cpp
     ui/EditorThemeStyle.h
     ui/EditorViewActions.cpp

@@ -2,6 +2,7 @@
 
 #include <QToolBar>
 #include <QHash>
+#include <QVariant>
 #include <QVector>
 
 #include <functional>
@@ -9,18 +10,46 @@
 class MarkdownEditorCommands;
 class QAction;
 
+enum class FormattingCommand {
+    Undo,
+    Redo,
+    Bold,
+    Italic,
+    Strike,
+    InlineCode,
+    Highlight,
+    Link,
+    WikiLink,
+    Image,
+    Heading,
+    Quote,
+    BulletList,
+    OrderedList,
+    TaskList,
+    CodeBlock,
+    Table,
+    HorizontalRule,
+    AiDocument
+};
+
 class FormattingToolBar final : public QToolBar
 {
     Q_OBJECT
 
 public:
+    using CommandHandler = std::function<bool(
+        FormattingCommand, const QVariant&)>;
+
     FormattingToolBar(
         MarkdownEditorCommands* commands,
         std::function<QString()> currentFilePath,
-        QWidget* parent = nullptr);
+        QWidget* parent = nullptr,
+        CommandHandler commandHandler = {});
 
     void setSaveAction(QAction* action);
     void refreshIcons();
+    void setLiveHistoryState(bool canUndo, bool canRedo);
+    void restoreSourceHistoryState();
 
     QAction* boldAction() const;
     QAction* undoAction() const;
@@ -46,6 +75,9 @@ signals:
     void aiDocumentRequested();
 
 private:
+    void dispatch(
+        FormattingCommand command,
+        const QVariant& argument = {});
     QAction* addIconAction(
         const QString& text,
         const QString& toolTip,
@@ -54,6 +86,8 @@ private:
 
     MarkdownEditorCommands* m_commands = nullptr;
     std::function<QString()> m_currentFilePath;
+    CommandHandler m_commandHandler;
+    bool m_liveHistoryState = false;
     QAction* m_saveAction = nullptr;
     QAction* m_undoAction = nullptr;
     QAction* m_redoAction = nullptr;

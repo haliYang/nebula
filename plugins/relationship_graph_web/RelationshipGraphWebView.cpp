@@ -138,16 +138,9 @@ RelationshipGraphWebView::RelationshipGraphWebView(
     m_canvasButton->setText(tr("炫彩图谱"));
     m_canvasButton->setToolTip(tr("切换到早期 WebEngine Canvas 图谱"));
     m_canvasButton->setAutoRaise(true);
-    m_neuralButton = new QToolButton(header);
-    m_neuralButton->setObjectName(
-        QStringLiteral("RelationshipGraphNeuralMode"));
-    m_neuralButton->setText(tr("神经网络"));
-    m_neuralButton->setToolTip(tr("切换到完整 React 神经网络场景"));
-    m_neuralButton->setAutoRaise(true);
     headerLayout->addWidget(title);
     headerLayout->addWidget(m_summary, 1);
     headerLayout->addWidget(m_canvasButton);
-    headerLayout->addWidget(m_neuralButton);
     headerLayout->addWidget(m_backButton);
     layout->addWidget(header);
 
@@ -173,15 +166,19 @@ RelationshipGraphWebView::RelationshipGraphWebView(
             this, &RelationshipGraphWebView::nativeViewRequested);
     connect(m_canvasButton, &QToolButton::clicked,
             this, &RelationshipGraphWebView::canvasViewRequested);
-    connect(m_neuralButton, &QToolButton::clicked,
-            this, &RelationshipGraphWebView::neuralViewRequested);
     connect(m_web, &QWebEngineView::loadFinished,
             this, [this](bool ok) {
                 m_pageLoaded = ok;
-                m_applyAttempt = 0;
-                if (ok) {
-                    applyGraphData();
+                m_pageLoading = false;
+                if (!ok) {
+                    return;
                 }
+                if (m_pendingGraph != m_loadedGraph) {
+                    applyGraphData();
+                } else if (m_pendingTheme != m_loadedTheme) {
+                    applyThemeData();
+                }
+                setPageActive(isVisible());
             });
     const QString resourceRoot = relationshipGraphResourceRoot();
     QFile canvasFile(QDir(resourceRoot).filePath(
@@ -195,21 +192,17 @@ RelationshipGraphWebView::RelationshipGraphWebView(
 
 void RelationshipGraphWebView::setViewMode(int mode)
 {
-    mode = qBound(1, mode, 2);
-    if (m_viewMode == mode && m_pageLoaded) {
+    Q_UNUSED(mode);
+    if (m_viewMode == 1 && m_pageLoaded) {
         return;
     }
-    m_viewMode = mode;
-    if (mode == 1) {
-        loadCanvasPage();
-    } else {
-        loadNeuralPage();
-    }
+    m_viewMode = 1;
+    loadCanvasPage();
 }
 
 int RelationshipGraphWebView::viewMode() const
 {
-    return m_viewMode;
+    return 1;
 }
 
 void RelationshipGraphWebView::render(
@@ -254,59 +247,33 @@ void RelationshipGraphWebView::render(
             .arg(snapshot.edges.size()));
     m_pendingGraph = payload;
     m_pendingTheme = theme;
-    if (!m_pageLoaded && isVisible()) {
-        if (m_viewMode == 1) {
+    if (!isVisible()) {
+        return;
+    }
+    if (!m_pageLoaded) {
+        if (!m_pageLoading) {
             loadCanvasPage();
-        } else {
-            loadNeuralPage();
         }
         return;
     }
-    if (m_viewMode == 1) {
-        loadCanvasPage();
-    } else {
+    if (m_pendingGraph != m_loadedGraph) {
         applyGraphData();
+    } else if (m_pendingTheme != m_loadedTheme) {
+        applyThemeData();
     }
-}
-
-void RelationshipGraphWebView::applyGraphData()
-{
-    if (m_viewMode != 2
-        || !m_pageLoaded || !m_web
-        || m_pendingGraph.isEmpty()) {
-        return;
-    }
-    const QString graphJson = safeJsonForScript(
-        QJsonDocument(m_pendingGraph).toJson(
-            QJsonDocument::Compact));
-    const QString themeJson = safeJsonForScript(
-        QJsonDocument(m_pendingTheme).toJson(
-            QJsonDocument::Compact));
-    const QString script = QStringLiteral(
-        "(()=>{"
-        "if(!window.NebulaGraph)return false;"
-        "window.NebulaGraph.setData(%1,%2);"
-        "return true;"
-        "})();")
-        .arg(graphJson, themeJson);
-    m_web->page()->runJavaScript(
-        script, [this](const QVariant& result) {
-            if (!result.toBool() && m_applyAttempt++ < 100) {
-                QTimer::singleShot(
-                    100, this,
-                    &RelationshipGraphWebView::applyGraphData);
-            }
-        });
 }
 
 void RelationshipGraphWebView::loadCanvasPage()
 {
-    m_pageLoaded = false;
-    m_applyAttempt = 0;
     if (!m_web || m_canvasTemplate.isEmpty()
-        || m_pendingGraph.isEmpty()) {
+        || m_pendingGraph.isEmpty() || m_pageLoading) {
         return;
     }
+    m_pageLoaded = false;
+    m_pageLoading = true;
+    m_applyAttempt = 0;
+    m_loadedGraph = m_pendingGraph;
+    m_loadedTheme = m_pendingTheme;
     QString document = m_canvasTemplate;
     document.replace(
         QStringLiteral("__NEBULA_GRAPH_DATA__"),
@@ -325,15 +292,92 @@ void RelationshipGraphWebView::loadCanvasPage()
                 QStringLiteral("relationship-graph/"))));
 }
 
-void RelationshipGraphWebView::loadNeuralPage()
+void RelationshipGraphWebView::applyGraphData()
 {
-    m_pageLoaded = false;
-    m_applyAttempt = 0;
-    if (m_web) {
-        m_web->setUrl(QUrl::fromLocalFile(QDir(
-            relationshipGraphResourceRoot()).filePath(
-                QStringLiteral("neural-dashboard/index.html"))));
+    if (!m_pageLoaded || m_pageLoading || !m_web
+        || m_pendingGraph.isEmpty()) {
+        return;
     }
+    const QJsonObject graph = m_pendingGraph;
+    const QJsonObject theme = m_pendingTheme;
+    const QString script = QStringLiteral(
+        "(()=>{"
+        "if(!window.NebulaGraph)return false;"
+        "window.NebulaGraph.setData(%1,%2);"
+        "return true;"
+        "})();")
+        .arg(
+            safeJsonForScript(
+                QJsonDocument(graph).toJson(
+                    QJsonDocument::Compact)),
+            safeJsonForScript(
+                QJsonDocument(theme).toJson(
+                    QJsonDocument::Compact)));
+    m_web->page()->runJavaScript(
+        script, [this, graph, theme](const QVariant& result) {
+            if (!result.toBool()) {
+                if (m_applyAttempt++ < 20) {
+                    QTimer::singleShot(
+                        30, this,
+                        &RelationshipGraphWebView::applyGraphData);
+                }
+                return;
+            }
+            m_applyAttempt = 0;
+            m_loadedGraph = graph;
+            m_loadedTheme = theme;
+            if (m_pendingGraph != m_loadedGraph) {
+                applyGraphData();
+            } else if (m_pendingTheme != m_loadedTheme) {
+                applyThemeData();
+            }
+        });
+}
+
+void RelationshipGraphWebView::applyThemeData()
+{
+    if (!m_pageLoaded || m_pageLoading || !m_web) {
+        return;
+    }
+    const QJsonObject theme = m_pendingTheme;
+    const QString script = QStringLiteral(
+        "(()=>{"
+        "if(!window.NebulaGraph)return false;"
+        "window.NebulaGraph.setTheme(%1);"
+        "return true;"
+        "})();")
+        .arg(safeJsonForScript(
+            QJsonDocument(theme).toJson(
+                QJsonDocument::Compact)));
+    m_web->page()->runJavaScript(
+        script, [this, theme](const QVariant& result) {
+            if (!result.toBool()) {
+                if (m_applyAttempt++ < 20) {
+                    QTimer::singleShot(
+                        30, this,
+                        &RelationshipGraphWebView::applyThemeData);
+                }
+                return;
+            }
+            m_applyAttempt = 0;
+            m_loadedTheme = theme;
+            if (m_pendingTheme != m_loadedTheme) {
+                applyThemeData();
+            }
+        });
+}
+
+void RelationshipGraphWebView::setPageActive(bool active)
+{
+    if (!m_pageLoaded || !m_web) {
+        return;
+    }
+    m_web->page()->runJavaScript(
+        QStringLiteral(
+            "window.NebulaGraph&&window.NebulaGraph.setActive(%1);")
+            .arg(active
+                     ? QStringLiteral("true")
+                     : QStringLiteral("false")));
 }
 
 void RelationshipGraphWebView::showEvent(QShowEvent* event)
@@ -341,25 +385,29 @@ void RelationshipGraphWebView::showEvent(QShowEvent* event)
     QWidget::showEvent(event);
     setAttribute(Qt::WA_DontShowOnScreen, false);
     if (!m_pageLoaded) {
-        if (m_viewMode == 1) {
+        if (!m_pageLoading) {
             loadCanvasPage();
-        } else {
-            loadNeuralPage();
         }
+    } else if (m_pendingGraph != m_loadedGraph) {
+        applyGraphData();
+    } else if (m_pendingTheme != m_loadedTheme) {
+        applyThemeData();
     }
     QTimer::singleShot(0, this, [this] {
-        if (!m_web) {
+        if (!m_web || !isVisible()) {
             return;
         }
         m_web->show();
         m_web->page()->runJavaScript(
             QStringLiteral(
                 "window.dispatchEvent(new Event('resize'));"));
+        setPageActive(true);
     });
 }
 
 void RelationshipGraphWebView::hideEvent(QHideEvent* event)
 {
+    setPageActive(false);
     setAttribute(Qt::WA_DontShowOnScreen, true);
     if (m_web) {
         m_web->hide();

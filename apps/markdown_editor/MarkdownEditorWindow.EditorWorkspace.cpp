@@ -2,6 +2,7 @@
 
 #include "HeadingTreeWidget.h"
 #include "MarkdownTextEdit.h"
+#include "document/DocumentLimits.h"
 #include "document/DocumentTabsController.h"
 #include "document/DocumentTypes.h"
 #include "document/StructuredSourceFormatter.h"
@@ -10,6 +11,7 @@
 #include "preview/PreviewThemeStyle.h"
 #include "ui/EditorThemeStyle.h"
 #include "ui/EditorViewActions.h"
+#include "ui/FormattingToolBar.h"
 
 #include <nebula/relationship_graph/RelationshipGraph.h>
 
@@ -18,8 +20,11 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QSettings>
 #include <QScrollBar>
 #include <QStandardPaths>
@@ -127,21 +132,27 @@ void MarkdownEditorWindow::insertClipboardImage(
         }
     }
 
-    QTextCursor cursor = m_editor->textCursor();
-    cursor.beginEditBlock();
-    const QString currentLine =
-        cursor.block().text().left(
-            cursor.positionInBlock()).trimmed();
-    if (!currentLine.isEmpty()) {
-        cursor.insertText(QStringLiteral("\n\n"));
+    const QString markdown =
+        QStringLiteral("![剪贴板图片](<%1>)")
+            .arg(markdownTarget);
+    if (m_layoutMode == LayoutMode::Live && m_liveEditor) {
+        m_liveEditor->applyCommand(
+            QStringLiteral("image"), markdown);
+    } else {
+        QTextCursor cursor = m_editor->textCursor();
+        cursor.beginEditBlock();
+        const QString currentLine =
+            cursor.block().text().left(
+                cursor.positionInBlock()).trimmed();
+        if (!currentLine.isEmpty()) {
+            cursor.insertText(QStringLiteral("\n\n"));
+        }
+        cursor.insertText(markdown + QStringLiteral("\n\n"));
+        cursor.endEditBlock();
+        m_editor->setTextCursor(cursor);
+        m_editor->setFocus();
+        schedulePreview();
     }
-    cursor.insertText(
-        QStringLiteral("![剪贴板图片](<%1>)\n\n")
-            .arg(markdownTarget));
-    cursor.endEditBlock();
-    m_editor->setTextCursor(cursor);
-    m_editor->setFocus();
-    schedulePreview();
     statusBar()->showMessage(
         usedCache
             ? tr("剪贴板图片已缓存并插入：%1")
@@ -236,6 +247,12 @@ void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
         m_editor->setFocus();
     }
     jumpPreviewToHeading(headingIndex, heading);
+    if (m_layoutMode == LayoutMode::Live
+        && ensureLiveEditor() && m_liveEditor) {
+        m_liveEditor->scrollToSourceLine(
+            line + 1, m_editor->blockCount());
+        m_liveEditor->focus();
+    }
     statusBar()->showMessage(
         tr("已定位到：%1").arg(heading), 1800);
 }
@@ -322,7 +339,7 @@ void MarkdownEditorWindow::handleLiveEditorText(
     const QSignalBlocker documentBlocker(tab->document);
     tab->document->setPlainText(text);
     tab->dirty = true;
-    tab->cursorPosition = text.size();
+    syncLiveSelectionToSource();
     if (tabIndex == m_documentWorkspace->currentIndex()) {
         m_documentWorkspace->setCurrentDirty(true);
         m_previewStale = true;
@@ -336,6 +353,169 @@ void MarkdownEditorWindow::handleLiveEditorText(
         && m_outlineTimer) {
         m_outlineTimer->start(350);
     }
+    if (m_layoutMode == LayoutMode::Live
+        && !m_liveSizeFallbackPending
+        && text.size()
+            > DocumentLimits::ChunkedLoadCharacters) {
+        m_liveSizeFallbackPending = true;
+        QTimer::singleShot(0, this, [this] {
+            if (m_layoutMode == LayoutMode::Live
+                && m_documentWorkspace->currentIndex() >= 0) {
+                const DocumentTab* current =
+                    m_documentWorkspace->at(
+                        m_documentWorkspace->currentIndex());
+                if (current && current->document
+                    && current->document->characterCount() - 1
+                        > DocumentLimits::ChunkedLoadCharacters) {
+                    applyLayoutMode(LayoutMode::Split);
+                    statusBar()->showMessage(
+                        tr("文档超过 50 万字符，已回退到分屏模式以保持流畅。"),
+                        5000);
+                }
+            }
+            m_liveSizeFallbackPending = false;
+        });
+    }
+}
+
+void MarkdownEditorWindow::syncLiveSelectionToSource()
+{
+    if (!m_editor || !m_documentWorkspace
+        || m_documentWorkspace->currentIndex() < 0) {
+        return;
+    }
+    DocumentTab* tab = m_documentWorkspace->at(
+        m_documentWorkspace->currentIndex());
+    if (!tab || !tab->document
+        || tab->type != DocumentTabType::Markdown) {
+        return;
+    }
+    const int maximum = qMax(
+        0, tab->document->characterCount() - 1);
+    const int anchor = qBound(
+        0, m_liveSelectionAnchor, maximum);
+    const int head = qBound(
+        0, m_liveSelectionHead, maximum);
+    QTextCursor cursor(tab->document);
+    cursor.setPosition(anchor);
+    cursor.setPosition(
+        head, QTextCursor::KeepAnchor);
+    const QSignalBlocker blocker(m_editor);
+    m_editor->setTextCursor(cursor);
+    tab->cursorPosition = head;
+}
+
+bool MarkdownEditorWindow::handleLiveFormattingCommand(
+    FormattingCommand command, const QVariant& argument)
+{
+    if (m_layoutMode != LayoutMode::Live || !m_liveEditor) {
+        return false;
+    }
+    const auto send = [this](
+                          const QString& name,
+                          const QVariant& value = QVariant()) {
+        m_liveEditor->applyCommand(name, value);
+        return true;
+    };
+    switch (command) {
+    case FormattingCommand::Undo:
+        return send(QStringLiteral("undo"));
+    case FormattingCommand::Redo:
+        return send(QStringLiteral("redo"));
+    case FormattingCommand::Bold:
+        return send(QStringLiteral("bold"));
+    case FormattingCommand::Italic:
+        return send(QStringLiteral("italic"));
+    case FormattingCommand::Strike:
+        return send(QStringLiteral("strike"));
+    case FormattingCommand::InlineCode:
+        return send(QStringLiteral("inlineCode"));
+    case FormattingCommand::Highlight:
+        return send(QStringLiteral("highlight"));
+    case FormattingCommand::Link: {
+        bool accepted = false;
+        const QString url = QInputDialog::getText(
+            this, tr("插入链接"), tr("链接地址："),
+            QLineEdit::Normal, QStringLiteral("https://"),
+            &accepted).trimmed();
+        if (accepted && !url.isEmpty()) {
+            send(QStringLiteral("link"), url);
+        }
+        return true;
+    }
+    case FormattingCommand::WikiLink: {
+        bool accepted = false;
+        const QString target = QInputDialog::getText(
+            this, tr("插入双链"),
+            tr("知识库笔记名称（可包含 #标题，使用 | 设置显示名）："),
+            QLineEdit::Normal, QString(), &accepted).trimmed();
+        if (accepted && !target.isEmpty()) {
+            send(QStringLiteral("wikiLink"), target);
+        }
+        return true;
+    }
+    case FormattingCommand::Image: {
+        const QString documentPath =
+            m_documentWorkspace->currentFilePath();
+        const QString startDirectory = documentPath.isEmpty()
+            ? QStandardPaths::writableLocation(
+                  QStandardPaths::PicturesLocation)
+            : QFileInfo(documentPath).absolutePath();
+        const QString imagePath = QFileDialog::getOpenFileName(
+            this, tr("插入本地图片"), startDirectory,
+            tr("图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.svg);;所有文件 (*)"));
+        if (imagePath.isEmpty()) {
+            return true;
+        }
+        QString alt = QFileInfo(imagePath).completeBaseName();
+        alt.replace(QLatin1Char('['), QStringLiteral("\\["));
+        alt.replace(QLatin1Char(']'), QStringLiteral("\\]"));
+        QString source;
+        if (documentPath.isEmpty()) {
+            source = QUrl::fromLocalFile(
+                QFileInfo(imagePath).absoluteFilePath())
+                .toString(QUrl::FullyEncoded);
+        } else {
+            source = QDir(QFileInfo(documentPath).absolutePath())
+                .relativeFilePath(
+                    QFileInfo(imagePath).absoluteFilePath());
+            source = QDir::fromNativeSeparators(source);
+        }
+        if (source.contains(QLatin1Char(' '))
+            || source.contains(QLatin1Char('('))
+            || source.contains(QLatin1Char(')'))) {
+            source = QLatin1Char('<') + source
+                + QLatin1Char('>');
+        }
+        send(
+            QStringLiteral("image"),
+            QStringLiteral("![%1](%2)").arg(alt, source));
+        statusBar()->showMessage(
+            tr("已插入图片：%1").arg(alt), 2500);
+        return true;
+    }
+    case FormattingCommand::Heading:
+        return send(
+            QStringLiteral("heading"),
+            qBound(1, argument.toInt(), 6));
+    case FormattingCommand::Quote:
+        return send(QStringLiteral("quote"));
+    case FormattingCommand::BulletList:
+        return send(QStringLiteral("bulletList"));
+    case FormattingCommand::OrderedList:
+        return send(QStringLiteral("orderedList"));
+    case FormattingCommand::TaskList:
+        return send(QStringLiteral("taskList"));
+    case FormattingCommand::CodeBlock:
+        return send(QStringLiteral("codeBlock"));
+    case FormattingCommand::Table:
+        return send(QStringLiteral("table"));
+    case FormattingCommand::HorizontalRule:
+        return send(QStringLiteral("horizontalRule"));
+    case FormattingCommand::AiDocument:
+        return false;
+    }
+    return false;
 }
 
 void MarkdownEditorWindow::renderPreview()

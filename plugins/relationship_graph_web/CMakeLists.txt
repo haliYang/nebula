@@ -36,10 +36,9 @@ add_custom_command(TARGET nebula_relationship_graph_web_plugin POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${NEBULA_RELATIONSHIP_GRAPH_RESOURCES}/relationship-graph"
         "$<TARGET_FILE_DIR:nebula_relationship_graph_web_plugin>/resources/relationship-graph"
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:nebula_relationship_graph_web_plugin>/resources/neural-dashboard"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${NEBULA_RELATIONSHIP_GRAPH_RESOURCES}/neural-dashboard"
+    COMMAND ${CMAKE_COMMAND} -E remove_directory
+        "$<TARGET_FILE_DIR:nebula_relationship_graph_web_plugin>/resources/relationship-graph/media"
+    COMMAND ${CMAKE_COMMAND} -E remove_directory
         "$<TARGET_FILE_DIR:nebula_relationship_graph_web_plugin>/resources/neural-dashboard"
     COMMENT "Copying relationship graph web view resources"
 )
@@ -53,8 +52,5 @@ install(FILES plugin.json
 install(DIRECTORY
     "${NEBULA_RELATIONSHIP_GRAPH_RESOURCES}/relationship-graph"
     DESTINATION plugins/relationship_graph/resources
-    COMPONENT NebulaPlugins)
-install(DIRECTORY
-    "${NEBULA_RELATIONSHIP_GRAPH_RESOURCES}/neural-dashboard"
-    DESTINATION plugins/relationship_graph/resources
-    COMPONENT NebulaPlugins)
+    COMPONENT NebulaPlugins
+    PATTERN "media" EXCLUDE)

@@ -13,7 +13,7 @@ namespace Nebula::RelationshipGraph {
 /**
  * @brief 可选关系图谱视图的宿主接口。
  *
- * 核心模块只负责图数据；Canvas 和神经网络等 Web 视图通过插件按需创建。
+ * 核心模块只负责图数据；Canvas Web 视图通过插件按需创建。
  */
 class ViewWidget : public QWidget
 {
@@ -38,7 +38,6 @@ signals:
     void noteActivated(const QString& path);
     void nativeViewRequested();
     void canvasViewRequested();
-    void neuralViewRequested();
 };
 
 class IViewPlugin

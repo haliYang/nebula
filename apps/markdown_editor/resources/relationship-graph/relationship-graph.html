@@ -115,51 +115,67 @@
   <div class="menu" id="menu"><button id="open-note">打开笔记</button></div>
   <div class="empty" id="empty">当前笔记暂无可显示的关系。<br>添加双链或 Markdown 相对链接后再刷新。</div>
   <script>
-    const graphPayload = __NEBULA_GRAPH_DATA__;
-    const graphTheme = __NEBULA_GRAPH_THEME__;
-    const palette = {
-      background: graphTheme.background || "#030711",
-      surface: graphTheme.surface || "#07111f",
-      text: graphTheme.text || "#dffaff",
-      muted: graphTheme.muted || "#7894a9",
-      border: graphTheme.border || "#1b4056",
-      accent: graphTheme.accent || "#52f7ff",
-      accentSecondary: graphTheme.accentSecondary || "#9b7bff"
-    };
-    const darkTheme = graphTheme.dark !== false;
+    let graphPayload = __NEBULA_GRAPH_DATA__;
+    let graphTheme = __NEBULA_GRAPH_THEME__;
+    let palette = {};
+    let darkTheme = true;
     const rootStyle = document.documentElement.style;
-    rootStyle.setProperty("--bg", palette.background);
-    rootStyle.setProperty("--text", palette.text);
-    rootStyle.setProperty("--muted", palette.muted);
-    rootStyle.setProperty("--cyan", palette.accent);
-    rootStyle.setProperty("--violet", palette.accentSecondary);
-    rootStyle.setProperty("--panel", colorWithAlpha(palette.surface, .76));
-    rootStyle.setProperty("--border", colorWithAlpha(palette.border, .72));
-    rootStyle.setProperty("--accent-soft", colorWithAlpha(palette.accent, .14));
-    rootStyle.setProperty("--ambient-a", colorWithAlpha(palette.accent, darkTheme ? .15 : .10));
-    rootStyle.setProperty("--ambient-b", colorWithAlpha(palette.accentSecondary, darkTheme ? .13 : .09));
-    rootStyle.setProperty("--ambient-c", colorWithAlpha(palette.accentSecondary, darkTheme ? .08 : .05));
+    function applyTheme(theme) {
+      graphTheme = theme || graphTheme || {};
+      palette = {
+        background: graphTheme.background || "#030711",
+        surface: graphTheme.surface || "#07111f",
+        text: graphTheme.text || "#dffaff",
+        muted: graphTheme.muted || "#7894a9",
+        border: graphTheme.border || "#1b4056",
+        accent: graphTheme.accent || "#52f7ff",
+        accentSecondary: graphTheme.accentSecondary || "#9b7bff"
+      };
+      darkTheme = graphTheme.dark !== false;
+      rootStyle.setProperty("--bg", palette.background);
+      rootStyle.setProperty("--text", palette.text);
+      rootStyle.setProperty("--muted", palette.muted);
+      rootStyle.setProperty("--cyan", palette.accent);
+      rootStyle.setProperty("--violet", palette.accentSecondary);
+      rootStyle.setProperty("--panel", colorWithAlpha(palette.surface, .76));
+      rootStyle.setProperty("--border", colorWithAlpha(palette.border, .72));
+      rootStyle.setProperty("--accent-soft", colorWithAlpha(palette.accent, .14));
+      rootStyle.setProperty("--ambient-a", colorWithAlpha(palette.accent, darkTheme ? .15 : .10));
+      rootStyle.setProperty("--ambient-b", colorWithAlpha(palette.accentSecondary, darkTheme ? .13 : .09));
+      rootStyle.setProperty("--ambient-c", colorWithAlpha(palette.accentSecondary, darkTheme ? .08 : .05));
+    }
     const canvas = document.getElementById("graph");
     const ctx = canvas.getContext("2d", { alpha: true });
     const menu = document.getElementById("menu");
     const openButton = document.getElementById("open-note");
     const empty = document.getElementById("empty");
-    const nodes = (graphPayload.nodes || []).map(node => ({
-      ...node,
-      x: 0,
-      y: 0,
-      radius: 15 + Math.min(6, node.degree || 0) * 1.4,
-      phase: Math.random() * Math.PI * 2
-    }));
-    const nodeMap = new Map(nodes.map(node => [node.id, node]));
-    const edges = (graphPayload.edges || [])
-      .map(edge => ({ from: nodeMap.get(edge.from), to: nodeMap.get(edge.to) }))
-      .filter(edge => edge.from && edge.to);
-    const neighbors = new Map(nodes.map(node => [node.id, new Set()]));
-    edges.forEach(edge => {
-      neighbors.get(edge.from.id).add(edge.to.id);
-      neighbors.get(edge.to.id).add(edge.from.id);
-    });
+    let nodes = [];
+    let nodeMap = new Map();
+    let edges = [];
+    let neighbors = new Map();
+
+    function replaceGraphData(payload) {
+      graphPayload = payload || {};
+      nodes = (graphPayload.nodes || []).map(node => ({
+        ...node,
+        x: 0,
+        y: 0,
+        radius: 15 + Math.min(6, node.degree || 0) * 1.4,
+        phase: Math.random() * Math.PI * 2
+      }));
+      nodeMap = new Map(nodes.map(node => [node.id, node]));
+      edges = (graphPayload.edges || [])
+        .map(edge => ({
+          from: nodeMap.get(edge.from),
+          to: nodeMap.get(edge.to)
+        }))
+        .filter(edge => edge.from && edge.to);
+      neighbors = new Map(nodes.map(node => [node.id, new Set()]));
+      edges.forEach(edge => {
+        neighbors.get(edge.from.id).add(edge.to.id);
+        neighbors.get(edge.to.id).add(edge.from.id);
+      });
+    }
     const camera = { x: 0, y: 0, zoom: 1 };
     const stars = Array.from({ length: 150 }, () => ({
       x: Math.random(),
@@ -179,10 +195,14 @@
     let cameraStart = null;
     let menuNode = null;
 
-    document.getElementById("node-count").textContent = String(nodes.length);
-    document.getElementById("edge-count").textContent = String(edges.length);
-    document.getElementById("scan-count").textContent = String(graphPayload.scannedNotes || nodes.length);
-    empty.style.display = nodes.length ? "none" : "grid";
+    function updateSummary() {
+      document.getElementById("node-count").textContent = String(nodes.length);
+      document.getElementById("edge-count").textContent = String(edges.length);
+      document.getElementById("scan-count").textContent = String(
+        graphPayload.scannedNotes === undefined
+          ? nodes.length : graphPayload.scannedNotes);
+      empty.style.display = nodes.length ? "none" : "grid";
+    }
 
     function placeInitialNodes() {
       const current = nodes.find(node => node.current) || nodes[0];
@@ -296,7 +316,7 @@
         : colorWithAlpha(palette.muted, .09);
       ctx.setLineDash([5, 13]);
       ctx.lineDashOffset = -time * .025;
-      ctx.shadowBlur = related && focus ? 12 : 4;
+      ctx.shadowBlur = related && focus ? 10 : 0;
       ctx.shadowColor = colorWithAlpha(palette.accent, .48);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -313,7 +333,7 @@
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.shadowBlur = node.current || node === hovered ? 28 : 14;
+      ctx.shadowBlur = node.current || node === hovered || node === selected ? 18 : 0;
       ctx.shadowColor = nodeColor(node);
       const gradient = ctx.createRadialGradient(
         node.x - radius * .28, node.y - radius * .34, radius * .08,
@@ -367,15 +387,31 @@
       ctx.restore();
     }
 
-    function render(time) {
-      drawBackground(time);
-      ctx.save();
-      ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
-      ctx.scale(camera.zoom, camera.zoom);
-      edges.forEach(edge => drawEdge(edge, time));
-      nodes.forEach(node => drawNode(node, time));
-      ctx.restore();
+    const frameInterval = 1000 / 30;
+    let framePending = false;
+    let lastFrameAt = 0;
+    let pageActive = true;
+
+    function requestRender() {
+      if (!pageActive || document.hidden || framePending) return;
+      framePending = true;
       requestAnimationFrame(render);
+    }
+
+    function render(time) {
+      framePending = false;
+      if (!pageActive || document.hidden) return;
+      if (time - lastFrameAt >= frameInterval) {
+        lastFrameAt = time;
+        drawBackground(time);
+        ctx.save();
+        ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        edges.forEach(edge => drawEdge(edge, time));
+        nodes.forEach(node => drawNode(node, time));
+        ctx.restore();
+      }
+      requestRender();
     }
 
     function hideMenu() {
@@ -468,10 +504,46 @@
       camera.y = event.clientY - height / 2 - before.y * nextZoom;
     }, { passive: false });
 
+    function setData(payload, theme) {
+      replaceGraphData(payload);
+      if (theme) applyTheme(theme);
+      hovered = null;
+      selected = null;
+      draggingNode = null;
+      panning = false;
+      pointerStart = null;
+      cameraStart = null;
+      hideMenu();
+      updateSummary();
+      camera.x = 0;
+      camera.y = 0;
+      camera.zoom = 1;
+      resize();
+      placeInitialNodes();
+      requestRender();
+    }
+
+    function setTheme(theme) {
+      applyTheme(theme);
+      requestRender();
+    }
+
+    function setActive(active) {
+      pageActive = Boolean(active);
+      if (pageActive) {
+        lastFrameAt = 0;
+        requestRender();
+      }
+    }
+
+    window.NebulaGraph = { setData, setTheme, setActive };
     window.addEventListener("resize", resize);
+    applyTheme(graphTheme);
+    replaceGraphData(graphPayload);
+    updateSummary();
     resize();
     placeInitialNodes();
-    requestAnimationFrame(render);
+    requestRender();
   </script>
 </body>
 </html>

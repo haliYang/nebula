@@ -179,7 +179,7 @@ void MarkdownEditorWindow::showBacklinksDock(bool visible)
         return;
     }
     if (!visible) {
-        m_backlinksDock->hide();
+        showRightDock(m_backlinksDock, false);
         return;
     }
     if (!m_backlinksButton->isEnabled()) {
@@ -187,8 +187,7 @@ void MarkdownEditorWindow::showBacklinksDock(bool visible)
         m_backlinksButton->setChecked(false);
         return;
     }
-    m_backlinksDock->show();
-    m_backlinksDock->raise();
+    showRightDock(m_backlinksDock, true);
     scheduleLinkRelations();
 }
 
@@ -198,7 +197,7 @@ void MarkdownEditorWindow::showOutlinksDock(bool visible)
         return;
     }
     if (!visible) {
-        m_outlinksDock->hide();
+        showRightDock(m_outlinksDock, false);
         return;
     }
     if (!m_outlinksButton->isEnabled()) {
@@ -206,8 +205,7 @@ void MarkdownEditorWindow::showOutlinksDock(bool visible)
         m_outlinksButton->setChecked(false);
         return;
     }
-    m_outlinksDock->show();
-    m_outlinksDock->raise();
+    showRightDock(m_outlinksDock, true);
     scheduleLinkRelations();
 }
 
@@ -257,10 +255,10 @@ void MarkdownEditorWindow::updateLinkRelationAvailability()
     }
     if (!enabled) {
         if (m_backlinksDock) {
-            m_backlinksDock->hide();
+            showRightDock(m_backlinksDock, false);
         }
         if (m_outlinksDock) {
-            m_outlinksDock->hide();
+            showRightDock(m_outlinksDock, false);
         }
     }
 }

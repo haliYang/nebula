@@ -54,6 +54,7 @@ VersionManagerDialog::VersionManagerDialog(
 
     auto* title = new QLabel(tr("版本管理与回退"), this);
     title->setObjectName(QStringLiteral("VersionManagerTitle"));
+    title->setObjectName(QStringLiteral("VersionManagerTitle"));
     QFont titleFont = title->font();
     titleFont.setPointSize(titleFont.pointSize() + 3);
     titleFont.setBold(true);
@@ -149,6 +150,31 @@ VersionManagerDialog::VersionManagerDialog(
     } else {
         QTimer::singleShot(0, this,
                            &VersionManagerDialog::loadReleases);
+    }
+}
+
+void VersionManagerDialog::setEmbeddedMode(bool embedded)
+{
+    if (!embedded) {
+        return;
+    }
+    setAttribute(Qt::WA_DeleteOnClose, false);
+    setWindowFlags(Qt::Widget);
+    setModal(false);
+    setMinimumSize(0, 0);
+    setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setProperty("embedded", true);
+    if (QWidget* title = findChild<QWidget*>(
+            QStringLiteral("VersionManagerTitle"))) {
+        title->hide();
+    }
+    if (QWidget* close = findChild<QWidget*>(
+            QStringLiteral("VersionManagerClose"))) {
+        close->hide();
+    }
+    if (QLayout* content = layout()) {
+        content->setContentsMargins(0, 0, 0, 0);
     }
 }
 

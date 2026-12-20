@@ -100,11 +100,50 @@ void MarkdownEditorCommands::wrapSelection(const QString& before,
     QTextCursor cursor = m_editor->textCursor();
     QString selected = cursor.selectedText();
     selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+    const int selectionStart = cursor.selectionStart();
+    const int selectionEnd = cursor.selectionEnd();
+    const QString document = m_editor->toPlainText();
+    const bool wrappedOutside =
+        selectionStart >= before.size()
+        && selectionEnd + after.size() <= document.size()
+        && document.mid(
+               selectionStart - before.size(),
+               before.size()) == before
+        && document.mid(
+               selectionEnd, after.size()) == after;
+    const bool wrappedInside =
+        selected.startsWith(before)
+        && selected.endsWith(after)
+        && selected.size() >= before.size() + after.size();
+    if (wrappedOutside || wrappedInside) {
+        const int removalStart = wrappedOutside
+            ? selectionStart - before.size() : selectionStart;
+        const int removalEnd = wrappedOutside
+            ? selectionEnd + after.size() : selectionEnd;
+        const QString body = wrappedOutside
+            ? selected
+            : selected.mid(
+                  before.size(),
+                  selected.size() - before.size() - after.size());
+        QTextCursor edit(m_editor->document());
+        edit.setPosition(removalStart);
+        edit.setPosition(removalEnd, QTextCursor::KeepAnchor);
+        edit.beginEditBlock();
+        edit.insertText(body);
+        edit.endEditBlock();
+        QTextCursor restored(m_editor->document());
+        restored.setPosition(removalStart);
+        restored.setPosition(
+            removalStart + body.size(),
+            QTextCursor::KeepAnchor);
+        m_editor->setTextCursor(restored);
+        m_editor->setFocus();
+        return;
+    }
     if (selected.isEmpty()) {
         selected = placeholder;
     }
 
-    const int selectionStart = cursor.selectionStart();
     cursor.beginEditBlock();
     cursor.insertText(before + selected + after);
     cursor.endEditBlock();

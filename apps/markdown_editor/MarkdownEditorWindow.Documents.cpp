@@ -621,6 +621,18 @@ void MarkdownEditorWindow::openPreviewLink(const QUrl& url)
 void MarkdownEditorWindow::openDocumentLink(
     const QString& target)
 {
+    const QUrl targetUrl(target.trimmed());
+    const QString scheme = targetUrl.scheme().toLower();
+    if (targetUrl.isValid()
+        && (scheme == QStringLiteral("http")
+            || scheme == QStringLiteral("https")
+            || scheme == QStringLiteral("mailto"))) {
+        if (!QDesktopServices::openUrl(targetUrl)) {
+            statusBar()->showMessage(
+                tr("无法打开链接：%1").arg(target), 3000);
+        }
+        return;
+    }
     QString fragment;
     const QString path =
         Nebula::RelationshipGraph::MarkdownLink::resolveLocalPath(

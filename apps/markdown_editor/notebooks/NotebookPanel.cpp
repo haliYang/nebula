@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QHBoxLayout>
 #include <QMenu>
 #include <QSet>
 #include <QSettings>
@@ -55,7 +56,7 @@ NotebookPanel::NotebookPanel(QWidget* parent)
     m_actionBar->setIconSize(QSize(16, 16));
     m_actionBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     m_actionBar->setSizePolicy(
-        QSizePolicy::Expanding, QSizePolicy::Fixed);
+        QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_actionBar->setFixedHeight(30);
 
     m_tree->setObjectName(QStringLiteral("NotebookTree"));
@@ -86,7 +87,17 @@ NotebookPanel::NotebookPanel(QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(m_actionBar);
+    auto* actionBarRow = new QWidget(this);
+    actionBarRow->setObjectName(
+        QStringLiteral("NotebookActionRow"));
+    actionBarRow->setFixedHeight(30);
+    auto* actionBarLayout = new QHBoxLayout(actionBarRow);
+    actionBarLayout->setContentsMargins(0, 0, 0, 0);
+    actionBarLayout->setSpacing(0);
+    actionBarLayout->addStretch(1);
+    actionBarLayout->addWidget(m_actionBar);
+    actionBarLayout->addStretch(1);
+    layout->addWidget(actionBarRow);
     layout->addWidget(m_tree, 1);
 
     connect(m_tree, &QTreeWidget::itemClicked, this,
@@ -173,6 +184,8 @@ void NotebookPanel::setActions(
         tr("展开全部节点"),
         QStringLiteral("ic_fluent_arrow_expand_all_20_regular"),
         true);
+    m_actionBar->adjustSize();
+    m_actionBar->updateGeometry();
 }
 
 QVector<NotebookPanel::TreeEntry> NotebookPanel::scanNotebooks(
