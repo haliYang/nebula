@@ -2220,6 +2220,10 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QToolButton#OpenDocumentsTitleBarButton:checked:hover "
         "{ background: transparent; border-color: transparent; }")));
     QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#NewDocumentTitleBarButton")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#NewDocumentTitleBarButton:hover")));
+    QVERIFY(css.contains(QStringLiteral(
         "QToolButton#DevToolsToolbarButton, "
         "QToolButton#OutlineTitleBarButton, "
         "QToolButton#MoreOptionsToolbarButton "

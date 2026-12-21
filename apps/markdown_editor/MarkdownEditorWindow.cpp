@@ -666,6 +666,7 @@ void MarkdownEditorWindow::createActions()
                               tr("新建"), this);
     m_newAction->setObjectName(QStringLiteral("NewDocumentAction"));
     m_newAction->setShortcut(QKeySequence::New);
+    m_newAction->setToolTip(tr("新建文档 (Ctrl+N)"));
     connect(m_newAction, &QAction::triggered,
             this, &MarkdownEditorWindow::newDocument);
 
@@ -783,7 +784,7 @@ void MarkdownEditorWindow::createActions()
         tr("选中英文时显示“翻译成中文”浮窗"));
 
     bindActionIcon(m_newAction,
-                   QStringLiteral("ic_fluent_document_add_20_regular"));
+                   QStringLiteral("ic_fluent_add_20_regular"));
     bindActionIcon(m_openAction,
                    QStringLiteral("ic_fluent_folder_open_20_regular"));
     bindActionIcon(m_saveAction,
@@ -1024,8 +1025,22 @@ void MarkdownEditorWindow::createToolBars()
         QSizePolicy::Expanding, QSizePolicy::Preferred);
     fileToolBar->addWidget(titleBarSpacer);
 
-    // “新建标签页”仍可通过菜单和快捷键使用；标题栏不再展示独立按钮。
+    // 标签栏内嵌的“新建标签页”按钮继续隐藏；标题栏右上角单独提供
+    // 与 Ctrl+N 共用同一动作的新建按钮。
     m_documentTabsController->newTabButton()->hide();
+
+    auto* newDocumentButton = new QToolButton(fileToolBar);
+    newDocumentButton->setDefaultAction(m_newAction);
+    newDocumentButton->setObjectName(
+        QStringLiteral("NewDocumentTitleBarButton"));
+    newDocumentButton->setAutoRaise(true);
+    newDocumentButton->setFixedSize(38, 38);
+    newDocumentButton->setIconSize(QSize(16, 16));
+    newDocumentButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    newDocumentButton->setAccessibleName(
+        tr("新建文档"));
+    fileToolBar->addWidget(newDocumentButton);
 
     auto* openDocumentsButton = new QToolButton(fileToolBar);
     openDocumentsButton->setDefaultAction(
@@ -2846,6 +2861,7 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
 
     int fixedRightWidth = 0;
     const QStringList fixedRightButtons = {
+        QStringLiteral("NewDocumentTitleBarButton"),
         QStringLiteral("OpenDocumentsTitleBarButton"),
         QStringLiteral("RightDockTitleBarButton"),
         QStringLiteral("windowControlButton"),
