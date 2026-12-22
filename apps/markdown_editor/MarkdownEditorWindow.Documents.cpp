@@ -134,7 +134,7 @@ void MarkdownEditorWindow::newDocument()
             "nebula.markdownEditor.nonInteractiveNewDocument").toBool()) {
         addDocumentTab(QString(), QString());
         m_editor->setFocus();
-        statusBar()->showMessage(tr("已新建标签页"), 2000);
+        showStatusMessage(tr("已新建标签页"), 2000);
         return;
     }
 
@@ -149,7 +149,7 @@ void MarkdownEditorWindow::newDocument()
         DocumentTypes::defaultContent(type, title),
         QString(), name, true, type);
     m_editor->setFocus();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已新建%1").arg(DocumentTypes::label(type)), 2000);
 }
 
@@ -236,7 +236,7 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
             m_documentWorkspace->currentIndex());
     }
     updateWindowTitle();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已保存 %1").arg(QFileInfo(filePath).fileName()), 3000);
     return true;
 }
@@ -322,7 +322,7 @@ void MarkdownEditorWindow::renameDocumentFile(int index)
         oldPath, newPath, false);
     refreshNotebookTree();
     scheduleLinkRelations();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已重命名为 %1").arg(targetName), 3000);
 }
 
@@ -371,7 +371,7 @@ void MarkdownEditorWindow::deleteDocumentFile(int index)
     detachDocumentsUnderPath(path, false);
     refreshNotebookTree();
     scheduleLinkRelations();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已删除文件 %1").arg(QFileInfo(path).fileName()),
         3500);
 }
@@ -387,7 +387,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
             ? QFileInfo(filePath).absoluteFilePath()
             : QFileInfo(filePath).canonicalFilePath();
     if (!DocumentTypes::isSupportedExtension(absolutePath)) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("没有插件或内置查看器支持该文件类型：%1")
                 .arg(QFileInfo(absolutePath).suffix()),
             4500);
@@ -426,7 +426,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
                 }
             }
         }
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("没有插件处理 .%1 文件").arg(suffix), 4000);
         return false;
     }
@@ -453,7 +453,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         addDocumentTab(
             QString(), absolutePath, QFileInfo(filePath).fileName(),
             true, openedType);
-        statusBar()->showMessage(
+        showStatusMessage(
             openedType == DocumentTabType::Pdf
                 ? tr("已在 WebEngine 中打开 PDF：%1")
                       .arg(QFileInfo(filePath).fileName())
@@ -500,7 +500,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
         }
         showLoadingDocumentPreviewHint(
             tab->loadOffset * 100 / qMax(1, content.size()));
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("正在加载 %1：%2%")
                 .arg(title)
                 .arg(tab->loadOffset * 100 / qMax(1, content.size())),
@@ -514,7 +514,7 @@ bool MarkdownEditorWindow::openMarkdownFile(const QString& filePath)
     addDocumentTab(
         content, absolutePath, QFileInfo(filePath).fileName(),
         true, openedType);
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已打开 %1").arg(QFileInfo(filePath).fileName()), 3000);
     return true;
 }
@@ -551,7 +551,7 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
     if (tabIndex == m_documentWorkspace->currentIndex()) {
         updateDocumentStatus();
         showLoadingDocumentPreviewHint(percentage);
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("正在加载 %1：%2%")
                 .arg(tab->title)
                 .arg(percentage),
@@ -591,7 +591,7 @@ void MarkdownEditorWindow::continueLargeDocumentLoad(quint64 loadSerial)
                 renderPreview();
             }
         }
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已打开 %1").arg(tab->title), 3000);
     }
 }
@@ -628,7 +628,7 @@ void MarkdownEditorWindow::openDocumentLink(
             || scheme == QStringLiteral("https")
             || scheme == QStringLiteral("mailto"))) {
         if (!QDesktopServices::openUrl(targetUrl)) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("无法打开链接：%1").arg(target), 3000);
         }
         return;
@@ -642,13 +642,13 @@ void MarkdownEditorWindow::openDocumentLink(
         if (target.trimmed().startsWith(QLatin1Char('#'))) {
             revealWikiLinkHeading(QUrl(target).fragment());
         } else {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("单链目标不存在：%1").arg(target), 3000);
         }
         return;
     }
     if (!openMarkdownFile(path)) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("无法打开单链文档：%1").arg(path), 3000);
         return;
     }
@@ -684,7 +684,7 @@ void MarkdownEditorWindow::openWikiLink(
 
         const QFileInfo targetInfo(cleanTarget);
         if (cleanTarget.isEmpty() || targetInfo.isAbsolute()) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("无法创建双链目标：%1").arg(cleanTarget), 3000);
             return;
         }
@@ -694,7 +694,7 @@ void MarkdownEditorWindow::openWikiLink(
             root = notebookRootPaths().value(0);
         }
         if (root.isEmpty()) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("请先添加知识库，再创建双链笔记。"), 3000);
             return;
         }
@@ -724,19 +724,19 @@ void MarkdownEditorWindow::openWikiLink(
             && !newPath.startsWith(
                 cleanRoot + QLatin1Char('/'),
                 pathSensitivity)) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("双链目标超出了知识库目录范围。"), 3000);
             return;
         }
         if (!QDir().mkpath(QFileInfo(newPath).absolutePath())) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("无法创建双链目标目录。"), 3000);
             return;
         }
 
         QSaveFile file(newPath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("无法创建双链目标：%1").arg(file.errorString()),
                 3000);
             return;
@@ -744,7 +744,7 @@ void MarkdownEditorWindow::openWikiLink(
         const QString title = QFileInfo(newPath).completeBaseName();
         file.write(tr("# %1\n\n").arg(title).toUtf8());
         if (!file.commit()) {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("无法保存双链目标：%1").arg(file.errorString()),
                 3000);
             return;
@@ -754,7 +754,7 @@ void MarkdownEditorWindow::openWikiLink(
     }
 
     if (!openMarkdownFile(path)) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("无法打开双链笔记：%1").arg(path), 3000);
         return;
     }
@@ -792,7 +792,7 @@ void MarkdownEditorWindow::revealWikiLinkHeading(
         }
     }
     if (!match) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("未找到双链标题：%1").arg(fragment), 2500);
         return;
     }

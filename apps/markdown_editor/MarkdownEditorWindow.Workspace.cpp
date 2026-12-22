@@ -96,7 +96,7 @@ void MarkdownEditorWindow::loadAiConversations()
 {
     QString error;
     if (!m_conversationController->load(&error)) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("AI 会话加载失败：%1").arg(error), 5000);
     }
 }
@@ -105,7 +105,7 @@ void MarkdownEditorWindow::saveAiConversations()
 {
     QString error;
     if (!m_conversationController->save(&error)) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("AI 会话保存失败：%1").arg(error), 5000);
     }
 }
@@ -140,7 +140,7 @@ void MarkdownEditorWindow::deleteAiConversation(int index)
     }
 
     m_conversationController->removeConversation(index);
-    statusBar()->showMessage(tr("已删除对话：%1").arg(title), 2500);
+    showStatusMessage(tr("已删除对话：%1").arg(title), 2500);
 }
 
 int MarkdownEditorWindow::ensureAiConversationTab(
@@ -211,7 +211,7 @@ void MarkdownEditorWindow::showEditorSettings()
     connect(
         dialog, &EditorSettingsDialog::statusMessage,
         this, [this](const QString& message, int timeout) {
-            statusBar()->showMessage(message, timeout);
+            showStatusMessage(message, timeout);
         });
     connect(
         dialog, &EditorSettingsDialog::extensionOpenRequested,
@@ -245,7 +245,7 @@ void MarkdownEditorWindow::showEditorSettings()
                         m_aiConfig.markdownRenderer));
             }
             if (languageChanged) {
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("语言已保存，重新启动程序后生效。"),
                     5000);
             }
@@ -313,7 +313,7 @@ int MarkdownEditorWindow::openWebExtension(
     const Nebula::Extensions::Extension* extension =
         m_extensionRuntime->find(id);
     if (!extension || !extension->enabled) {
-        statusBar()->showMessage(
+        showStatusMessage(
             error.isEmpty()
                 ? tr("插件不存在或已停用：%1").arg(id)
                 : error,
@@ -486,7 +486,7 @@ int MarkdownEditorWindow::openWebExtension(
     connect(
         page, &WebExtensionPage::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 4000);
+            showStatusMessage(message, 4000);
         });
     m_documentTabsController->selectTab(index);
     return index;
@@ -522,7 +522,7 @@ int MarkdownEditorWindow::openOfficeDocument(
     const Nebula::Extensions::Extension* extension =
         m_extensionRuntime->find(QStringLiteral("nebula-office"));
     if (!extension || !extension->enabled) {
-        statusBar()->showMessage(
+        showStatusMessage(
             error.isEmpty()
                 ? tr("Office Preview 插件不可用。")
                 : error,
@@ -579,10 +579,10 @@ int MarkdownEditorWindow::openOfficeDocument(
     connect(
         page, &WebExtensionPage::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 4000);
+            showStatusMessage(message, 4000);
         });
     m_documentTabsController->selectTab(index);
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("正在使用 Office Preview 打开 %1")
             .arg(fileInfo.fileName()),
         3000);
@@ -621,7 +621,7 @@ int MarkdownEditorWindow::openPluginDocument(
     const Nebula::Extensions::Extension* extension =
         m_extensionRuntime->find(extensionId);
     if (!extension || !extension->enabled) {
-        statusBar()->showMessage(
+        showStatusMessage(
             error.isEmpty()
                 ? tr("插件不可用：%1").arg(extensionId)
                 : error,
@@ -681,7 +681,7 @@ int MarkdownEditorWindow::openPluginDocument(
     connect(
         page, &WebExtensionPage::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 4000);
+            showStatusMessage(message, 4000);
         });
     m_documentTabsController->selectTab(index);
     return index;
@@ -708,7 +708,7 @@ void MarkdownEditorWindow::insertExtensionMarkdown(
     }
     if (target < 0) {
         QApplication::clipboard()->setText(markdown);
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("没有可插入的 Markdown 文档，内容已复制到剪贴板。"),
             4000);
         return;
@@ -718,7 +718,7 @@ void MarkdownEditorWindow::insertExtensionMarkdown(
     cursor.insertText(markdown);
     m_editor->setTextCursor(cursor);
     m_editor->setFocus();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("插件内容已插入 Markdown 文档。"), 2500);
 }
 
@@ -732,7 +732,7 @@ void MarkdownEditorWindow::replaceExtensionDocumentRange(
     const int target = m_documentWorkspace->indexOfId(anchorTabId);
     DocumentTab* tab = m_documentWorkspace->at(target);
     if (!tab || tab->type != DocumentTabType::Markdown) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("插件关联的 Markdown 文档已经关闭，无法替换。"),
             4000);
         return;
@@ -740,7 +740,7 @@ void MarkdownEditorWindow::replaceExtensionDocumentRange(
     const int maximum = qMax(
         0, tab->document->characterCount() - 1);
     if (start < 0 || end < start || end > maximum) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("插件提交的替换范围无效。"), 4000);
         return;
     }
@@ -757,7 +757,7 @@ void MarkdownEditorWindow::replaceExtensionDocumentRange(
             current.toUtf8(), QCryptographicHash::Sha256)
             .toHex());
     if (actualHash != expectedSha256.toLower()) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("Markdown 原文已经变化，已拒绝插件的过期替换。"),
             4500);
         return;
@@ -770,7 +770,7 @@ void MarkdownEditorWindow::replaceExtensionDocumentRange(
     m_documentTabsController->updateTab(target);
     updateWindowTitle();
     updateDocumentStatus();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("插件已替换 Markdown 原选区。"), 3000);
 }
 
@@ -923,7 +923,7 @@ void MarkdownEditorWindow::applySkillToCurrentDocument()
                   QFileInfo(tab->filePath).absolutePath()
                   + QLatin1Char('/')));
     showRightDock(m_documentSkillDock, true);
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已在右侧打开润色停靠窗。"), 2500);
 }
 
@@ -989,7 +989,7 @@ void MarkdownEditorWindow::applyDocumentSkillOutput(
         m_editor->setFocus();
     }
     schedulePreview();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("Skill 结果已应用到编辑器。"), 3000);
 }
 
@@ -1128,7 +1128,7 @@ void MarkdownEditorWindow::loadNotebooks()
     QString error;
     if (!m_notebookRepository.load(tr("我的笔记"), &error)
         && !error.isEmpty()) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("知识库加载失败：%1").arg(error), 5000);
     }
     StartupTrace::mark(QStringLiteral("notebooks.repository.loaded"));
@@ -1141,7 +1141,7 @@ void MarkdownEditorWindow::saveNotebooks()
 {
     QString error;
     if (!m_notebookRepository.save(&error) && !error.isEmpty()) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("知识库保存失败：%1").arg(error), 5000);
     }
 }
@@ -1221,7 +1221,7 @@ void MarkdownEditorWindow::detachDocumentsUnderPath(
     updateWindowTitle();
     m_documentTabsController->refreshOpenDocuments();
     schedulePreview();
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("相关标签页仍保留在编辑器中，但已解除原文件路径。"),
         4000);
 }
@@ -1238,7 +1238,7 @@ void MarkdownEditorWindow::openDroppedMarkdownFiles(
         }
     }
     if (openedCount > 1) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已打开 %1 个文档").arg(openedCount), 3000);
     }
 }

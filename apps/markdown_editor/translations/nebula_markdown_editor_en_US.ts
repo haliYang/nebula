@@ -1223,6 +1223,18 @@ The tool runs only after you click “Allow Once”.</translation>
         <translation>View mode: %1</translation>
     </message>
     <message>
+        <source>当前查看模式</source>
+        <translation>Current view mode</translation>
+    </message>
+    <message>
+        <source>%1（当前模式）\n%2</source>
+        <translation>%1 (current mode)\n%2</translation>
+    </message>
+    <message>
+        <source>%1。可在“更多操作”菜单中切换渲染模式。</source>
+        <translation>%1. Change the rendering mode from the More Actions menu.</translation>
+    </message>
+    <message>
         <source>插件工具</source>
         <translation>Plugin tools</translation>
     </message>

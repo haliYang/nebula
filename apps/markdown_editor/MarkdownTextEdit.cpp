@@ -7,8 +7,16 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextEdit>
+#include <QWheelEvent>
 
 namespace {
+constexpr int kZoomWheelStep = 120;
+constexpr int kZoomPercentStep = 10;
+constexpr int kMinimumZoomPercent = 50;
+constexpr int kMaximumZoomPercent = 300;
+constexpr qreal kMinimumPointSize = 6.0;
+constexpr qreal kMaximumPointSize = 48.0;
+
 class LineNumberArea final : public QWidget
 {
 public:
@@ -36,6 +44,7 @@ MarkdownTextEdit::MarkdownTextEdit(QWidget* parent)
 {
     setFrameShape(QFrame::NoFrame);
     setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_baseFont = font();
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
 
     connect(this, &QPlainTextEdit::blockCountChanged,
@@ -52,6 +61,22 @@ MarkdownTextEdit::MarkdownTextEdit(QWidget* parent)
 
     updateLineNumberAreaWidth();
     highlightCurrentLine();
+}
+
+void MarkdownTextEdit::setBaseFont(const QFont& font)
+{
+    m_baseFont = font;
+    applyZoom();
+}
+
+void MarkdownTextEdit::refreshZoom()
+{
+    applyZoom();
+}
+
+int MarkdownTextEdit::zoomPercent() const
+{
+    return m_zoomPercent;
 }
 
 void MarkdownTextEdit::insertFromMimeData(
@@ -143,9 +168,51 @@ void MarkdownTextEdit::resizeEvent(QResizeEvent* event)
         QRect(rect.left(), rect.top(), lineNumberAreaWidth(), rect.height()));
 }
 
+void MarkdownTextEdit::wheelEvent(QWheelEvent* event)
+{
+    if (!event->modifiers().testFlag(Qt::ControlModifier)) {
+        m_zoomWheelRemainder = 0;
+        QPlainTextEdit::wheelEvent(event);
+        return;
+    }
+
+    int delta = event->angleDelta().y();
+    if (delta == 0) {
+        delta = event->pixelDelta().y();
+    }
+    if (delta == 0) {
+        QPlainTextEdit::wheelEvent(event);
+        return;
+    }
+
+    m_zoomWheelRemainder += delta;
+    const int steps = qBound(
+        -5, m_zoomWheelRemainder / kZoomWheelStep, 5);
+    if (steps == 0) {
+        event->accept();
+        return;
+    }
+    m_zoomWheelRemainder -= steps * kZoomWheelStep;
+    const int nextZoom = qBound(
+        kMinimumZoomPercent,
+        m_zoomPercent + steps * kZoomPercentStep,
+        kMaximumZoomPercent);
+    if (nextZoom != m_zoomPercent) {
+        m_zoomPercent = nextZoom;
+        applyZoom();
+    }
+    event->accept();
+}
+
 void MarkdownTextEdit::updateLineNumberAreaWidth()
 {
-    setViewportMargins(lineNumberAreaWidth(), 0, 0, 0);
+    const int width = lineNumberAreaWidth();
+    setViewportMargins(width, 0, 0, 0);
+    if (m_lineNumberArea) {
+        const QRect rect = contentsRect();
+        m_lineNumberArea->setGeometry(
+            QRect(rect.left(), rect.top(), width, rect.height()));
+    }
 }
 
 void MarkdownTextEdit::updateLineNumberArea(const QRect& rect, int dy)
@@ -174,4 +241,27 @@ void MarkdownTextEdit::highlightCurrentLine()
         selections.append(selection);
     }
     setExtraSelections(selections);
+}
+
+void MarkdownTextEdit::applyZoom()
+{
+    QFont zoomFont = m_baseFont;
+    const qreal scale = m_zoomPercent / 100.0;
+    if (m_baseFont.pointSizeF() > 0.0) {
+        zoomFont.setPointSizeF(qBound(
+            kMinimumPointSize,
+            m_baseFont.pointSizeF() * scale,
+            kMaximumPointSize));
+    } else if (m_baseFont.pixelSize() > 0) {
+        zoomFont.setPixelSize(qRound(
+            m_baseFont.pixelSize() * scale));
+    }
+    setFont(zoomFont);
+    if (document()) {
+        document()->setDefaultFont(zoomFont);
+    }
+    setTabStopDistance(
+        fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    updateLineNumberAreaWidth();
+    viewport()->update();
 }

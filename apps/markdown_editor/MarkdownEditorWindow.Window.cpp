@@ -394,7 +394,7 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
                 if (eventType == QEvent::Drop) {
                     openDroppedMarkdownFiles(dropEvent->mimeData());
                 } else if (eventType == QEvent::DragEnter) {
-                    statusBar()->showMessage(
+                    showStatusMessage(
                         tr("松开以在新的标签页中打开文档"), 2000);
                 }
                 return true;
@@ -415,7 +415,7 @@ void MarkdownEditorWindow::dragEnterEvent(QDragEnterEvent* event)
     if (!DocumentDropTarget::supportedFilePaths(
             event->mimeData()).isEmpty()) {
         event->acceptProposedAction();
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("松开以在新的标签页中打开文档"), 2000);
         return;
     }

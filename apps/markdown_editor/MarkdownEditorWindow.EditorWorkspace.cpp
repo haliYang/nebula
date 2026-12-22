@@ -68,7 +68,7 @@ void MarkdownEditorWindow::insertClipboardImage(
     QBuffer buffer(&png);
     if (!buffer.open(QIODevice::WriteOnly)
         || !normalized.save(&buffer, "PNG")) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("无法编码剪贴板图片"), 3000);
         return;
     }
@@ -153,7 +153,7 @@ void MarkdownEditorWindow::insertClipboardImage(
         m_editor->setFocus();
         schedulePreview();
     }
-    statusBar()->showMessage(
+    showStatusMessage(
         usedCache
             ? tr("剪贴板图片已缓存并插入：%1")
                   .arg(QDir::toNativeSeparators(destination))
@@ -253,7 +253,7 @@ void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
             line + 1, m_editor->blockCount());
         m_liveEditor->focus();
     }
-    statusBar()->showMessage(
+    showStatusMessage(
         tr("已定位到：%1").arg(heading), 1800);
 }
 
@@ -368,7 +368,7 @@ void MarkdownEditorWindow::handleLiveEditorText(
                     && current->document->characterCount() - 1
                         > DocumentLimits::ChunkedLoadCharacters) {
                     applyLayoutMode(LayoutMode::Split);
-                    statusBar()->showMessage(
+                    showStatusMessage(
                         tr("文档超过 50 万字符，已回退到分屏模式以保持流畅。"),
                         5000);
                 }
@@ -490,7 +490,7 @@ bool MarkdownEditorWindow::handleLiveFormattingCommand(
         send(
             QStringLiteral("image"),
             QStringLiteral("![%1](%2)").arg(alt, source));
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已插入图片：%1").arg(alt), 2500);
         return true;
     }
@@ -740,7 +740,7 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
             const QSignalBlocker blocker(m_devToolsAction);
             m_devToolsAction->setChecked(false);
         }
-        statusBar()->showMessage(
+        showStatusMessage(
             activeTab && activeTab->type == DocumentTabType::Markdown
                 ? tr("请先切换到“md4c + WebEngine”渲染模式，"
                      "再按 F12 打开开发者工具。")
@@ -752,10 +752,10 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
         m_devToolsAction && m_devToolsAction->isChecked();
     m_previewCoordinator->showDevTools(show);
     if (show) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已在预览区下方显示 WebEngine 开发者工具"), 2500);
     } else {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已隐藏 WebEngine 开发者工具"), 2000);
     }
 }

@@ -63,6 +63,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QFrame>
 #include <QHostAddress>
 #include <QImage>
@@ -95,6 +96,7 @@
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
+#include <QWheelEvent>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextDocument>
@@ -237,6 +239,7 @@ private slots:
     void loadsPreviewResources();
     void lazilyCreatesWebEnginePreview();
     void appliesDefaultContentZoom();
+    void zoomsSourceEditorWithControlWheel();
     void reportsTextPreviewSelection();
     void reportsWebPreviewSelection();
     void rendersBase64ImagesInWebPreview();
@@ -892,6 +895,71 @@ void MarkdownEditorComponentsTest::appliesDefaultContentZoom()
     QCOMPARE(
         view->zoomFactor(),
         ContentZoom::kDefaultFactor);
+}
+
+void MarkdownEditorComponentsTest::zoomsSourceEditorWithControlWheel()
+{
+    QWidget parent;
+    MarkdownTextEdit editor(&parent);
+    QFont baseFont =
+        QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    baseFont.setPointSizeF(12.0);
+    editor.setBaseFont(baseFont);
+    editor.setPlainText(QStringLiteral("line 1\nline 2\nline 3"));
+
+    const auto sendWheel = [&editor](
+                               int delta,
+                               Qt::KeyboardModifiers modifiers) {
+        const QPointF position(24.0, 24.0);
+        QWheelEvent event(
+            position,
+            position,
+            QPoint(),
+            QPoint(0, delta),
+            Qt::NoButton,
+            modifiers,
+            Qt::NoScrollPhase,
+            false);
+        QApplication::sendEvent(editor.viewport(), &event);
+        return event.isAccepted();
+    };
+
+    QCOMPARE(editor.zoomPercent(), 100);
+    const qreal initialPointSize = editor.font().pointSizeF();
+    const qreal initialDocumentPointSize =
+        editor.document()->defaultFont().pointSizeF();
+    const int initialLineNumberWidth = editor.lineNumberAreaWidth();
+
+    QVERIFY(sendWheel(120, Qt::ControlModifier));
+    QCOMPARE(editor.zoomPercent(), 110);
+    QVERIFY(editor.font().pointSizeF() > initialPointSize);
+    QVERIFY(editor.document()->defaultFont().pointSizeF()
+            > initialDocumentPointSize);
+    QVERIFY(editor.lineNumberAreaWidth() > initialLineNumberWidth);
+
+    const qreal zoomedPointSize = editor.font().pointSizeF();
+    editor.setBaseFont(baseFont);
+    QCOMPARE(editor.zoomPercent(), 110);
+    QVERIFY(qAbs(editor.font().pointSizeF() - zoomedPointSize) < 0.01);
+
+    QVERIFY(sendWheel(-120, Qt::ControlModifier));
+    QCOMPARE(editor.zoomPercent(), 100);
+    QVERIFY(qAbs(editor.font().pointSizeF() - initialPointSize) < 0.01);
+    QVERIFY(qAbs(editor.document()->defaultFont().pointSizeF()
+                 - initialDocumentPointSize) < 0.01);
+
+    sendWheel(120, Qt::NoModifier);
+    QCOMPARE(editor.zoomPercent(), 100);
+    QVERIFY(qAbs(editor.font().pointSizeF() - initialPointSize) < 0.01);
+
+    for (int index = 0; index < 30; ++index) {
+        sendWheel(120, Qt::ControlModifier);
+    }
+    QCOMPARE(editor.zoomPercent(), 300);
+    for (int index = 0; index < 40; ++index) {
+        sendWheel(-120, Qt::ControlModifier);
+    }
+    QCOMPARE(editor.zoomPercent(), 50);
 }
 
 void MarkdownEditorComponentsTest::reportsTextPreviewSelection()
@@ -2224,11 +2292,15 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#NewDocumentTitleBarButton:hover")));
     QVERIFY(css.contains(QStringLiteral(
-        "QToolButton#DevToolsToolbarButton, "
-        "QToolButton#OutlineTitleBarButton, "
-        "QToolButton#MoreOptionsToolbarButton "
-        "{ background: transparent; border: 0; border-radius: 5px; "
-        "padding: 0; color: @MUTED@; }")));
+        "QWidget#ViewModeSwitcher { background: @HOVER@; "
+        "border: 1px solid @BORDER@; border-radius: 8px; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton[viewModeButton=\"true\"]:checked, "
+        "QToolButton[viewModeButton=\"true\"]:checked:hover "
+        "{ background: @RAISED@; border: 1px solid @BORDER@; "
+        "color: @ACCENT@; }")));
+    QVERIFY(!css.contains(QStringLiteral(
+        "QToolButton#DevToolsToolbarButton")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#OutlineTitleBarButton:checked")));
     QVERIFY(css.contains(QStringLiteral(
@@ -2240,13 +2312,16 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#DocumentTabsNewButton { background: transparent; "
         "border: 1px solid transparent; border-radius: 5px; padding: 0; "
-        "min-width: 38px; max-width: 38px; min-height: 38px; "
-        "max-height: 38px; }")));
+        "min-width: 34px; max-width: 34px; min-height: 34px; "
+        "max-height: 34px; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; "
         "border-bottom: 0; spacing: 0; padding: 0 2px; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QWidget#StatusActionBar { background: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QLabel#StatusMessageLabel { color: @MUTED@; "
+        "padding: 0 7px; }")));
     QVERIFY(css.contains(QStringLiteral(
         "QToolButton#StatusSettingsButton")));
     QVERIFY(css.contains(QStringLiteral(

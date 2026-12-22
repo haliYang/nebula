@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.9.5 - 2026-12-22
+
+### Markdown Editor
+
+- Replaced the view-mode dropdown with a four-button, icon-only segmented
+  control for editing, preview, split, and live editing, with a raised
+  accent-colored active state.
+- Moved rendering-mode selection and WebEngine developer tools into the More
+  menu while preserving shortcuts, checked state, and document availability
+  rules.
+- Centered the formatting toolbar in the document toolbar and removed the
+  duplicate source-pane header row. The toolbar stays hidden in preview-only
+  mode and folds trailing actions when space is limited.
+- Reduced the main title bar height and matched the tab and title-bar button
+  sizes while retaining the new-document shortcut button.
+- Added Ctrl+mouse-wheel zooming to the source editor, including document-font
+  updates, line-number and tab-stop resizing, 10 percent steps, a 50-300
+  percent range, and zoom preservation across tabs and theme changes.
+- Replaced transient status-bar painting with a dedicated label to the right
+  of the settings and theme controls so notifications never cover buttons.
+
 ## v1.9.4 - 2026-12-20
 
 ### Markdown Editor

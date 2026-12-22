@@ -268,6 +268,9 @@ private:
     void applyTheme(bool renderContent = true);
     void updateWindowTitle();
     void updateDocumentStatus();
+    void showStatusMessage(
+        const QString& message,
+        int timeout = 0);
     void setRendererStatus(
         const QString& description,
         const QString& tooltip = QString());
@@ -290,8 +293,9 @@ private:
     void selectTheme(const QString& themeId);
     enum class LayoutMode { Edit, Preview, Split, Live };
     void applyLayoutMode(LayoutMode mode);
-    void updateViewModeMenuButton();
+    void updateViewModeButtons();
     void updateActiveDocumentLayout();
+    void updateFormattingToolBarVisibility();
     void rebuildMoreOptionsMenu();
     void applyRenderBackend(MarkdownRenderer::Backend backend);
     void toggleWebEngineDevTools();
@@ -344,12 +348,10 @@ private:
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
     QMenu* m_renderModeMenu = nullptr;
-    QToolButton* m_renderModeMenuButton = nullptr;
     QActionGroup* m_themeGroup = nullptr;
     ThemeTransition* m_themeTransition = nullptr;
     FormattingToolBar* m_formatToolBar = nullptr;
     EditorViewActions* m_viewActions = nullptr;
-    QHBoxLayout* m_editorHeaderLayout = nullptr;
     QPixmap m_themeSnapshot;
     QTimer* m_renderTimer = nullptr;
     QTimer* m_outlineTimer = nullptr;
@@ -382,6 +384,8 @@ private:
     DockVisibilityAnimator* m_dockAnimator = nullptr;
     QFrame* m_dockSeparatorHighlight = nullptr;
     QWidget* m_statusActionBar = nullptr;
+    QLabel* m_statusMessageLabel = nullptr;
+    QTimer* m_statusMessageTimer = nullptr;
     QPointer<QDockWidget> m_activeRightDock;
     QWidget* m_updateButtonHost = nullptr;
     QToolButton* m_updateButton = nullptr;
@@ -425,8 +429,7 @@ private:
     QToolBar* m_mainToolBar = nullptr;
     QWidget* m_workspaceCommandBar = nullptr;
     QWidget* m_documentTabsLeftSpacer = nullptr;
-    QToolButton* m_viewModeMenuButton = nullptr;
-    QToolButton* m_devToolsButton = nullptr;
+    QVector<QToolButton*> m_viewModeButtons;
     QToolButton* m_moreOptionsButton = nullptr;
     QMenu* m_moreOptionsMenu = nullptr;
     QLabel* m_toolbarDocumentLabel = nullptr;

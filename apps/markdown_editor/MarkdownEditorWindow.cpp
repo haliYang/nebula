@@ -255,7 +255,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         new MarkdownExportService(m_runtime, this, this);
     connect(m_exportService, &MarkdownExportService::completed,
             this, [this](const QString& path) {
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("导出完成：%1").arg(path), 3500);
             });
     connect(m_exportService, &MarkdownExportService::failed,
@@ -360,7 +360,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 m_darkTheme = isDarkTheme();
                 refreshThemeChoices();
                 applyTheme();
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("已切换主题：%1")
                         .arg(DesignThemeManager::instance()->currentThemeName()),
                     2500);
@@ -373,7 +373,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     connect(m_editorCommands, &MarkdownEditorCommands::imageInserted,
             this, [this](const QString& alt) {
                 renderPreview();
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("已插入图片：%1").arg(alt), 2500);
             });
     m_formatToolBar = new FormattingToolBar(
@@ -505,7 +505,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 m_selectionTranslationController->setEnabled(
                     enabled);
             }
-            statusBar()->showMessage(
+            showStatusMessage(
                 enabled
                     ? tr("选中文本翻译浮窗已启用")
                     : tr("选中文本翻译浮窗已关闭"),
@@ -550,7 +550,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 m_mcpToolBridge->cancel();
                 m_aiTranscriptTimer->stop();
                 refreshAiTranscript(true);
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("NEBULA：%1").arg(status), 2500);
                 m_conversationPanel->focusInput();
             });
@@ -601,7 +601,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             &ConversationController::errorOccurred,
             this, [this](const QString& context,
                          const QString& message) {
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("%1：%2").arg(context, message), 5000);
             });
     connect(m_editor, &QPlainTextEdit::textChanged, this, [this] {
@@ -948,7 +948,7 @@ void MarkdownEditorWindow::createToolBars()
     fileToolBar->show();
     fileToolBar->setMovable(false);
     fileToolBar->setFloatable(false);
-    fileToolBar->setFixedHeight(40);
+    fileToolBar->setFixedHeight(36);
     fileToolBar->setIconSize(QSize(16, 16));
     fileToolBar->setToolButtonStyle(Qt::ToolButtonTextOnly);
 
@@ -958,7 +958,7 @@ void MarkdownEditorWindow::createToolBars()
     navigationPaneButton->setObjectName(
         QStringLiteral("NavigationPaneToggleButton"));
     navigationPaneButton->setAutoRaise(true);
-    navigationPaneButton->setFixedSize(38, 38);
+    navigationPaneButton->setFixedSize(34, 34);
     navigationPaneButton->setIconSize(QSize(16, 16));
     navigationPaneButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     fileToolBar->addWidget(navigationPaneButton);
@@ -991,7 +991,7 @@ void MarkdownEditorWindow::createToolBars()
     relationshipGraphButton->setObjectName(
         QStringLiteral("RelationshipGraphTitleBarButton"));
     relationshipGraphButton->setAutoRaise(true);
-    relationshipGraphButton->setFixedSize(38, 38);
+    relationshipGraphButton->setFixedSize(34, 34);
     relationshipGraphButton->setIconSize(QSize(18, 18));
     relationshipGraphButton->setToolButtonStyle(
         Qt::ToolButtonIconOnly);
@@ -1034,7 +1034,7 @@ void MarkdownEditorWindow::createToolBars()
     newDocumentButton->setObjectName(
         QStringLiteral("NewDocumentTitleBarButton"));
     newDocumentButton->setAutoRaise(true);
-    newDocumentButton->setFixedSize(38, 38);
+    newDocumentButton->setFixedSize(34, 34);
     newDocumentButton->setIconSize(QSize(16, 16));
     newDocumentButton->setToolButtonStyle(
         Qt::ToolButtonIconOnly);
@@ -1048,7 +1048,7 @@ void MarkdownEditorWindow::createToolBars()
     openDocumentsButton->setObjectName(
         QStringLiteral("OpenDocumentsTitleBarButton"));
     openDocumentsButton->setAutoRaise(true);
-    openDocumentsButton->setFixedSize(38, 38);
+    openDocumentsButton->setFixedSize(34, 34);
     openDocumentsButton->setIconSize(QSize(16, 16));
     openDocumentsButton->setToolButtonStyle(
         Qt::ToolButtonIconOnly);
@@ -1060,7 +1060,7 @@ void MarkdownEditorWindow::createToolBars()
     rightDockButton->setObjectName(
         QStringLiteral("RightDockTitleBarButton"));
     rightDockButton->setAutoRaise(true);
-    rightDockButton->setFixedSize(38, 38);
+    rightDockButton->setFixedSize(34, 34);
     rightDockButton->setIconSize(QSize(16, 16));
     rightDockButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     fileToolBar->addWidget(rightDockButton);
@@ -1071,7 +1071,7 @@ void MarkdownEditorWindow::createToolBars()
         auto* button = new QToolButton(fileToolBar);
         button->setObjectName(objectName);
         button->setAutoRaise(true);
-        button->setFixedSize(40, 38);
+        button->setFixedSize(40, 34);
         button->setIconSize(QSize(7, 7));
         button->setToolTip(toolTip);
         return button;
@@ -1129,64 +1129,69 @@ void MarkdownEditorWindow::createToolBars()
         Qt::AlignLeft | Qt::AlignVCenter);
     commandBarLayout->addWidget(m_toolbarDocumentLabel);
     updateToolbarDocumentName();
-    commandBarLayout->addStretch();
+    commandBarLayout->addStretch(1);
+    m_formatToolBar->setSaveAction(m_saveAction);
+    m_formatToolBar->setSizePolicy(
+        QSizePolicy::Preferred, QSizePolicy::Preferred);
+    commandBarLayout->addWidget(
+        m_formatToolBar, 0, Qt::AlignVCenter);
+    commandBarLayout->addStretch(1);
 
-    m_viewModeMenuButton =
-        new QToolButton(m_workspaceCommandBar);
-    m_viewModeMenuButton->setObjectName(
-        QStringLiteral("ViewModeToolbarButton"));
-    m_viewModeMenuButton->setAutoRaise(true);
-    m_viewModeMenuButton->setIconSize(QSize(16, 16));
-    m_viewModeMenuButton->setFixedSize(28, 26);
-    m_viewModeMenuButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_viewModeMenuButton->setPopupMode(
-        QToolButton::InstantPopup);
-    m_viewModeMenuButton->setMenu(m_viewModeMenu);
-    m_viewModeMenuButton->setAccessibleName(
-        tr("查看模式"));
-    m_viewModeMenuButton->setToolTip(
-        tr("选择查看模式"));
-    updateViewModeMenuButton();
-    commandBarLayout->addWidget(m_viewModeMenuButton);
+    auto* viewModeSwitcher = new QWidget(m_workspaceCommandBar);
+    viewModeSwitcher->setObjectName(
+        QStringLiteral("ViewModeSwitcher"));
+    viewModeSwitcher->setFixedHeight(28);
+    viewModeSwitcher->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* viewModeLayout = new QHBoxLayout(viewModeSwitcher);
+    viewModeLayout->setContentsMargins(2, 2, 2, 2);
+    viewModeLayout->setSpacing(2);
+    const auto addViewModeButton =
+        [this, viewModeSwitcher, viewModeLayout](
+            QAction* action,
+            const QString& iconName,
+            const QString& objectName) {
+            auto* button = new QToolButton(viewModeSwitcher);
+            button->setObjectName(objectName);
+            button->setProperty("viewModeButton", true);
+            button->setProperty("viewModeIcon", iconName);
+            button->setCheckable(true);
+            button->setAutoExclusive(true);
+            button->setAutoRaise(true);
+            button->setFixedSize(30, 24);
+            button->setIconSize(QSize(17, 17));
+            button->setToolButtonStyle(
+                Qt::ToolButtonIconOnly);
+            connect(button, &QToolButton::clicked,
+                    this, [this, action] {
+                        action->trigger();
+                        updateViewModeButtons();
+                    });
+            connect(action, &QAction::changed,
+                    this, &MarkdownEditorWindow::updateViewModeButtons);
+            m_viewModeButtons.append(button);
+            viewModeLayout->addWidget(button);
+        };
+    addViewModeButton(
+        m_viewActions->editModeAction(),
+        QStringLiteral("ic_fluent_edit_20_regular"),
+        QStringLiteral("EditModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->previewModeAction(),
+        QStringLiteral("ic_fluent_eye_20_regular"),
+        QStringLiteral("PreviewModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->splitModeAction(),
+        QStringLiteral("ic_fluent_layout_column_two_20_regular"),
+        QStringLiteral("SplitModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->liveModeAction(),
+        QStringLiteral("ic_fluent_window_edit_20_regular"),
+        QStringLiteral("LiveModeToolbarButton"));
+    updateViewModeButtons();
+    commandBarLayout->addWidget(viewModeSwitcher);
 
-    m_renderModeMenuButton =
-        new QToolButton(m_workspaceCommandBar);
-    m_renderModeMenuButton->setObjectName(
-        QStringLiteral("RenderModeToolbarButton"));
-    m_renderModeMenuButton->setAutoRaise(true);
-    m_renderModeMenuButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_markdown_20_regular"), 16));
-    m_renderModeMenuButton->setIconSize(QSize(16, 16));
-    m_renderModeMenuButton->setFixedSize(28, 26);
-    m_renderModeMenuButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_renderModeMenuButton->setPopupMode(
-        QToolButton::InstantPopup);
-    m_renderModeMenuButton->setMenu(m_renderModeMenu);
-    m_renderModeMenuButton->setAccessibleName(
-        tr("渲染模式"));
-    m_renderModeMenuButton->setToolTip(
-        tr("选择渲染模式"));
-    commandBarLayout->addWidget(m_renderModeMenuButton);
-
-    m_devToolsButton =
-        new QToolButton(m_workspaceCommandBar);
-    m_devToolsButton->setDefaultAction(m_devToolsAction);
-    m_devToolsButton->setObjectName(
-        QStringLiteral("DevToolsToolbarButton"));
-    m_devToolsButton->setAutoRaise(true);
-    m_devToolsButton->setFixedSize(28, 26);
-    m_devToolsButton->setIconSize(QSize(16, 16));
-    m_devToolsButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_devToolsButton->setAccessibleName(
-        tr("WebEngine 开发者工具"));
-    m_devToolsButton->setToolTip(
-        tr("显示或隐藏 WebEngine 开发者工具 (F12)"));
-    commandBarLayout->addWidget(m_devToolsButton);
-
-    // 反链、出链和大纲与开发者工具同属文档工具栏，紧跟其右侧排列。
+    // 反链、出链和大纲排列在查看模式切换组右侧。
     m_backlinksButton =
         new QToolButton(m_workspaceCommandBar);
     m_backlinksButton->setObjectName(
@@ -1258,15 +1263,7 @@ void MarkdownEditorWindow::createToolBars()
         child->installEventFilter(fileToolBar);
     }
 
-    m_formatToolBar->setSaveAction(m_saveAction);
-    if (m_editorHeaderLayout) {
-        m_editorHeaderLayout->addWidget(m_formatToolBar);
-        const int layoutCount = m_editorHeaderLayout->count();
-        if (layoutCount >= 2) {
-            m_editorHeaderLayout->setStretch(layoutCount - 2, 0);
-            m_editorHeaderLayout->setStretch(layoutCount - 1, 1);
-        }
-    }
+    updateFormattingToolBarVisibility();
 }
 
 void MarkdownEditorWindow::syncLeftNavigationAction()
@@ -1621,7 +1618,7 @@ void MarkdownEditorWindow::createOutlineDock()
             this, &MarkdownEditorWindow::detachDocumentsUnderPath);
     connect(m_notebookWorkflow, &NotebookWorkflow::statusMessage,
             this, [this](const QString& message, int timeout) {
-                statusBar()->showMessage(message, timeout);
+                showStatusMessage(message, timeout);
             });
 
     connect(m_outlineTree, &QTreeWidget::currentItemChanged,
@@ -1692,7 +1689,7 @@ void MarkdownEditorWindow::createSearchDock()
     connect(
         m_searchPanel, &SearchPanel::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 4000);
+            showStatusMessage(message, 4000);
         });
     connect(
         m_searchDock, &QDockWidget::visibilityChanged,
@@ -1751,7 +1748,7 @@ void MarkdownEditorWindow::createDocumentSkillDock()
         m_documentSkillPanel,
         &DocumentSkillPanel::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 4000);
+            showStatusMessage(message, 4000);
         });
     connect(
         m_documentSkillDock, &QDockWidget::visibilityChanged,
@@ -1836,7 +1833,7 @@ void MarkdownEditorWindow::createWorkspace()
     m_splitter->setHandleWidth(1);
     m_splitter->setAttribute(Qt::WA_TranslucentBackground);
 
-    auto createPane = [this](bool showSourceToolHeader) {
+    auto createPane = [this] {
         QFrame* pane = new QFrame(m_splitter);
         pane->setObjectName(QStringLiteral("EditorPane"));
         pane->setFrameShape(QFrame::NoFrame);
@@ -1845,26 +1842,11 @@ void MarkdownEditorWindow::createWorkspace()
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
 
-        if (showSourceToolHeader) {
-            QWidget* header = new QWidget(pane);
-            header->setObjectName(QStringLiteral("PaneHeader"));
-            QHBoxLayout* headerLayout = new QHBoxLayout(header);
-            headerLayout->setContentsMargins(4, 0, 4, 0);
-            headerLayout->setSpacing(0);
-            headerLayout->addStretch();
-            layout->addWidget(header);
-        }
-
         return pane;
     };
 
-    m_editorPane = createPane(true);
-    m_previewPane = createPane(false);
-    if (QWidget* editorHeader = m_editorPane->findChild<QWidget*>(
-            QStringLiteral("PaneHeader"))) {
-        m_editorHeaderLayout =
-            qobject_cast<QHBoxLayout*>(editorHeader->layout());
-    }
+    m_editorPane = createPane();
+    m_previewPane = createPane();
 
     m_editorStack = new QStackedWidget(m_editorPane);
     m_editorStack->setObjectName(
@@ -1878,7 +1860,7 @@ void MarkdownEditorWindow::createWorkspace()
     QFont editorFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     editorFont.setPointSizeF(11.0);
     editorFont.setStyleHint(QFont::Monospace);
-    m_editor->setFont(editorFont);
+    m_editor->setBaseFont(editorFont);
     m_highlighter = new MarkdownHighlighter(m_editor->document());
     connect(
         m_editor, &MarkdownTextEdit::imagePasteRequested,
@@ -1976,7 +1958,7 @@ void MarkdownEditorWindow::createWorkspace()
         &RelationshipGraphPageController::noteActivated,
         this, [this](const QString& path) {
             if (!openMarkdownFile(path)) {
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("无法打开关系笔记：%1").arg(path), 3000);
             }
         });
@@ -1992,7 +1974,7 @@ void MarkdownEditorWindow::createWorkspace()
         m_relationshipGraphPage,
         &RelationshipGraphPageController::statusMessage,
         this, [this](const QString& message, int timeout) {
-            statusBar()->showMessage(message, timeout);
+            showStatusMessage(message, timeout);
         });
     m_aiExtensionsPage =
         new AiExtensionsPage(
@@ -2002,7 +1984,7 @@ void MarkdownEditorWindow::createWorkspace()
     connect(
         m_aiExtensionsPage, &AiExtensionsPage::statusMessage,
         this, [this](const QString& message) {
-            statusBar()->showMessage(message, 2500);
+            showStatusMessage(message, 2500);
         });
     connect(
         m_aiExtensionsPage,
@@ -2259,7 +2241,7 @@ bool MarkdownEditorWindow::ensureLiveEditor()
     if (!m_liveEditor->widget()) {
         delete m_liveEditor;
         m_liveEditor = nullptr;
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("Live Editor 需要 WebEngine 套件插件。"), 3500);
         return false;
     }
@@ -2377,7 +2359,6 @@ void MarkdownEditorWindow::createStatusBar()
 {
     statusBar()->setSizeGripEnabled(false);
     statusBar()->setFixedHeight(30);
-    statusBar()->clearMessage();
 
     m_statusActionBar = new QWidget(statusBar());
     m_statusActionBar->setObjectName(
@@ -2472,12 +2453,44 @@ void MarkdownEditorWindow::createStatusBar()
 
     statusBar()->addWidget(m_statusActionBar);
 
+    m_statusMessageLabel = new QLabel(statusBar());
+    m_statusMessageLabel->setObjectName(
+        QStringLiteral("StatusMessageLabel"));
+    m_statusMessageLabel->setTextFormat(Qt::PlainText);
+    m_statusMessageLabel->setAlignment(
+        Qt::AlignLeft | Qt::AlignVCenter);
+    m_statusMessageLabel->setMinimumWidth(0);
+    m_statusMessageLabel->setSizePolicy(
+        QSizePolicy::Ignored, QSizePolicy::Preferred);
+    statusBar()->addWidget(m_statusMessageLabel, 1);
+
+    m_statusMessageTimer = new QTimer(this);
+    m_statusMessageTimer->setSingleShot(true);
+    connect(
+        m_statusMessageTimer, &QTimer::timeout,
+        this, [this] { showStatusMessage(QString()); });
+
     m_documentLabel = new QLabel(this);
     m_documentLabel->setObjectName(QStringLiteral("StatusLabel"));
     m_documentLabel->setAlignment(
         Qt::AlignVCenter | Qt::AlignRight);
     statusBar()->addPermanentWidget(m_documentLabel);
     refreshUpdateButton();
+}
+
+void MarkdownEditorWindow::showStatusMessage(
+    const QString& message, int timeout)
+{
+    if (!m_statusMessageLabel || !m_statusMessageTimer) {
+        return;
+    }
+    m_statusMessageTimer->stop();
+    m_statusMessageLabel->setText(message);
+    m_statusMessageLabel->setToolTip(message);
+    if (message.isEmpty() || timeout <= 0) {
+        return;
+    }
+    m_statusMessageTimer->start(timeout);
 }
 
 void MarkdownEditorWindow::setupUpdateService()
@@ -2490,7 +2503,7 @@ void MarkdownEditorWindow::setupUpdateService()
     connect(m_updateService, &UpdateService::checkStarted,
             this, [this](bool userInitiated) {
                 if (userInitiated) {
-                    statusBar()->showMessage(
+                    showStatusMessage(
                         tr("正在检查更新..."), 0);
                 }
                 refreshUpdateButton();
@@ -2512,7 +2525,7 @@ void MarkdownEditorWindow::setupUpdateService()
                          const QString& releaseUrl,
                          bool userInitiated) {
                 if (!userInitiated) {
-                    statusBar()->showMessage(
+                    showStatusMessage(
                         tr("发现新版本 %1，点击左侧更新按钮查看。")
                             .arg(version),
                         5000);
@@ -2581,7 +2594,7 @@ void MarkdownEditorWindow::setupUpdateService()
     connect(m_updateService, &UpdateService::downloadReady,
             this, [this](const QString& version, bool) {
                 refreshUpdateButton();
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("Nebula %1 已下载并通过校验，正在保存文档并重启安装...")
                         .arg(version),
                     0);
@@ -2593,7 +2606,7 @@ void MarkdownEditorWindow::setupUpdateService()
             });
     connect(m_updateService, &UpdateService::downloadCancelled,
             this, [this] {
-                statusBar()->showMessage(
+                showStatusMessage(
                     tr("已取消更新下载。"), 2500);
                 refreshUpdateButton();
             });
@@ -2605,7 +2618,7 @@ void MarkdownEditorWindow::setupUpdateService()
                     QMessageBox::warning(
                         this, tr("更新失败"), message);
                 } else {
-                    statusBar()->showMessage(message, 5000);
+                    showStatusMessage(message, 5000);
                 }
             });
     if (m_updateService->state()
@@ -2613,7 +2626,7 @@ void MarkdownEditorWindow::setupUpdateService()
         const QString version =
             m_updateService->targetVersion();
         QTimer::singleShot(0, this, [this, version] {
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("已恢复待安装的 Nebula %1，点击更新按钮继续安装。")
                     .arg(version),
                 10000);
@@ -2776,7 +2789,7 @@ void MarkdownEditorWindow::installPreparedUpdate()
         return;
     }
     if (!maybeSaveAll()) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("更新已暂停。保存或关闭未保存的文档后，点击更新按钮继续安装。"),
             8000);
         return;
@@ -2829,6 +2842,7 @@ void MarkdownEditorWindow::setupDocumentTabs()
     m_documentTabsController->addTab(index);
     m_documentWorkspace->setCurrentIndex(0);
     m_documentTabsController->selectTab(0);
+    updateFormattingToolBarVisibility();
 }
 
 void MarkdownEditorWindow::updateDocumentTabAlignment()
@@ -2972,6 +2986,7 @@ void MarkdownEditorWindow::initializeInitialWorkspace(
 
 void MarkdownEditorWindow::showEmptyWorkspace()
 {
+    updateFormattingToolBarVisibility();
     if (m_documentSkillDock
         && m_documentSkillDock->isVisible()) {
         m_documentSkillPanel->cancelTask();
@@ -3017,9 +3032,6 @@ void MarkdownEditorWindow::showEmptyWorkspace()
     if (m_exportPdfAction) {
         m_exportPdfAction->setEnabled(false);
     }
-    if (m_renderModeMenuButton) {
-        m_renderModeMenuButton->setEnabled(false);
-    }
     if (m_documentLabel) {
         m_documentLabel->setText(
             tr("没有打开的编辑器"));
@@ -3046,7 +3058,7 @@ void MarkdownEditorWindow::openPathLocation(const QString& path)
     if (directory.isEmpty()
         || !QDesktopServices::openUrl(
             QUrl::fromLocalFile(directory))) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("无法打开路径：%1").arg(directory), 3000);
     }
 }
@@ -3068,7 +3080,7 @@ void MarkdownEditorWindow::openSearchResult(
     }
     const QString fileName = QFileInfo(filePath).fileName();
     if (line <= 0) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已打开：%1").arg(fileName), 1800);
         return;
     }
@@ -3108,7 +3120,7 @@ void MarkdownEditorWindow::openSearchResult(
         } else {
             m_editor->setFocus();
         }
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已定位到 %1:%2").arg(fileName).arg(line),
             1800);
     }
@@ -3282,6 +3294,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
     m_switchingDocument = true;
     m_editor->setDocument(tab->document);
+    m_editor->refreshZoom();
     if (m_editorCommands) {
         m_editorCommands->refreshHistoryState();
     }
@@ -3364,14 +3377,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
         m_documentSkillPanel->cancelTask();
         m_documentSkillDock->hide();
     }
-    if (m_editorHeaderLayout && m_editorHeaderLayout->parentWidget()) {
-        m_editorHeaderLayout->parentWidget()->setVisible(
-            editableDocument);
-    }
-    if (m_formatToolBar) {
-        m_formatToolBar->setVisible(
-            markdownDocument);
-    }
     if (m_saveAction) {
         m_saveAction->setEnabled(editableDocument);
     }
@@ -3383,10 +3388,6 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
     if (m_exportPdfAction) {
         m_exportPdfAction->setEnabled(!readOnlyPreview);
-    }
-    if (m_renderModeMenuButton) {
-        m_renderModeMenuButton->setEnabled(
-            !readOnlyPreview && !structuredSource);
     }
     if (aiConversation) {
         m_conversationController->selectConversation(
@@ -3766,7 +3767,7 @@ void MarkdownEditorWindow::saveSession(bool persistUnsavedChanges)
 
     QString error;
     if (!m_sessionStore.save(session, &error) && !error.isEmpty()) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("会话保存失败：%1").arg(error), 5000);
     }
 }
@@ -4114,8 +4115,30 @@ void MarkdownEditorWindow::selectTheme(const QString& themeId)
     });
 }
 
+void MarkdownEditorWindow::updateFormattingToolBarVisibility()
+{
+    if (!m_formatToolBar) {
+        return;
+    }
+    const bool hasActiveDocument =
+        m_documentWorkspace
+        && m_documentWorkspace->currentIndex() >= 0;
+    const DocumentTab* activeTab =
+        hasActiveDocument
+        ? m_documentWorkspace->at(
+              m_documentWorkspace->currentIndex())
+        : nullptr;
+    const bool markdownDocument =
+        activeTab
+        && activeTab->type == DocumentTabType::Markdown;
+    m_formatToolBar->setVisible(
+        markdownDocument
+        && m_layoutMode != LayoutMode::Preview);
+}
+
 void MarkdownEditorWindow::updateActiveDocumentLayout()
 {
+    updateFormattingToolBarVisibility();
     const DocumentTab* activeTab =
         m_documentWorkspace->at(
             m_documentWorkspace->currentIndex());
@@ -4283,17 +4306,6 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
             liveVisible ? static_cast<QWidget*>(m_liveEditor->widget())
                         : static_cast<QWidget*>(m_editor));
     }
-    if (m_editorHeaderLayout
-        && m_editorHeaderLayout->parentWidget()) {
-        m_editorHeaderLayout->parentWidget()->setVisible(
-            activeTab
-            && DocumentTypes::isEditable(activeTab->type));
-    }
-    if (m_formatToolBar) {
-        m_formatToolBar->setVisible(
-            activeTab
-            && activeTab->type == DocumentTabType::Markdown);
-    }
     if (liveVisible) {
         m_formatToolBar->setLiveHistoryState(false, false);
         syncLiveEditorFromSource();
@@ -4355,7 +4367,7 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
             || mode == LayoutMode::Live)) {
         m_selectionTranslationController->dismiss();
     }
-    updateViewModeMenuButton();
+    updateViewModeButtons();
     const DocumentTab* activeTab =
         m_documentWorkspace->at(
             m_documentWorkspace->currentIndex());
@@ -4383,6 +4395,7 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
             m_layoutMode = LayoutMode::Edit;
             m_viewActions->setLayoutMode(
                 static_cast<int>(LayoutMode::Edit));
+            updateViewModeButtons();
             updateActiveDocumentLayout();
             return;
         }
@@ -4393,12 +4406,12 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
     const bool settingsTab =
         activeTab && activeTab->type == DocumentTabType::Settings;
     if (graphTab || extensionsTab || webExtensionTab) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("当前页面不套用文档布局"), 1800);
         return;
     }
     if (settingsTab) {
-        statusBar()->showMessage(tr("设置页不套用编辑布局"), 1800);
+        showStatusMessage(tr("设置页不套用编辑布局"), 1800);
         return;
     }
     const bool readOnlyPreview =
@@ -4446,9 +4459,9 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
                           : (mode == LayoutMode::Split
                                  ? tr("分屏模式")
                                  : tr("所见即所得"))));
-    statusBar()->showMessage(tr("已切换到%1").arg(modeName), 1800);
+    showStatusMessage(tr("已切换到%1").arg(modeName), 1800);
     if (liveSizeFallback) {
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("文档超过 50 万字符，已回退到分屏模式以保持流畅。"),
             5000);
     }
@@ -4488,7 +4501,7 @@ void MarkdownEditorWindow::applyTheme(bool renderContent)
     editorFont.setPointSizeF(
         editorFont.pointSizeF()
         * ContentZoom::kDefaultFactor);
-    m_editor->setFont(editorFont);
+    m_editor->setBaseFont(editorFont);
     if (m_highlighter) {
         m_highlighter->setThemePalette(
             style.text, style.accent, style.muted, style.codeText,
@@ -4567,14 +4580,6 @@ void MarkdownEditorWindow::refreshActionIcons()
             m_themeMenuButton->setIcon(next);
         }
     }
-    if (m_renderModeMenuButton) {
-        const QIcon next = themedIcon(
-            QStringLiteral("ic_fluent_markdown_20_regular"), 16);
-        if (m_renderModeMenuButton->icon().cacheKey()
-            != next.cacheKey()) {
-            m_renderModeMenuButton->setIcon(next);
-        }
-    }
     if (m_emptyWorkspacePage) {
         if (auto* icon = m_emptyWorkspacePage->findChild<QLabel*>(
                 QStringLiteral("EmptyWorkspaceIcon"))) {
@@ -4602,7 +4607,7 @@ void MarkdownEditorWindow::refreshActionIcons()
         }
     }
     m_viewActions->refreshIcons();
-    updateViewModeMenuButton();
+    updateViewModeButtons();
     if (m_searchPanel) {
         m_searchPanel->refreshIcons();
     }
@@ -4616,34 +4621,45 @@ void MarkdownEditorWindow::refreshActionIcons()
     m_documentTabsController->refreshOpenDocuments();
 }
 
-void MarkdownEditorWindow::updateViewModeMenuButton()
+void MarkdownEditorWindow::updateViewModeButtons()
 {
-    if (!m_viewModeMenuButton || !m_viewActions) {
+    if (!m_viewActions || m_viewModeButtons.isEmpty()) {
         return;
     }
-    QAction* action = nullptr;
-    switch (m_layoutMode) {
-    case LayoutMode::Edit:
-        action = m_viewActions->editModeAction();
-        break;
-    case LayoutMode::Preview:
-        action = m_viewActions->previewModeAction();
-        break;
-    case LayoutMode::Split:
-        action = m_viewActions->splitModeAction();
-        break;
-    case LayoutMode::Live:
-        action = m_viewActions->liveModeAction();
-        break;
+    constexpr int modeCount = 4;
+    const QAction* actions[modeCount] = {
+        m_viewActions->editModeAction(),
+        m_viewActions->previewModeAction(),
+        m_viewActions->splitModeAction(),
+        m_viewActions->liveModeAction()
+    };
+    const QColor selectedColor = themeColor(
+        QStringLiteral("appAccent"), "#7C5CFC");
+    const QColor idleColor = themeColor(
+        QStringLiteral("appTextMuted"), "#9AA7B8");
+    for (int index = 0;
+         index < m_viewModeButtons.size()
+         && index < modeCount;
+         ++index) {
+        QToolButton* button = m_viewModeButtons.at(index);
+        const QAction* action = actions[index];
+        const bool selected =
+            static_cast<int>(m_layoutMode) == index;
+        button->setEnabled(action->isEnabled());
+        button->setChecked(selected);
+        button->setIcon(Nebula::Icons::icon(
+            button->property("viewModeIcon").toString(),
+            button->iconSize().width(),
+            selected ? selectedColor : idleColor));
+        button->setAccessibleName(action->text());
+        button->setAccessibleDescription(
+            selected ? tr("当前查看模式") : action->toolTip());
+        button->setToolTip(
+            selected
+                ? tr("%1（当前模式）\n%2")
+                      .arg(action->text(), action->toolTip())
+                : action->toolTip());
     }
-    if (!action) {
-        return;
-    }
-    m_viewModeMenuButton->setIcon(action->icon());
-    m_viewModeMenuButton->setAccessibleName(
-        tr("查看模式，当前：%1").arg(action->text()));
-    m_viewModeMenuButton->setToolTip(
-        tr("%1\n点击切换查看模式").arg(action->text()));
 }
 
 void MarkdownEditorWindow::rebuildMoreOptionsMenu()
@@ -4654,6 +4670,21 @@ void MarkdownEditorWindow::rebuildMoreOptionsMenu()
     m_moreOptionsMenu->clear();
     m_moreOptionsMenu->addAction(
         m_selectionTranslationAction);
+    m_moreOptionsMenu->addSeparator();
+    const bool hasActiveDocument =
+        m_documentWorkspace
+        && m_documentWorkspace->currentIndex() >= 0;
+    const DocumentTab* currentTab =
+        hasActiveDocument
+        ? m_documentWorkspace->at(
+              m_documentWorkspace->currentIndex())
+        : nullptr;
+    m_renderModeMenu->setEnabled(
+        currentTab
+        && !DocumentTypes::isReadOnlyFile(currentTab->type)
+        && !DocumentTypes::isStructuredSource(currentTab->type));
+    m_moreOptionsMenu->addMenu(m_renderModeMenu);
+    m_moreOptionsMenu->addAction(m_devToolsAction);
     const auto appendExtensionCommands = [this] {
         if (!m_extensionRuntime) {
             return;
@@ -4883,7 +4914,7 @@ void MarkdownEditorWindow::updateDocumentStatus()
 void MarkdownEditorWindow::setRendererStatus(
     const QString& description, const QString& tooltip)
 {
-    if (!m_renderModeMenuButton) {
+    if (!m_moreOptionsButton) {
         return;
     }
     const QString current =
@@ -4891,12 +4922,8 @@ void MarkdownEditorWindow::setRendererStatus(
         ? tr("渲染模式") : description;
     const QString detail =
         tooltip.trimmed().isEmpty() ? current : tooltip;
-    m_renderModeMenuButton->setAccessibleName(
-        tr("渲染模式，当前：%1").arg(current));
-    m_renderModeMenuButton->setAccessibleDescription(
-        tr("%1。点击可切换渲染模式。").arg(detail));
-    m_renderModeMenuButton->setToolTip(
-        tr("%1\n点击切换渲染模式").arg(detail));
+    m_moreOptionsButton->setAccessibleDescription(
+        tr("%1。可在“更多操作”菜单中切换渲染模式。").arg(detail));
 }
 
 void MarkdownEditorWindow::schedulePreview()
@@ -5046,7 +5073,7 @@ void MarkdownEditorWindow::toggleTaskAtIndex(int taskIndex)
                 cursor.insertText(
                     match.captured(2) == QStringLiteral(" ")
                         ? QStringLiteral("x") : QStringLiteral(" "));
-                statusBar()->showMessage(
+                showStatusMessage(
                     match.captured(2) == QStringLiteral(" ")
                         ? tr("任务已标记为完成")
                         : tr("任务已标记为未完成"),

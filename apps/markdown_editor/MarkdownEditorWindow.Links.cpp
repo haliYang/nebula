@@ -306,7 +306,7 @@ void MarkdownEditorWindow::navigateRelationReference(
         if (ensureLiveEditor() && m_liveEditor) {
             m_liveEditor->scrollToSourceLine(
                 line, m_editor->blockCount());
-            statusBar()->showMessage(
+            showStatusMessage(
                 tr("已在 Live Editor 定位到第 %1 行")
                     .arg(line),
                 1800);
@@ -319,7 +319,7 @@ void MarkdownEditorWindow::navigateRelationReference(
         }
         m_previewCoordinator->scrollToSourceLine(
             line, m_editor->blockCount());
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已在预览中定位到第 %1 行").arg(line),
             1800);
         return;
@@ -343,7 +343,7 @@ void MarkdownEditorWindow::navigateRelationReference(
         }
         m_previewCoordinator->scrollToSourceLine(
             line, m_editor->blockCount());
-        statusBar()->showMessage(
+        showStatusMessage(
             tr("已在源码和预览中定位到第 %1 行").arg(line),
             1800);
     }
