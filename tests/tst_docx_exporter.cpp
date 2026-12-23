@@ -76,6 +76,32 @@ private slots:
             qputenv("NEBULA_DOCX_WORKER", previous);
         }
     }
+
+    void cancellingDistinguishesUserActionFromFailure()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output =
+            directory.filePath(QStringLiteral("cancelled.docx"));
+        Exporter exporter;
+        QSignalSpy canceled(&exporter, &Exporter::canceled);
+        QSignalSpy failed(&exporter, &Exporter::failed);
+        QSignalSpy completed(&exporter, &Exporter::completed);
+
+        QVERIFY(exporter.exportMarkdown(
+            QStringLiteral("# Large conversion\n\n") + QString(100000, 'x'),
+            directory.filePath(QStringLiteral("large.md")),
+            output));
+        exporter.cancel();
+
+        QTRY_VERIFY_WITH_TIMEOUT(
+            canceled.count() + failed.count() + completed.count() == 1,
+            10000);
+        QCOMPARE(canceled.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(completed.count(), 0);
+        QVERIFY(!exporter.isRunning());
+    }
 };
 
 QTEST_GUILESS_MAIN(DocxExporterTests)

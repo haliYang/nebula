@@ -58,6 +58,7 @@ class QMenu;
 class QMimeData;
 class QPlainTextEdit;
 class QProgressBar;
+class QProgressDialog;
 class ConversationController;
 class MarkdownExportService;
 class QCloseEvent;
@@ -381,6 +382,7 @@ private:
     QAction* m_devToolsAction = nullptr;
     QAction* m_selectionTranslationAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
+    QProgressDialog* m_docxProgressDialog = nullptr;
 
     QLabel* m_documentLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;

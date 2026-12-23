@@ -29,6 +29,7 @@ public:
 
 signals:
     void started(const QString& outputPath);
+    void canceled(const QString& outputPath);
     void completed(
         const QString& outputPath, const QStringList& warnings);
     void failed(const QString& outputPath, const QString& message);
@@ -48,6 +49,7 @@ private:
     QString m_stderr;
     bool m_running = false;
     bool m_finishing = false;
+    bool m_cancelRequested = false;
 };
 
 } // namespace Nebula::DocxExport

@@ -20,7 +20,8 @@ nebula_docx.converter（Python）
 
 C++ 调用方只需要链接 `Nebula::DocxExport`。`Exporter::exportMarkdown`
 接收当前编辑缓冲区、源文档路径和目标路径；转换在独立进程中进行，
-完成后在目标目录原子替换文件。
+报告开始、完成、取消和失败状态；完成后在目标目录原子替换文件。调用方
+可以显示非阻塞等待界面并调用 `cancel()` 终止当前 worker。
 
 发布目录必须包含：
 
@@ -40,9 +41,10 @@ docx-runtime/
 
 ## 当前转换范围
 
-- 标题、段落、强调、删除线、链接、引用、有序/无序与嵌套列表
-- GFM 表格、表头重复、行内代码和围栏代码块
-- 本地图片、PNG/JPEG/GIF/BMP/WebP Data URL、图注和宽度限制
+- 标题、段落、强调、删除线、高亮、链接、引用、有序/无序与嵌套列表
+- GFM 表格、列对齐、表头重复、行内代码和围栏代码块
+- 有序列表独立重新编号，并保留 Markdown 指定的起始编号
+- 本地图片、PNG/JPEG/GIF/BMP/WebP Data URL、图注、宽度限制和替代文字
 - A4 页面、打印样式、中文字体、可编辑正文和页脚页码
 
 公式、Word 原生脚注、内部双链、GitHub Alert、Mermaid 和原始 HTML

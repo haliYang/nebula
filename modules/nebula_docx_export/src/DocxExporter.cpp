@@ -209,6 +209,7 @@ bool Exporter::exportMarkdown(
     m_stderr.clear();
     m_running = true;
     m_finishing = false;
+    m_cancelRequested = false;
 
     QProcessEnvironment environment =
         QProcessEnvironment::systemEnvironment();
@@ -242,9 +243,10 @@ void Exporter::cancel()
     if (!m_running) {
         return;
     }
+    m_cancelRequested = true;
     m_timeoutTimer->stop();
     m_process.kill();
-    failAndCleanup(tr("已取消 Word 导出。"));
+    failAndCleanup(QString());
 }
 
 void Exporter::finishFromResponseFile()
@@ -291,6 +293,7 @@ void Exporter::finishFromResponseFile()
     m_outputPath.clear();
     m_stderr.clear();
     m_finishing = false;
+    m_cancelRequested = false;
     if (ok) {
         emit completed(output, warnings);
     } else {
@@ -320,11 +323,16 @@ void Exporter::failAndCleanup(const QString& message)
     m_outputPath.clear();
     m_stderr.clear();
     m_finishing = false;
-    emit failed(
-        output,
-        detail.isEmpty()
-            ? message
-            : message + QStringLiteral("\n\n") + detail);
+    if (m_cancelRequested) {
+        m_cancelRequested = false;
+        emit canceled(output);
+    } else {
+        emit failed(
+            output,
+            detail.isEmpty()
+                ? message
+                : message + QStringLiteral("\n\n") + detail);
+    }
 }
 
 } // namespace Nebula::DocxExport

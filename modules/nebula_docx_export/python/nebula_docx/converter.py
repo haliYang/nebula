@@ -33,6 +33,7 @@ _WIDTH_IN_TITLE = re.compile(
     re.IGNORECASE,
 )
 _TASK_PREFIX = re.compile(r"^\[([ xX])\]\s+")
+_HIGHLIGHT = re.compile(r"==([^=\n]+)==")
 
 
 class DocxExportError(RuntimeError):
@@ -214,6 +215,7 @@ class _DocxRenderer:
         paragraph_style: str | None = None,
         quote_depth: int = 0,
         list_depth: int = 0,
+        numbering_id: int | None = None,
     ) -> None:
         index = start
         while index < end:
@@ -244,6 +246,14 @@ class _DocxRenderer:
                 if self._paragraph_is_only_image(tokens, index + 1, close):
                     style = "Nebula Image"
                 paragraph = container.add_paragraph(style=style)
+                if numbering_id is not None and list_depth:
+                    numbering = OxmlElement("w:numPr")
+                    level = OxmlElement("w:ilvl")
+                    level.set(qn("w:val"), str(max(0, list_depth - 1)))
+                    identifier = OxmlElement("w:numId")
+                    identifier.set(qn("w:val"), str(numbering_id))
+                    numbering.extend([level, identifier])
+                    paragraph._p.get_or_add_pPr().append(numbering)
                 self._render_inline(
                     paragraph,
                     self._inline_children(tokens, index + 1, close),
@@ -270,6 +280,7 @@ class _DocxRenderer:
                     ordered=is_ordered,
                     depth=list_depth + 1,
                     quote_depth=quote_depth,
+                    start_value=int(token.attrGet("start") or 1),
                 )
                 index = close + 1
                 continue
@@ -286,6 +297,7 @@ class _DocxRenderer:
                     paragraph_style="Quote",
                     quote_depth=quote_depth + 1,
                     list_depth=list_depth,
+                    numbering_id=numbering_id,
                 )
                 index = close + 1
                 continue
@@ -328,6 +340,7 @@ class _DocxRenderer:
         ordered: bool,
         depth: int,
         quote_depth: int,
+        start_value: int,
     ) -> None:
         style_base = "List Number" if ordered else "List Bullet"
         style_name = style_base if depth == 1 else f"{style_base} {min(depth, 3)}"
@@ -335,6 +348,11 @@ class _DocxRenderer:
             self.document.styles[style_name]
         except KeyError:
             style_name = style_base
+        numbering_id = None
+        if ordered:
+            numbering_id = self._create_numbering(
+                style_name, depth, start_value
+            )
 
         index = start
         while index < end:
@@ -352,8 +370,59 @@ class _DocxRenderer:
                 paragraph_style=style_name,
                 quote_depth=quote_depth,
                 list_depth=depth,
+                numbering_id=numbering_id,
             )
             index = close + 1
+
+    def _create_numbering(
+        self, style_name: str, depth: int, start: int
+    ) -> int:
+        style = self.document.styles[style_name]
+        style_num_id = style.element.find(
+            f"{qn('w:pPr')}/{qn('w:numPr')}/{qn('w:numId')}"
+        )
+        if style_num_id is None:
+            raise DocxExportError(
+                f"Word 列表样式缺少编号定义：{style_name}"
+            )
+        numbering = self.document.part.numbering_part.element
+        source_id = style_num_id.get(qn("w:val"))
+        source = next(
+            (
+                node for node in numbering.findall(qn("w:num"))
+                if node.get(qn("w:numId")) == source_id
+            ),
+            None,
+        )
+        if source is None:
+            raise DocxExportError(
+                f"Word 编号定义不存在：{source_id}"
+            )
+        abstract_id = source.find(qn("w:abstractNumId"))
+        if abstract_id is None:
+            raise DocxExportError(
+                f"Word 编号缺少抽象定义：{source_id}"
+            )
+
+        identifiers = [
+            int(node.get(qn("w:numId")))
+            for node in numbering.findall(qn("w:num"))
+            if (node.get(qn("w:numId")) or "").isdigit()
+        ]
+        new_id = max(identifiers, default=0) + 1
+        instance = OxmlElement("w:num")
+        instance.set(qn("w:numId"), str(new_id))
+        abstract = OxmlElement("w:abstractNumId")
+        abstract.set(qn("w:val"), abstract_id.get(qn("w:val")))
+        instance.append(abstract)
+        override = OxmlElement("w:lvlOverride")
+        override.set(qn("w:ilvl"), str(max(0, depth - 1)))
+        start_override = OxmlElement("w:startOverride")
+        start_override.set(qn("w:val"), str(start))
+        override.append(start_override)
+        instance.append(override)
+        numbering.append(instance)
+        return new_id
 
     @staticmethod
     def _inline_children(tokens, start: int, end: int):
@@ -390,7 +459,7 @@ class _DocxRenderer:
         _set_east_asia_font(run, "Microsoft YaHei")
 
     def _render_table(self, tokens, start: int, end: int, container) -> None:
-        rows: list[tuple[bool, list[list]]] = []
+        rows: list[tuple[bool, list[tuple[list, object]]]] = []
         index = start
         while index < end:
             token = tokens[index]
@@ -413,9 +482,18 @@ class _DocxRenderer:
                 cell_close = self._closing_index(
                     tokens, cell_index, cell.type, close_type
                 )
-                cells.append(
-                    self._inline_children(tokens, cell_index + 1, cell_close)
-                )
+                cell_style = str(cell.attrGet("style") or "").lower()
+                alignment = None
+                if "center" in cell_style:
+                    alignment = WD_ALIGN_PARAGRAPH.CENTER
+                elif "right" in cell_style:
+                    alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                cells.append((
+                    self._inline_children(
+                        tokens, cell_index + 1, cell_close
+                    ),
+                    alignment,
+                ))
                 cell_index = cell_close + 1
             rows.append((header, cells))
             index = row_close + 1
@@ -439,9 +517,12 @@ class _DocxRenderer:
                 paragraph.paragraph_format.space_after = Pt(0)
                 paragraph.paragraph_format.line_spacing = 1.15
                 if column_index < len(cells):
+                    inline_children, alignment = cells[column_index]
+                    if alignment is not None:
+                        paragraph.alignment = alignment
                     self._render_inline(
                         paragraph,
-                        cells[column_index],
+                        inline_children,
                         initial_format={"bold": True} if header else None,
                     )
                 if header:
@@ -476,7 +557,7 @@ class _DocxRenderer:
                         marker = "☒" if match.group(1).lower() == "x" else "☐"
                         text = marker + " " + text[match.end():]
                     expecting_task_prefix = False
-                self._append_run(paragraph, hyperlink, text, formatting)
+                self._append_text(paragraph, hyperlink, text, formatting)
             elif token_type == "code_inline":
                 self._append_run(
                     paragraph,
@@ -532,6 +613,29 @@ class _DocxRenderer:
         return link
 
     @staticmethod
+    def _append_text(paragraph, hyperlink, text: str, formatting) -> None:
+        position = 0
+        for match in _HIGHLIGHT.finditer(text):
+            if match.start() > position:
+                _DocxRenderer._append_run(
+                    paragraph,
+                    hyperlink,
+                    text[position:match.start()],
+                    formatting,
+                )
+            _DocxRenderer._append_run(
+                paragraph,
+                hyperlink,
+                match.group(1),
+                {**formatting, "highlight": True},
+            )
+            position = match.end()
+        if position < len(text):
+            _DocxRenderer._append_run(
+                paragraph, hyperlink, text[position:], formatting
+            )
+
+    @staticmethod
     def _append_run(paragraph, hyperlink, text: str, formatting) -> None:
         if not text:
             return
@@ -554,6 +658,8 @@ class _DocxRenderer:
             _set_east_asia_font(run, "Microsoft YaHei")
             run.font.size = Pt(9.5)
             _shade(run._r.get_or_add_rPr(), "EEF1F4")
+        if formatting.get("highlight"):
+            _shade(run._r.get_or_add_rPr(), "FFF2A8")
         if hyperlink is not None:
             run.font.color.rgb = RGBColor(0x18, 0x5A, 0xAA)
             run.font.underline = True
@@ -593,7 +699,13 @@ class _DocxRenderer:
             )
             target_width = max(target_width, 0.25)
             run = paragraph.add_run()
-            run.add_picture(image, width=Mm(target_width * 25.4))
+            inline_shape = run.add_picture(
+                image, width=Mm(target_width * 25.4)
+            )
+            if alt.strip():
+                inline_shape._inline.docPr.set("descr", alt.strip())
+            if caption:
+                inline_shape._inline.docPr.set("title", caption)
             if caption:
                 caption_run = paragraph.add_run(" " + caption)
                 caption_run.font.size = Pt(9)

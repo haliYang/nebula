@@ -100,6 +100,7 @@
 #include <QPlainTextDocumentLayout>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QJsonArray>
@@ -269,6 +270,20 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                         : tr("%1\n\n%2").arg(path, message));
             });
     m_docxExporter = new Nebula::DocxExport::Exporter(this);
+    m_docxProgressDialog = new QProgressDialog(this);
+    m_docxProgressDialog->setWindowTitle(tr("导出 Word"));
+    m_docxProgressDialog->setLabelText(tr("正在生成 Word 文档..."));
+    m_docxProgressDialog->setCancelButtonText(tr("取消"));
+    m_docxProgressDialog->setRange(0, 0);
+    m_docxProgressDialog->setMinimumDuration(0);
+    m_docxProgressDialog->setAutoClose(false);
+    m_docxProgressDialog->setAutoReset(false);
+    m_docxProgressDialog->setWindowModality(Qt::WindowModal);
+    connect(
+        m_docxProgressDialog,
+        &QProgressDialog::canceled,
+        m_docxExporter,
+        &Nebula::DocxExport::Exporter::cancel);
     connect(
         m_docxExporter,
         &Nebula::DocxExport::Exporter::started,
@@ -279,12 +294,16 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             }
             showStatusMessage(
                 tr("正在生成 Word 文档：%1").arg(path));
+            m_docxProgressDialog->setLabelText(
+                tr("正在生成 Word 文档...\n\n%1").arg(path));
+            m_docxProgressDialog->show();
         });
     connect(
         m_docxExporter,
         &Nebula::DocxExport::Exporter::completed,
         this,
         [this](const QString& path, const QStringList& warnings) {
+            m_docxProgressDialog->hide();
             showStatusMessage(
                 tr("Word 导出完成：%1").arg(path), 5000);
             updateDocumentStatus();
@@ -303,9 +322,20 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         });
     connect(
         m_docxExporter,
+        &Nebula::DocxExport::Exporter::canceled,
+        this,
+        [this](const QString& path) {
+            m_docxProgressDialog->hide();
+            updateDocumentStatus();
+            showStatusMessage(
+                tr("已取消 Word 导出：%1").arg(path), 4000);
+        });
+    connect(
+        m_docxExporter,
         &Nebula::DocxExport::Exporter::failed,
         this,
         [this](const QString& path, const QString& message) {
+            m_docxProgressDialog->hide();
             updateDocumentStatus();
             QMessageBox::warning(
                 this,
