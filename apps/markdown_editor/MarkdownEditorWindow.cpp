@@ -282,13 +282,26 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     connect(
         m_docxProgressDialog,
         &QProgressDialog::canceled,
-        m_docxExporter,
-        &Nebula::DocxExport::Exporter::cancel);
+        this,
+        [this] {
+            if (m_docxExporter->isRunning()) {
+                m_docxExporter->cancel();
+                return;
+            }
+            if (m_docxPreparing) {
+                m_docxPreparing = false;
+                m_docxProgressDialog->hide();
+                updateDocumentStatus();
+                showStatusMessage(
+                    tr("已取消 Word 导出准备。"), 4000);
+            }
+        });
     connect(
         m_docxExporter,
         &Nebula::DocxExport::Exporter::started,
         this,
         [this](const QString& path) {
+            m_docxPreparing = false;
             if (m_exportWordAction) {
                 m_exportWordAction->setEnabled(false);
             }
@@ -303,6 +316,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         &Nebula::DocxExport::Exporter::completed,
         this,
         [this](const QString& path, const QStringList& warnings) {
+            m_docxPreparing = false;
             m_docxProgressDialog->hide();
             showStatusMessage(
                 tr("Word 导出完成：%1").arg(path), 5000);
@@ -325,6 +339,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         &Nebula::DocxExport::Exporter::canceled,
         this,
         [this](const QString& path) {
+            m_docxPreparing = false;
             m_docxProgressDialog->hide();
             updateDocumentStatus();
             showStatusMessage(
@@ -335,6 +350,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         &Nebula::DocxExport::Exporter::failed,
         this,
         [this](const QString& path, const QString& message) {
+            m_docxPreparing = false;
             m_docxProgressDialog->hide();
             updateDocumentStatus();
             QMessageBox::warning(
@@ -2054,7 +2070,7 @@ void MarkdownEditorWindow::createWorkspace()
         &RelationshipGraphPageController::webViewCreated,
         this, [this](QWidget* view) {
             if (m_workspaceLayout && view) {
-                m_workspaceLayout->addWidget(view, 0, 0);
+                m_workspaceLayout->addWidget(view, 1, 0);
             }
         });
     connect(
@@ -2084,27 +2100,23 @@ void MarkdownEditorWindow::createWorkspace()
     workspaceShell->setObjectName(
         QStringLiteral("WorkspaceShell"));
     auto* workspaceShellLayout =
-        new QVBoxLayout(workspaceShell);
+        new QGridLayout(workspaceShell);
     workspaceShellLayout->setContentsMargins(0, 0, 0, 0);
     workspaceShellLayout->setSpacing(0);
+    workspaceShellLayout->setColumnStretch(0, 1);
+    workspaceShellLayout->setRowStretch(1, 1);
     m_workspaceCommandBar = new QWidget(workspaceShell);
     m_workspaceCommandBar->setObjectName(
         QStringLiteral("WorkspaceCommandToolBar"));
     m_workspaceCommandBar->setFixedHeight(32);
     m_workspaceCommandBar->setSizePolicy(
         QSizePolicy::Expanding, QSizePolicy::Fixed);
-    workspaceShellLayout->addWidget(m_workspaceCommandBar);
-
-    QWidget* workspace = new QWidget(workspaceShell);
-    workspace->setObjectName(QStringLiteral("appRoot"));
-    QGridLayout* workspaceLayout = new QGridLayout(workspace);
-    m_workspaceLayout = workspaceLayout;
-    workspaceLayout->setContentsMargins(0, 0, 0, 0);
-    workspaceLayout->setSpacing(0);
+    workspaceShellLayout->addWidget(m_workspaceCommandBar, 0, 0);
+    m_workspaceLayout = workspaceShellLayout;
 
     m_documentTabsController = new DocumentTabsController(
         m_documentWorkspace, m_conversationController,
-        this, workspace, this);
+        this, workspaceShell, this);
     connect(m_documentTabsController,
             &DocumentTabsController::activateRequested,
             this, &MarkdownEditorWindow::activateDocumentTab);
@@ -2226,14 +2238,14 @@ void MarkdownEditorWindow::createWorkspace()
                     action->setChecked(visible);
                 }
             });
-    m_background = new ThemeBackgroundWidget(workspace);
-    workspaceLayout->addWidget(m_background, 0, 0);
-    workspaceLayout->addWidget(m_splitter, 0, 0);
-    workspaceLayout->addWidget(
-        m_relationshipGraphPage->nativeView(), 0, 0);
-    workspaceLayout->addWidget(m_aiExtensionsPage, 0, 0);
+    m_background = new ThemeBackgroundWidget(workspaceShell);
+    m_workspaceLayout->addWidget(m_background, 1, 0);
+    m_workspaceLayout->addWidget(m_splitter, 1, 0);
+    m_workspaceLayout->addWidget(
+        m_relationshipGraphPage->nativeView(), 1, 0);
+    m_workspaceLayout->addWidget(m_aiExtensionsPage, 1, 0);
 
-    m_emptyWorkspacePage = new QWidget(workspace);
+    m_emptyWorkspacePage = new QWidget(workspaceShell);
     m_emptyWorkspacePage->setObjectName(
         QStringLiteral("EmptyWorkspacePage"));
     auto* emptyLayout = new QVBoxLayout(m_emptyWorkspacePage);
@@ -2319,12 +2331,10 @@ void MarkdownEditorWindow::createWorkspace()
         }
     });
     m_emptyWorkspacePage->hide();
-    workspaceLayout->addWidget(m_emptyWorkspacePage, 0, 0);
+    m_workspaceLayout->addWidget(m_emptyWorkspacePage, 1, 0);
     m_background->lower();
-    workspaceLayout->addWidget(
-        m_conversationPanel->composerWidget(), 1, 0);
-    workspaceLayout->setRowStretch(0, 1);
-    workspaceShellLayout->addWidget(workspace, 1);
+    m_workspaceLayout->addWidget(
+        m_conversationPanel->composerWidget(), 2, 0);
     setCentralWidget(workspaceShell);
 }
 

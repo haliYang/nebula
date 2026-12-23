@@ -1,8 +1,10 @@
 #pragma once
 
 #include <nebula/markdown/MarkdownRenderer.h>
+#include "WordDiagramPreparer.h"
 
 #include <QColor>
+#include <QList>
 #include <QObject>
 #include <QUrl>
 
@@ -37,6 +39,12 @@ public:
         const QColor& pageBackground);
     bool exportMermaidSvg(
         const QString& svg, const QString& path);
+    void prepareMermaidDiagrams(
+        const QString& markdown,
+        const MarkdownRenderer::RenderOptions& options,
+        std::function<void(
+            const QList<PreparedMermaidDiagram>&,
+            const QString&)> onReady);
 
     static QString exportFilePath(
         const QString& currentFile, const QString& suffix);
@@ -51,7 +59,8 @@ private:
         const QString& document,
         const QUrl& baseUrl,
         const QColor& background,
-        std::function<void(QWebEnginePage*)> onReady);
+        std::function<void(QWebEnginePage*)> onReady,
+        std::function<void(const QString&)> onError = {});
 
     MarkdownRuntime* m_runtime = nullptr;
     QWidget* m_uiParent = nullptr;

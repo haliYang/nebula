@@ -1,4 +1,5 @@
 #include "MarkdownExportService.h"
+#include "WordDiagramPreparer.h"
 
 #include "../preview/SafeMarkdownWebPage.h"
 #include "../preview/PreviewDocumentBuilder.h"
@@ -22,6 +23,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace {
 QString inlineKaTeXStylesheet(QString html)
@@ -264,6 +266,21 @@ bool MarkdownExportService::exportMermaidSvg(
     return true;
 }
 
+void MarkdownExportService::prepareMermaidDiagrams(
+    const QString& markdown,
+    const MarkdownRenderer::RenderOptions& options,
+    std::function<void(
+        const QList<PreparedMermaidDiagram>&,
+        const QString&)> onReady)
+{
+    WordDiagramPreparer::prepare(
+        m_runtime,
+        markdown,
+        options,
+        m_uiParent,
+        std::move(onReady));
+}
+
 QString MarkdownExportService::exportFilePath(
     const QString& currentFile, const QString& suffix)
 {
@@ -288,7 +305,8 @@ void MarkdownExportService::renderPage(
     const QString& document,
     const QUrl& baseUrl,
     const QColor& background,
-    std::function<void(QWebEnginePage*)> onReady)
+    std::function<void(QWebEnginePage*)> onReady,
+    std::function<void(const QString&)> onError)
 {
     auto* view = new QWebEngineView(m_uiParent);
     view->setAttribute(Qt::WA_DontShowOnScreen, true);
@@ -303,15 +321,19 @@ void MarkdownExportService::renderPage(
     auto started = std::make_shared<bool>(false);
 
     connect(view, &QWebEngineView::loadFinished, this,
-            [this, guard, poll, attempts, started, onReady](bool ok) {
+            [this, guard, poll, attempts, started, onReady, onError](bool ok) {
                 if (!guard) {
                     return;
                 }
                 if (!ok) {
                     poll->stop();
                     guard->deleteLater();
-                    emit failed(
-                        QString(), tr("导出页面加载失败。"));
+                    const QString message = tr("导出页面加载失败。");
+                    if (onError) {
+                        onError(message);
+                    } else {
+                        emit failed(QString(), message);
+                    }
                     return;
                 }
                 if (*started) {

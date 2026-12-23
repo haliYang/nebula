@@ -31,5 +31,9 @@
         <file alias="katex/fonts/KaTeX_Size4-Regular.woff2">katex/fonts/KaTeX_Size4-Regular.woff2</file>
         <file alias="katex/fonts/KaTeX_Typewriter-Regular.woff2">katex/fonts/KaTeX_Typewriter-Regular.woff2</file>
     </qresource>
+    <qresource prefix="/markdown-editor/resources/preview">
+        <file alias="qt-template.html">../apps/markdown_editor/resources/preview/qt-template.html</file>
+        <file alias="web-enhancement.js">../apps/markdown_editor/resources/preview/web-enhancement.js</file>
+    </qresource>
 </RCC>
 

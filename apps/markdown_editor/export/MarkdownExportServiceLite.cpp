@@ -77,6 +77,18 @@ bool MarkdownExportService::exportMermaidSvg(
     return true;
 }
 
+void MarkdownExportService::prepareMermaidDiagrams(
+    const QString&,
+    const MarkdownRenderer::RenderOptions&,
+    std::function<void(
+        const QList<PreparedMermaidDiagram>&,
+        const QString&)> onReady)
+{
+    // Lite builds do not bundle WebEngine or Mermaid. The converter keeps
+    // diagram fences as readable code and reports them in its warnings.
+    onReady({}, {});
+}
+
 QString MarkdownExportService::exportFilePath(
     const QString& currentFile, const QString& suffix)
 {

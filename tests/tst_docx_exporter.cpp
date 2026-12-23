@@ -46,7 +46,7 @@ private slots:
             completed.first().at(0).toString(), output);
         QVERIFY(
             completed.first().at(1).toStringList().join(QLatin1Char('\n'))
-                .contains(QStringLiteral("Mermaid")));
+                .contains(QStringLiteral("图表未取得")));
         QVERIFY(QFileInfo(output).size() > 1000);
     }
 
@@ -75,6 +75,42 @@ private slots:
         } else {
             qputenv("NEBULA_DOCX_WORKER", previous);
         }
+    }
+
+    void passesPreparedMermaidImagesToWorker()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output =
+            directory.filePath(QStringLiteral("diagram.docx"));
+        const QString source = QStringLiteral(
+            "graph TD\nA --> B");
+        Nebula::DocxExport::MermaidDiagram diagram;
+        diagram.source = source;
+        diagram.pngBase64 = QStringLiteral(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+            "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        Exporter exporter;
+        QSignalSpy completed(
+            &exporter, &Exporter::completed);
+        QSignalSpy failed(&exporter, &Exporter::failed);
+
+        QVERIFY(exporter.exportMarkdown(
+            QStringLiteral("```mermaid\n%1\n```").arg(source),
+            directory.filePath(QStringLiteral("diagram.md")),
+            output,
+            {diagram}));
+
+        QTRY_VERIFY_WITH_TIMEOUT(
+            completed.count() + failed.count() == 1, 30000);
+        QVERIFY2(
+            failed.isEmpty(),
+            failed.isEmpty()
+                ? ""
+                : qPrintable(failed.first().at(1).toString()));
+        QVERIFY(
+            completed.first().at(1).toStringList().isEmpty());
+        QVERIFY(QFileInfo(output).size() > 1000);
     }
 
     void cancellingDistinguishesUserActionFromFailure()

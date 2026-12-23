@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QList>
 #include <QProcess>
 #include <QStringList>
 
@@ -8,6 +9,12 @@ class QTemporaryDir;
 class QTimer;
 
 namespace Nebula::DocxExport {
+
+struct MermaidDiagram
+{
+    QString source;
+    QString pngBase64;
+};
 
 // A GUI-independent facade for the Python DOCX worker. Requests contain the
 // current editor buffer rather than a file path so unsaved edits are exported.
@@ -24,7 +31,8 @@ public:
     bool exportMarkdown(
         const QString& markdown,
         const QString& sourcePath,
-        const QString& outputPath);
+        const QString& outputPath,
+        const QList<MermaidDiagram>& mermaidDiagrams = {});
     void cancel();
 
 signals:

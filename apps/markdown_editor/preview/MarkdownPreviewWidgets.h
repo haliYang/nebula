@@ -21,5 +21,5 @@ private:
 
     int m_maximumContentWidth = 960;
     int m_horizontalPadding = 48;
-    int m_topPadding = 28;
+    int m_topPadding = 0;
 };

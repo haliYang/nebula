@@ -8,18 +8,19 @@ import tempfile
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Iterable
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
+from latex2mathml.converter import convert as latex_to_mathml
+from mathml2omml import convert as mathml_to_omml
 from docx import Document
-from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Mm, Pt, RGBColor
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
+from docx.shared import Inches, Mm, Pt, RGBColor
 from markdown_it import MarkdownIt
+from mdit_py_plugins.dollarmath import dollarmath_plugin
 from PIL import Image, UnidentifiedImageError
 
 
@@ -34,10 +35,112 @@ _WIDTH_IN_TITLE = re.compile(
 )
 _TASK_PREFIX = re.compile(r"^\[([ xX])\]\s+")
 _HIGHLIGHT = re.compile(r"==([^=\n]+)==")
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_INLINE_CODE = re.compile(r"(`+)(.+?)\1", re.DOTALL)
+_DISPLAY_BRACKET_MATH = re.compile(r"\\\[([\s\S]*?)\\\]")
+_INLINE_BRACKET_MATH = re.compile(r"\\\(([\s\S]*?)\\\)")
+_MERMAID_LANGUAGE = re.compile(
+    r"^ {0,3}(?:`{3,}|~{3,})[ \t]*"
+    r"(?:mermaid|graphviz|dot|plantuml|mindmap|flowchart)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 class DocxExportError(RuntimeError):
     """An actionable conversion error suitable for display to the user."""
+
+
+def _normalize_math_delimiters(markdown: str) -> str:
+    """Map LaTeX bracket delimiters to the dollar form parsed by plugins."""
+
+    lines = markdown.splitlines(keepends=True)
+    output: list[str] = []
+    pending: list[str] = []
+    fence: tuple[str, int] | None = None
+
+    def replace_outside_inline_code(text: str) -> str:
+        result: list[str] = []
+        position = 0
+        for match in _INLINE_CODE.finditer(text):
+            segment = text[position:match.start()]
+            segment = _DISPLAY_BRACKET_MATH.sub(
+                lambda item: "$$" + item.group(1) + "$$", segment
+            )
+            segment = _INLINE_BRACKET_MATH.sub(
+                lambda item: "$" + item.group(1) + "$", segment
+            )
+            result.append(segment)
+            result.append(match.group(0))
+            position = match.end()
+        segment = text[position:]
+        segment = _DISPLAY_BRACKET_MATH.sub(
+            lambda item: "$$" + item.group(1) + "$$", segment
+        )
+        segment = _INLINE_BRACKET_MATH.sub(
+            lambda item: "$" + item.group(1) + "$", segment
+        )
+        result.append(segment)
+        return "".join(result)
+
+    def flush_pending() -> None:
+        if pending:
+            output.append(replace_outside_inline_code("".join(pending)))
+            pending.clear()
+
+    for line in lines:
+        if fence is not None:
+            output.append(line)
+            marker, length = fence
+            closing = re.match(
+                rf"^ {{0,3}}{re.escape(marker)}{{{length},}}[ \t]*(?:\r?\n)?$",
+                line,
+            )
+            if closing:
+                fence = None
+            continue
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            flush_pending()
+            marker = opening.group(1)[0]
+            fence = (marker, len(opening.group(1)))
+            output.append(line)
+            continue
+        pending.append(line)
+    flush_pending()
+    return "".join(output)
+
+
+def _diagram_key(source: str) -> str:
+    return source.replace("\r\n", "\n").rstrip()
+
+
+def _omml_element(latex: str, display: bool):
+    mathml = latex_to_mathml(latex.strip())
+    omml = mathml_to_omml(mathml)
+    if display:
+        return parse_xml(
+            f'<m:oMathPara {nsdecls("m", "w")}>'
+            '<m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>'
+            f"{omml}</m:oMathPara>"
+        )
+    if not omml.startswith("<m:oMath>"):
+        raise DocxExportError("公式转换器返回了未知的 OMML 结构。")
+    return parse_xml(
+        omml.replace(
+            "<m:oMath>",
+            f'<m:oMath {nsdecls("m")}>',
+            1,
+        )
+    )
+
+
+def _display_width(value: str) -> float:
+    import unicodedata
+
+    return sum(
+        2.0 if unicodedata.east_asian_width(character) in {"W", "F"} else 1.0
+        for character in value
+    )
 
 
 def _set_east_asia_font(style_or_run, font_name: str) -> None:
@@ -46,11 +149,16 @@ def _set_east_asia_font(style_or_run, font_name: str) -> None:
     fonts.set(qn("w:eastAsia"), font_name)
 
 
-def _shade(element, fill: str) -> None:
+def _shade(element, fill: str, successors: set[str] | None = None) -> None:
     shading = OxmlElement("w:shd")
     shading.set(qn("w:val"), "clear")
     shading.set(qn("w:color"), "auto")
     shading.set(qn("w:fill"), fill)
+    if successors:
+        for index, child in enumerate(element):
+            if child.tag in successors:
+                element.insert(index, shading)
+                return
     element.append(shading)
 
 
@@ -102,6 +210,7 @@ def _prepare_document(document, title: str) -> None:
     _set_east_asia_font(normal, "Microsoft YaHei")
     normal.paragraph_format.space_after = Pt(6)
     normal.paragraph_format.line_spacing = 1.35
+    normal.element.get_or_add_pPr().get_or_add_widowControl()
 
     for level in range(1, 7):
         style = document.styles[f"Heading {level}"]
@@ -154,6 +263,17 @@ def _prepare_document(document, title: str) -> None:
     caption.font.color.rgb = RGBColor(0x65, 0x70, 0x7B)
     caption.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
+    equation = document.styles.add_style(
+        "Nebula Equation", style_type=1
+    )
+    equation.base_style = normal
+    equation.font.name = "Cambria Math"
+    equation.font.size = Pt(11)
+    equation.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    equation.paragraph_format.keep_together = True
+    equation.paragraph_format.space_before = Pt(6)
+    equation.paragraph_format.space_after = Pt(8)
+
     document.core_properties.title = title
     document.core_properties.subject = "由 Nebula 编辑器导出"
     document.core_properties.author = ""
@@ -169,6 +289,7 @@ class _DocxRenderer:
         document,
         base_dir: Path,
         temporary_dir: Path,
+        mermaid_images: dict[str, bytes] | None = None,
     ) -> None:
         self.document = document
         self.base_dir = base_dir.resolve()
@@ -176,6 +297,8 @@ class _DocxRenderer:
         self.warnings: list[str] = []
         self._seen_warnings: set[str] = set()
         self._content_width_inches = self._calculate_content_width()
+        self._content_height_inches = self._calculate_content_height()
+        self._mermaid_images = mermaid_images or {}
         self._image_counter = 0
 
     def warn(self, message: str) -> None:
@@ -186,6 +309,13 @@ class _DocxRenderer:
     def _calculate_content_width(self) -> float:
         section = self.document.sections[0]
         usable_emu = section.page_width - section.left_margin - section.right_margin
+        return usable_emu / 914400
+
+    def _calculate_content_height(self) -> float:
+        section = self.document.sections[0]
+        usable_emu = (
+            section.page_height - section.top_margin - section.bottom_margin
+        )
         return usable_emu / 914400
 
     @staticmethod
@@ -300,6 +430,19 @@ class _DocxRenderer:
                     numbering_id=numbering_id,
                 )
                 index = close + 1
+                continue
+
+            if token_type in ("math_block", "math_block_label"):
+                paragraph = container.add_paragraph(
+                    style="Nebula Equation"
+                )
+                self._append_math(
+                    paragraph,
+                    token.content,
+                    display=True,
+                    markup=token.markup or "$$",
+                )
+                index += 1
                 continue
 
             if token_type in ("fence", "code_block"):
@@ -450,8 +593,38 @@ class _DocxRenderer:
 
     def _add_code_block(self, container, token) -> None:
         language = (token.info or "").strip().split(maxsplit=1)
-        if language and language[0].lower() == "mermaid":
-            self.warn("Mermaid 图表暂以代码形式导出，未嵌入为图片。")
+        language_name = language[0].lower() if language else ""
+        png = self._mermaid_images.get(_diagram_key(token.content))
+        if png:
+            try:
+                with Image.open(io.BytesIO(png)) as image:
+                    width, height = image.size
+                    dpi = image.info.get("dpi", (192, 192))
+                    dpi_x = float(dpi[0]) if dpi and float(dpi[0]) > 1 else 192.0
+                    dpi_y = float(dpi[1]) if dpi and float(dpi[1]) > 1 else dpi_x
+                paragraph = container.add_paragraph(style="Nebula Image")
+                shape = paragraph.add_run().add_picture(
+                    io.BytesIO(png),
+                    width=Mm(
+                        self._bounded_image_width(
+                            width, height, dpi_x, dpi_y
+                        )
+                        * 25.4
+                    ),
+                )
+                shape._inline.docPr.set(
+                    "descr", f"{language_name or 'Mermaid'} 图表"
+                )
+                shape._inline.docPr.set("title", language_name or "Mermaid")
+                return
+            except (OSError, ValueError, UnidentifiedImageError):
+                pass
+        if language_name in {
+            "mermaid", "graphviz", "dot", "plantuml", "mindmap", "flowchart"
+        }:
+            self.warn(
+                "图表未取得可用渲染结果，暂以代码形式导出。"
+            )
         paragraph = container.add_paragraph(style="Nebula Code")
         _shade(paragraph._p.get_or_add_pPr(), "F3F5F7")
         run = paragraph.add_run(token.content.rstrip("\n").replace("\t", "    "))
@@ -507,11 +680,31 @@ class _DocxRenderer:
         except KeyError:
             pass
         table.alignment = WD_TABLE_ALIGNMENT.CENTER
-        table.autofit = True
+        table.autofit = False
+
+        weights = [4.0] * columns
+        for _, cells in rows:
+            for column_index, (children, _) in enumerate(cells):
+                text = "".join(
+                    child.content
+                    for child in children
+                    if child.type in ("text", "code_inline")
+                )
+                weights[column_index] = max(
+                    weights[column_index],
+                    min(40.0, _display_width(text)),
+                )
+        column_widths = self._column_widths(weights)
+        for column_index, width_inches in enumerate(column_widths):
+            table.columns[column_index].width = Inches(width_inches)
 
         for row_index, (header, cells) in enumerate(rows):
+            row_properties = table.rows[row_index]._tr.get_or_add_trPr()
+            cant_split = OxmlElement("w:cantSplit")
+            row_properties.append(cant_split)
             for column_index in range(columns):
                 cell = table.cell(row_index, column_index)
+                cell.width = Inches(column_widths[column_index])
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 paragraph = cell.paragraphs[0]
                 paragraph.paragraph_format.space_after = Pt(0)
@@ -526,16 +719,64 @@ class _DocxRenderer:
                         initial_format={"bold": True} if header else None,
                     )
                 if header:
-                    _shade(cell._tc.get_or_add_tcPr(), "E8EEF5")
+                    _shade(
+                        cell._tc.get_or_add_tcPr(),
+                        "E8EEF5",
+                        {
+                            qn("w:noWrap"),
+                            qn("w:tcMar"),
+                            qn("w:textDirection"),
+                            qn("w:tcFitText"),
+                            qn("w:vAlign"),
+                            qn("w:hideMark"),
+                        },
+                    )
 
         table_pr = table._tbl.tblPr
-        layout = OxmlElement("w:tblLayout")
-        layout.set(qn("w:type"), "autofit")
-        table_pr.append(layout)
+        width = table_pr.find(qn("w:tblW"))
+        if width is None:
+            width = OxmlElement("w:tblW")
+            table_pr.append(width)
+        width.set(qn("w:type"), "dxa")
+        width.set(qn("w:w"), str(round(sum(column_widths) * 1440)))
+        table_look = table_pr.find(qn("w:tblLook"))
+        if table_look is not None:
+            for attribute in (
+                "w:firstRow",
+                "w:lastRow",
+                "w:firstColumn",
+                "w:lastColumn",
+                "w:noHBand",
+                "w:noVBand",
+            ):
+                table_look.attrib.pop(qn(attribute), None)
+            table_look.set(qn("w:val"), "04A0")
         rows_pr = table.rows[0]._tr.get_or_add_trPr()
         header_marker = OxmlElement("w:tblHeader")
-        header_marker.set(qn("w:val"), "true")
         rows_pr.append(header_marker)
+
+    def _column_widths(self, weights: list[float]) -> list[float]:
+        available = self._content_width_inches
+        minimum = min(0.55, available / len(weights))
+        widths: dict[int, float] = {}
+        remaining = available
+        active = list(range(len(weights)))
+        while active:
+            weight_sum = sum(weights[index] for index in active)
+            fixed_any = False
+            for index in list(active):
+                if remaining * weights[index] / weight_sum < minimum:
+                    widths[index] = minimum
+                    remaining -= minimum
+                    active.remove(index)
+                    fixed_any = True
+            if not fixed_any:
+                for index in active:
+                    widths[index] = (
+                        remaining * weights[index] / weight_sum
+                    )
+                break
+        return [widths[index] for index in range(len(weights))]
 
     def _render_inline(
         self,
@@ -549,7 +790,14 @@ class _DocxRenderer:
         expecting_task_prefix = task_prefix
         for child in children:
             token_type = child.type
-            if token_type == "text":
+            if token_type in ("math_inline", "math_inline_double"):
+                self._append_math(
+                    paragraph,
+                    child.content,
+                    display=False,
+                    markup=child.markup or "$",
+                )
+            elif token_type == "text":
                 text = child.content
                 if expecting_task_prefix:
                     match = _TASK_PREFIX.match(text)
@@ -597,6 +845,27 @@ class _DocxRenderer:
                     self._append_run(
                         paragraph, hyperlink, child.content, formatting
                     )
+
+    def _append_math(
+        self,
+        paragraph,
+        latex: str,
+        *,
+        display: bool,
+        markup: str,
+    ) -> None:
+        try:
+            paragraph._p.append(_omml_element(latex, display))
+        except Exception:
+            self.warn(
+                "部分公式无法转换为 Word 原生公式，已保留 LaTeX 原始文本。"
+            )
+            self._append_run(
+                paragraph,
+                None,
+                markup + latex + markup,
+                {},
+            )
 
     def _make_hyperlink(self, paragraph, href: str):
         link = OxmlElement("w:hyperlink")
@@ -664,6 +933,31 @@ class _DocxRenderer:
             run.font.color.rgb = RGBColor(0x18, 0x5A, 0xAA)
             run.font.underline = True
 
+    def _bounded_image_width(
+        self,
+        pixel_width: int,
+        pixel_height: int,
+        dpi_x: float,
+        dpi_y: float,
+        width_limit: float | None = None,
+    ) -> float:
+        natural_width = pixel_width / dpi_x
+        target_width = min(
+            natural_width,
+            self._content_width_inches,
+            width_limit or self._content_width_inches,
+        )
+        if pixel_width <= 0:
+            return 0.25
+        physical_height = (
+            target_width
+            * (pixel_height / dpi_y)
+            / (pixel_width / dpi_x)
+        )
+        if physical_height > self._content_height_inches:
+            target_width *= self._content_height_inches / physical_height
+        return max(target_width, 0.25)
+
     def _insert_image(self, paragraph, token, formatting) -> None:
         source = str(token.attrGet("src") or "")
         alt = token.content or "图片"
@@ -691,13 +985,18 @@ class _DocxRenderer:
                 pixel_width, pixel_height = probe.size
                 dpi = probe.info.get("dpi", (96, 96))
                 dpi_x = float(dpi[0]) if dpi and float(dpi[0]) > 1 else 96.0
-            natural_width = pixel_width / dpi_x
-            target_width = min(
-                natural_width,
-                self._content_width_inches,
-                width_limit or self._content_width_inches,
+                dpi_y = (
+                    float(dpi[1])
+                    if len(dpi) > 1 and float(dpi[1]) > 1
+                    else dpi_x
+                )
+            target_width = self._bounded_image_width(
+                pixel_width,
+                pixel_height,
+                dpi_x,
+                dpi_y,
+                width_limit,
             )
-            target_width = max(target_width, 0.25)
             run = paragraph.add_run()
             inline_shape = run.add_picture(
                 image, width=Mm(target_width * 25.4)
@@ -787,10 +1086,6 @@ class _DocxRenderer:
 
 
 def _validate_markdown_features(markdown: str, renderer: _DocxRenderer) -> None:
-    if re.search(r"(?<!\\)\$\$[\s\S]+?(?<!\\)\$\$", markdown):
-        renderer.warn("公式暂按原始文本导出，未转换为 Word 原生公式。")
-    elif re.search(r"(?<!\\)(?<!\w)\$[^\s$][^$\n]*?(?<!\\)\$(?!\w)", markdown):
-        renderer.warn("行内公式暂按原始文本导出，未转换为 Word 原生公式。")
     if re.search(r"\[\^[^\]]+\]", markdown):
         renderer.warn("脚注暂按普通文本导出，尚未生成 Word 原生脚注。")
     if re.search(r"\[\[[^\]]+\]\]", markdown):
@@ -826,12 +1121,34 @@ def _resolve_paths(
     return source.resolve(), output
 
 
+def _decode_mermaid_diagrams(values) -> dict[str, bytes]:
+    diagrams: dict[str, bytes] = {}
+    if not isinstance(values, list):
+        return diagrams
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        source = value.get("source")
+        encoded = value.get("pngBase64")
+        if not isinstance(source, str) or not isinstance(encoded, str):
+            continue
+        try:
+            png = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            continue
+        key = _diagram_key(source)
+        if key and png:
+            diagrams[key] = png
+    return diagrams
+
+
 def convert_markdown_to_docx(
     markdown: str,
     output_path: str | os.PathLike[str],
     *,
     source_path: str | os.PathLike[str] | None = None,
     title: str | None = None,
+    mermaid_diagrams=None,
 ) -> list[str]:
     """Convert Markdown text to an atomic DOCX file and return warnings."""
 
@@ -843,13 +1160,20 @@ def convert_markdown_to_docx(
     parser = MarkdownIt(
         "commonmark",
         {"html": True, "typographer": False},
-    ).enable(["table", "strikethrough"])
+    ).enable(["table", "strikethrough"]).use(dollarmath_plugin)
     parser.validateLink = _validate_markdown_link
+    normalized_markdown = _normalize_math_delimiters(markdown)
+    mermaid_images = _decode_mermaid_diagrams(mermaid_diagrams)
 
     with tempfile.TemporaryDirectory(prefix="nebula-docx-") as directory:
-        renderer = _DocxRenderer(document, base_dir, Path(directory))
-        _validate_markdown_features(markdown, renderer)
-        tokens = parser.parse(markdown)
+        renderer = _DocxRenderer(
+            document,
+            base_dir,
+            Path(directory),
+            mermaid_images,
+        )
+        _validate_markdown_features(normalized_markdown, renderer)
+        tokens = parser.parse(normalized_markdown)
         renderer.render(tokens)
 
         temporary_output = output.parent / (

@@ -462,6 +462,10 @@ if(NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW)
 else()
     target_sources(nebula_markdown_editor PRIVATE
         export/MarkdownExportServiceHost.cpp
+        export/WordDiagramPreparer.cpp
+        export/WordDiagramPreparer.h
+        preview/SafeMarkdownWebPage.cpp
+        preview/SafeMarkdownWebPage.h
         preview/PreviewCoordinator.cpp
         extensions/WebExtensionPage.cpp
     )

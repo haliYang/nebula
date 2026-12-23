@@ -856,7 +856,7 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
     QVERIFY(document.contains(QStringLiteral(
         "max-width:780px!important")));
     QVERIFY(document.contains(QStringLiteral(
-        "padding:24px 56px 32px 56px!important")));
+        "padding:0 56px 32px 56px!important")));
 
     const QString fast =
         PreviewDocumentBuilder::fastWebDocument(QString());
@@ -865,7 +865,7 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
     QVERIFY(fast.contains(QStringLiteral(
         "max-width:780px!important")));
     QVERIFY(fast.contains(QStringLiteral(
-        "padding:24px 56px 32px 56px!important")));
+        "padding:0 56px 32px 56px!important")));
 }
 
 void MarkdownEditorComponentsTest::lazilyCreatesWebEnginePreview()
@@ -982,6 +982,7 @@ void MarkdownEditorComponentsTest::reportsTextPreviewSelection()
     auto* preview = coordinator.widget()->findChild<QTextBrowser*>(
         QStringLiteral("MarkdownPreview"));
     QVERIFY(preview);
+    QCOMPARE(preview->viewport()->pos().y(), 0);
     QTextCursor selection =
         preview->document()->find(QStringLiteral("Qt preview"));
     QVERIFY(!selection.isNull());

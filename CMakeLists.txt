@@ -88,6 +88,56 @@ if(BUILD_TESTING)
             TIMEOUT 60
         )
     endif()
+    if(TARGET Nebula::MarkdownRuntime
+       AND TARGET Nebula::ThemeWidget
+       AND TARGET Nebula::QmlMarkdown)
+        add_executable(nebula_word_diagram_tests
+            tests/tst_word_diagram_preparer.cpp
+            apps/markdown_editor/export/WordDiagramPreparer.cpp
+            apps/markdown_editor/export/WordDiagramPreparer.h
+            apps/markdown_editor/preview/PreviewDocumentBuilder.cpp
+            apps/markdown_editor/preview/PreviewDocumentBuilder.h
+            apps/markdown_editor/preview/SafeMarkdownWebPage.cpp
+            apps/markdown_editor/preview/SafeMarkdownWebPage.h
+            third_party/web_assets.qrc
+        )
+        target_include_directories(nebula_word_diagram_tests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/apps/markdown_editor"
+        )
+        target_link_libraries(nebula_word_diagram_tests PRIVATE
+            Nebula::MarkdownRuntime
+            Nebula::ThemeWidget
+            Nebula::QmlMarkdown
+            Qt${QT_VERSION_MAJOR}::Svg
+            Qt${QT_VERSION_MAJOR}::Widgets
+            Qt${QT_VERSION_MAJOR}::WebEngineWidgets
+            Qt${QT_VERSION_MAJOR}::Test
+        )
+        if(WIN32)
+            target_link_libraries(
+                nebula_word_diagram_tests PRIVATE crypt32)
+        endif()
+        add_test(
+            NAME nebula_word_diagram_tests
+            COMMAND nebula_word_diagram_tests)
+        get_filename_component(
+            NEBULA_TEST_QT_PREFIX
+            "${Qt${QT_VERSION_MAJOR}_DIR}/../../.." ABSOLUTE)
+        if(WIN32)
+            set(NEBULA_TEST_WEBENGINE_PROCESS
+                "${NEBULA_TEST_QT_PREFIX}/bin/QtWebEngineProcess.exe")
+        else()
+            set(NEBULA_TEST_WEBENGINE_PROCESS
+                "${NEBULA_TEST_QT_PREFIX}/bin/QtWebEngineProcess")
+        endif()
+        set_tests_properties(nebula_word_diagram_tests PROPERTIES
+            ENVIRONMENT
+                "QTWEBENGINEPROCESS_PATH=${NEBULA_TEST_WEBENGINE_PROCESS};QTWEBENGINE_RESOURCES_PATH=${NEBULA_TEST_QT_PREFIX}/resources"
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:${NEBULA_TEST_QT_PREFIX}/bin"
+            TIMEOUT 90
+        )
+    endif()
     add_executable(nebula_sse_tests
         tests/tst_sseparser.cpp
     )

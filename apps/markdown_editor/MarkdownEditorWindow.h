@@ -383,6 +383,7 @@ private:
     QAction* m_selectionTranslationAction = nullptr;
     QHash<QAction*, QPair<QString, int>> m_actionIcons;
     QProgressDialog* m_docxProgressDialog = nullptr;
+    bool m_docxPreparing = false;
 
     QLabel* m_documentLabel = nullptr;
     QDockWidget* m_outlineDock = nullptr;

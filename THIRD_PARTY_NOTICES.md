@@ -1,5 +1,20 @@
 # Third-Party Notices
 
+## Python DOCX conversion dependencies
+
+The isolated Word export runtime pins and bundles the following packages:
+
+- `python-docx` 1.1.2 — MIT
+- `markdown-it-py` 3.0.0 and `mdit-py-plugins` 0.4.2 — MIT
+- `latex2mathml` 3.81.1 — MIT
+- `mathml2omml` 0.0.2 — MIT
+- `lxml` 6.2.1 — BSD-3-Clause
+- `Pillow` 11.1.0 — HPND
+
+Package metadata and license files are retained in the bundled Python
+`site-packages` directory. `latex2mathml` and `mathml2omml` convert parsed
+LaTeX into editable Office Math Markup Language for Word documents.
+
 ## pybind11 2.13.6
 
 - Project: <https://github.com/pybind/pybind11>

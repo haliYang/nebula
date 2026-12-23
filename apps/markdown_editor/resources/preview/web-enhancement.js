@@ -1378,6 +1378,7 @@ if (typeof Object.hasOwn !== "function") {
                 var diagram = document.createElement("div");
                 diagram.className = "mermaid-diagram";
                 diagram.dataset.diagramType = language;
+                diagram.dataset.exportSource = code.textContent;
                 diagram.textContent = source;
                 code.parentElement.replaceWith(diagram);
                 diagrams.push(diagram);

@@ -1,4 +1,5 @@
 #include "MarkdownExportService.h"
+#include "WordDiagramPreparer.h"
 
 #include "../app/StartupTrace.h"
 #include "../webengine_suite/WebEngineSuiteLoader.h"
@@ -9,6 +10,8 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QStandardPaths>
+
+#include <utility>
 
 MarkdownExportService::MarkdownExportService(
     MarkdownRuntime* runtime,
@@ -108,6 +111,21 @@ bool MarkdownExportService::exportMermaidSvg(
     }
     emit completed(path);
     return true;
+}
+
+void MarkdownExportService::prepareMermaidDiagrams(
+    const QString& markdown,
+    const MarkdownRenderer::RenderOptions& options,
+    std::function<void(
+        const QList<PreparedMermaidDiagram>&,
+        const QString&)> onReady)
+{
+    WordDiagramPreparer::prepare(
+        m_runtime,
+        markdown,
+        options,
+        m_uiParent,
+        std::move(onReady));
 }
 
 QString MarkdownExportService::exportFilePath(

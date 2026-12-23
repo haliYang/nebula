@@ -22,6 +22,8 @@ add_library(nebula_webengine_suite_plugin SHARED
     ../../apps/markdown_editor/editor/LivePreviewBridge.h
     ../../apps/markdown_editor/export/MarkdownExportService.cpp
     ../../apps/markdown_editor/export/MarkdownExportService.h
+    ../../apps/markdown_editor/export/WordDiagramPreparer.cpp
+    ../../apps/markdown_editor/export/WordDiagramPreparer.h
     ../../third_party/web_assets.qrc
 )
 
@@ -44,6 +46,7 @@ target_link_libraries(nebula_webengine_suite_plugin PRIVATE
     Qt${QT_VERSION_MAJOR}::Core
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
+    Qt${QT_VERSION_MAJOR}::Svg
     Qt${QT_VERSION_MAJOR}::WebEngineWidgets
     Qt${QT_VERSION_MAJOR}::WebChannel
 )

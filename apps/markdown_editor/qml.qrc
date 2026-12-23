@@ -13,8 +13,6 @@
         <file>resources/icons/chevron-up.svg</file>
         <file>resources/icons/checkmark.svg</file>
         <file alias="resources/app-icon.png">../shared/icons/nebula-app.png</file>
-        <file>resources/preview/qt-template.html</file>
-        <file>resources/preview/web-enhancement.js</file>
         <file>resources/preview/web-fast.js</file>
         <file>resources/welcome.md</file>
         <file>resources/extensions/nebula-canvas/manifest.json</file>

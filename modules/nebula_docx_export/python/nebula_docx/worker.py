@@ -31,6 +31,7 @@ def run(request_json: str, response_path: str) -> str:
             output_path,
             source_path=source_path if isinstance(source_path, str) else None,
             title=title if isinstance(title, str) else None,
+            mermaid_diagrams=request.get("mermaidDiagrams"),
         )
         response = {
             "ok": True,

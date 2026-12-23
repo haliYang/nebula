@@ -452,7 +452,7 @@ int MarkdownEditorWindow::openWebExtension(
         selectionStart,
         selectionEnd);
     page->hide();
-    m_workspaceLayout->addWidget(page, 0, 0);
+    m_workspaceLayout->addWidget(page, 1, 0);
     m_extensionPages.insert(tab->id, page);
     connect(
         page, &WebExtensionPage::titleChanged,
@@ -569,7 +569,7 @@ int MarkdownEditorWindow::openOfficeDocument(
         QUrl::fromLocalFile(absolutePath),
         fileInfo.fileName());
     page->hide();
-    m_workspaceLayout->addWidget(page, 0, 0);
+    m_workspaceLayout->addWidget(page, 1, 0);
     m_extensionPages.insert(tab->id, page);
     connect(
         page, &WebExtensionPage::markdownInsertionRequested,
@@ -660,7 +660,7 @@ int MarkdownEditorWindow::openPluginDocument(
         QUrl::fromLocalFile(absolutePath),
         fileInfo.fileName());
     page->hide();
-    m_workspaceLayout->addWidget(page, 0, 0);
+    m_workspaceLayout->addWidget(page, 1, 0);
     m_extensionPages.insert(tab->id, page);
     connect(
         page, &WebExtensionPage::markdownInsertionRequested,

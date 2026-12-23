@@ -1,5 +1,4 @@
 QMainWindow#MarkdownEditorWindow { background: @ROOT_BG@; color: @TEXT@; }
-QWidget#appRoot { background: transparent; }
 QMenuBar { background: @TOOLBAR_BG@; color: @TEXT@; border-bottom: 1px solid @BORDER@; padding: 1px 4px; }
 QMenuBar::item { padding: 3px 8px; background: transparent; border-radius: 4px; }
 QMenuBar::item:selected { background: @HOVER@; }

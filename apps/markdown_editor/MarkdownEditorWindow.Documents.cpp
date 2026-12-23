@@ -13,6 +13,7 @@
 #include <nebula/relationship_graph/RelationshipGraph.h>
 #include <nebula/extensions/ExtensionRuntime.h>
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -25,6 +26,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -137,7 +139,7 @@ void MarkdownEditorWindow::exportWord()
             tr("Word 导出组件尚未初始化。"));
         return;
     }
-    if (m_docxExporter->isRunning()) {
+    if (m_docxExporter->isRunning() || m_docxPreparing) {
         QMessageBox::information(
             this, tr("正在导出"),
             tr("请等待当前 Word 文档生成完成。"));
@@ -160,10 +162,48 @@ void MarkdownEditorWindow::exportWord()
     if (QFileInfo(path).suffix().isEmpty()) {
         path += QStringLiteral(".docx");
     }
-    m_docxExporter->exportMarkdown(
-        m_editor->toPlainText(),
-        m_documentWorkspace->currentFilePath(),
-        path);
+    const QString markdown = m_editor->toPlainText();
+    const QString sourcePath =
+        m_documentWorkspace->currentFilePath();
+    m_docxPreparing = true;
+    if (m_exportWordAction) {
+        m_exportWordAction->setEnabled(false);
+    }
+    m_docxProgressDialog->setLabelText(
+        tr("正在准备图表和公式...\n\n%1").arg(path));
+    m_docxProgressDialog->show();
+    const QPointer<MarkdownEditorWindow> guard(this);
+    m_exportService->prepareMermaidDiagrams(
+        markdown,
+        renderOptions(),
+        [guard, markdown, sourcePath, path](
+            const QList<PreparedMermaidDiagram>& preparedDiagrams,
+            const QString& error) {
+            if (!guard || !guard->m_docxPreparing) {
+                return;
+            }
+            if (!error.isEmpty()) {
+                guard->m_docxPreparing = false;
+                guard->m_docxProgressDialog->hide();
+                guard->updateDocumentStatus();
+                QMessageBox::warning(
+                    guard, tr("Word 导出失败"), error);
+                return;
+            }
+            QList<Nebula::DocxExport::MermaidDiagram> diagrams;
+            diagrams.reserve(preparedDiagrams.size());
+            for (const PreparedMermaidDiagram& diagram : preparedDiagrams) {
+                diagrams.append({
+                    diagram.source,
+                    diagram.pngBase64,
+                });
+            }
+            guard->m_docxExporter->exportMarkdown(
+                markdown,
+                sourcePath,
+                path,
+                diagrams);
+        });
 }
 
 void MarkdownEditorWindow::newDocument()

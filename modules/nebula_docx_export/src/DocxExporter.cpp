@@ -155,7 +155,8 @@ bool Exporter::isAvailable(QString* reason) const
 bool Exporter::exportMarkdown(
     const QString& markdown,
     const QString& sourcePath,
-    const QString& outputPath)
+    const QString& outputPath,
+    const QList<MermaidDiagram>& mermaidDiagrams)
 {
     if (m_running) {
         emit failed(outputPath, tr("已有 Word 导出任务正在运行。"));
@@ -201,6 +202,18 @@ bool Exporter::exportMarkdown(
         QStringLiteral("sourcePath"),
         sourcePath);
     request.insert(QStringLiteral("outputPath"), outputPath);
+    QJsonArray diagrams;
+    for (const MermaidDiagram& diagram : mermaidDiagrams) {
+        if (diagram.source.trimmed().isEmpty()
+            || diagram.pngBase64.trimmed().isEmpty()) {
+            continue;
+        }
+        QJsonObject value;
+        value.insert(QStringLiteral("source"), diagram.source);
+        value.insert(QStringLiteral("pngBase64"), diagram.pngBase64);
+        diagrams.append(value);
+    }
+    request.insert(QStringLiteral("mermaidDiagrams"), diagrams);
     requestFile.write(
         QJsonDocument(request).toJson(QJsonDocument::Compact));
     requestFile.close();

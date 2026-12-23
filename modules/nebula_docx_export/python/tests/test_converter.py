@@ -114,6 +114,45 @@ def test_embeds_relative_and_file_url_images(tmp_path: Path) -> None:
     assert len(Document(output).inline_shapes) == 2
 
 
+def test_word_layout_constraints_fit_page_and_keep_rows_together(
+    tmp_path: Path,
+) -> None:
+    tall = Image.new("RGB", (100, 2000), "orange")
+    buffer = io.BytesIO()
+    tall.save(buffer, "PNG")
+    data_url = (
+        "data:image/png;base64,"
+        + base64.b64encode(buffer.getvalue()).decode("ascii")
+    )
+    output = tmp_path / "layout.docx"
+    convert_markdown_to_docx(
+        f"""| 很长的第一列名称 | 第二列 | 第三列 |
+| --- | --- | --- |
+| 一段会在单元格内自动换行的较长内容 | B | C |
+
+![超高图片]({data_url})
+""",
+        output,
+        source_path=tmp_path / "layout.md",
+    )
+
+    document = Document(output)
+    section = document.sections[0]
+    usable_width = section.page_width - section.left_margin - section.right_margin
+    usable_height = section.page_height - section.top_margin - section.bottom_margin
+    table = document.tables[0]
+    assert not table.autofit
+    assert table._tbl.tblPr.find(qn("w:tblLayout")).get(qn("w:type")) == "fixed"
+    assert abs(sum(column.width for column in table.columns) - usable_width) < 9144
+    assert all(
+        row._tr.get_or_add_trPr().find(qn("w:cantSplit")) is not None
+        for row in table.rows
+    )
+    assert document.inline_shapes[0].height <= usable_height
+    normal_properties = document.styles["Normal"].element.pPr
+    assert normal_properties.find(qn("w:widowControl")) is not None
+
+
 def test_reports_lossy_features_instead_of_claiming_fidelity(
     tmp_path: Path,
 ) -> None:
@@ -140,15 +179,66 @@ A --> B
     )
 
     joined = "\n".join(warnings)
-    assert "公式" in joined
     assert "脚注" in joined
     assert "双链" in joined
-    assert "Mermaid" in joined
+    assert "图表未取得可用渲染结果" in joined
     assert "远程图片" in joined
     assert "GitHub Alert" in joined
     assert "原始 HTML" in joined
     document = Document(output)
     assert "graph TD" in all_text(document)
+
+
+def test_exports_editable_native_word_equations(tmp_path: Path) -> None:
+    output = tmp_path / "equations.docx"
+    warnings = convert_markdown_to_docx(
+        r"""行内公式 $x^2 + \frac{1}{2}$ 和 \(a_n+b_n\)。
+
+$$\int_0^1 x^2\,dx = \frac{1}{3}$$
+
+\[\begin{matrix}a & b\\c & d\end{matrix}\]
+""",
+        output,
+        source_path=tmp_path / "equations.md",
+    )
+
+    assert warnings == []
+    xml = Document(output).element.xml
+    assert "oMathPara" in xml
+    assert xml.count("<m:oMath") >= 5
+    assert "m:f" in xml
+    assert "m:nary" in xml
+    assert "m:m" in xml
+
+
+def test_embeds_prerendered_mermaid_and_falls_back_without_asset(
+    tmp_path: Path,
+) -> None:
+    source = "graph TD\nA[开始] --> B[结束]"
+    image = Image.new("RGB", (640, 320), "white")
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    output = tmp_path / "diagram.docx"
+
+    warnings = convert_markdown_to_docx(
+        f"```mermaid\n{source}\n```\n\n```mermaid\n{source}\n```",
+        output,
+        source_path=tmp_path / "diagram.md",
+        mermaid_diagrams=[{
+            "source": source,
+            "pngBase64": encoded,
+        }],
+    )
+
+    assert warnings == []
+    document = Document(output)
+    assert len(document.inline_shapes) == 2
+    assert (
+        document.inline_shapes[0]._inline.docPr.get("descr")
+        == "mermaid 图表"
+    )
+    assert "A[开始]" not in all_text(document)
 
 
 def test_replaces_existing_docx_atomically(tmp_path: Path) -> None:
