@@ -54,6 +54,7 @@ signals:
     void saveAsRequested(int index);
     void exportHtmlRequested(int index);
     void exportPdfRequested(int index);
+    void exportWordRequested(int index);
     void openPathRequested(const QString& path);
     void renameFileRequested(int index);
     void deleteFileRequested(int index);

@@ -1,4 +1,7 @@
 /build/
+/.tools/
+__pycache__/
+*.py[cod]
 /build-lite/
 /dist/
 apps/markdown_editor/web/neural-dashboard/node_modules/

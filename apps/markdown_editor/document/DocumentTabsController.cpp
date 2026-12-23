@@ -1275,16 +1275,23 @@ void DocumentTabsController::populateTabContextMenu(
         themedIcon(
             QStringLiteral("ic_fluent_print_20_regular"), 16),
         tr("导出 PDF..."));
+    QAction* exportWord = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_document_20_regular"), 16),
+        tr("导出 Word..."));
     saveAs->setObjectName(QStringLiteral("TabSaveAsAction"));
     exportHtml->setObjectName(
         QStringLiteral("TabExportHtmlAction"));
     exportPdf->setObjectName(
         QStringLiteral("TabExportPdfAction"));
+    exportWord->setObjectName(
+        QStringLiteral("TabExportWordAction"));
     const bool editable =
         tab && DocumentTypes::isEditable(tab->type);
     saveAs->setEnabled(editable);
     exportHtml->setEnabled(editable);
     exportPdf->setEnabled(editable);
+    exportWord->setEnabled(editable);
     menu.addSeparator();
     QAction* copyPath = menu.addAction(tr("复制路径"));
     QAction* openPath = menu.addAction(tr("打开所在路径"));
@@ -1326,6 +1333,8 @@ void DocumentTabsController::populateTabContextMenu(
             [this, index] { emit exportHtmlRequested(index); });
     connect(exportPdf, &QAction::triggered, this,
             [this, index] { emit exportPdfRequested(index); });
+    connect(exportWord, &QAction::triggered, this,
+            [this, index] { emit exportWordRequested(index); });
     connect(copyPath, &QAction::triggered, this,
             [path] {
                 QApplication::clipboard()->setText(

@@ -11,6 +11,7 @@
 | `Nebula::Conversation` | Core | 无 | 会话模型与原子 JSON 持久化 |
 | `Nebula::MarkdownCore` | Core、Gui | 内置 md4c | 安全 GFM HTML、Qt Markdown 文档 |
 | `Nebula::MarkdownRuntime` | Core | MarkdownCore、PluginApi | Markdown HTML 插件优先与内置回退 |
+| `Nebula::DocxExport` | Core | 内置 Python worker、python-docx、pybind11 | 独立进程 Markdown 转 Word，返回结构化警告 |
 | `Nebula::PluginApi` | Core | 无 | Provider 动态插件稳定接口和 DTO |
 | `Nebula::PluginHost` | Core | 无 | 插件元数据发现和按需加载 |
 | `Nebula::ToolHost` | Core | PluginApi | 进程隔离 Tool 插件发现、JSON-RPC 和超时 |

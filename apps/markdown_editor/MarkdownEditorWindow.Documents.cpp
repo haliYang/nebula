@@ -5,6 +5,7 @@
 #include "document/DocumentTabsController.h"
 #include "document/DocumentTypes.h"
 #include "export/MarkdownExportService.h"
+#include <nebula/docx_export/DocxExporter.h>
 #include "notebooks/NewNoteDialog.h"
 #include "preview/PreviewCoordinator.h"
 #include "ui/EditorThemeStyle.h"
@@ -126,6 +127,43 @@ void MarkdownEditorWindow::exportPdf()
         path += QStringLiteral(".pdf");
     }
     exportCurrentDocumentToPdf(path);
+}
+
+void MarkdownEditorWindow::exportWord()
+{
+    if (!m_docxExporter) {
+        QMessageBox::warning(
+            this, tr("Word 导出失败"),
+            tr("Word 导出组件尚未初始化。"));
+        return;
+    }
+    if (m_docxExporter->isRunning()) {
+        QMessageBox::information(
+            this, tr("正在导出"),
+            tr("请等待当前 Word 文档生成完成。"));
+        return;
+    }
+    QString unavailableReason;
+    if (!m_docxExporter->isAvailable(&unavailableReason)) {
+        QMessageBox::warning(
+            this, tr("Word 导出不可用"), unavailableReason);
+        return;
+    }
+
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("导出 Word"),
+        exportFilePath(QStringLiteral("docx")),
+        tr("Word 文档 (*.docx);;所有文件 (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).suffix().isEmpty()) {
+        path += QStringLiteral(".docx");
+    }
+    m_docxExporter->exportMarkdown(
+        m_editor->toPlainText(),
+        m_documentWorkspace->currentFilePath(),
+        path);
 }
 
 void MarkdownEditorWindow::newDocument()

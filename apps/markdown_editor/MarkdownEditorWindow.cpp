@@ -50,6 +50,7 @@
 #include <nebula/mcp/McpRuntime.h>
 #include <nebula/markdown/MarkdownRuntime.h>
 #include <nebula/relationship_graph/RelationshipGraph.h>
+#include <nebula/docx_export/DocxExporter.h>
 #include <nebula/skills/SkillRuntime.h>
 #include <nebula/settings/widget/SettingsDialog.h>
 #include <nebula/theme/widget/DesignThemeManager.h>
@@ -267,6 +268,52 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                         ? message
                         : tr("%1\n\n%2").arg(path, message));
             });
+    m_docxExporter = new Nebula::DocxExport::Exporter(this);
+    connect(
+        m_docxExporter,
+        &Nebula::DocxExport::Exporter::started,
+        this,
+        [this](const QString& path) {
+            if (m_exportWordAction) {
+                m_exportWordAction->setEnabled(false);
+            }
+            showStatusMessage(
+                tr("正在生成 Word 文档：%1").arg(path));
+        });
+    connect(
+        m_docxExporter,
+        &Nebula::DocxExport::Exporter::completed,
+        this,
+        [this](const QString& path, const QStringList& warnings) {
+            showStatusMessage(
+                tr("Word 导出完成：%1").arg(path), 5000);
+            updateDocumentStatus();
+            if (!warnings.isEmpty()) {
+                QMessageBox messageBox(
+                    QMessageBox::Information,
+                    tr("Word 导出完成"),
+                    tr("文件已生成，但部分内容按要求保留了原始文本。"),
+                    QMessageBox::Ok,
+                    this);
+                messageBox.setInformativeText(
+                    QStringLiteral("\n\n") + path);
+                messageBox.setDetailedText(warnings.join(QLatin1Char('\n')));
+                messageBox.exec();
+            }
+        });
+    connect(
+        m_docxExporter,
+        &Nebula::DocxExport::Exporter::failed,
+        this,
+        [this](const QString& path, const QString& message) {
+            updateDocumentStatus();
+            QMessageBox::warning(
+                this,
+                tr("Word 导出失败"),
+                path.isEmpty()
+                    ? message
+                    : tr("%1\n\n%2").arg(path, message));
+        });
     m_conversationController = new ConversationController(
         QCoreApplication::applicationDirPath(),
         SharedAiConfig::conversationPath(), this);
@@ -708,6 +755,13 @@ void MarkdownEditorWindow::createActions()
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     connect(m_exportPdfAction, &QAction::triggered,
             this, &MarkdownEditorWindow::exportPdf);
+    m_exportWordAction = new QAction(tr("导出 Word..."), this);
+    m_exportWordAction->setObjectName(
+        QStringLiteral("ExportWordAction"));
+    m_exportWordAction->setShortcut(
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
+    connect(m_exportWordAction, &QAction::triggered,
+            this, &MarkdownEditorWindow::exportWord);
 
     m_closeTabAction = new QAction(tr("关闭标签页"), this);
     m_closeTabAction->setObjectName(QStringLiteral("CloseTabAction"));
@@ -793,6 +847,8 @@ void MarkdownEditorWindow::createActions()
                    QStringLiteral("ic_fluent_document_20_regular"));
     bindActionIcon(m_exportPdfAction,
                    QStringLiteral("ic_fluent_print_20_regular"));
+    bindActionIcon(m_exportWordAction,
+                   QStringLiteral("ic_fluent_document_20_regular"));
     bindActionIcon(m_closeTabAction,
                    QStringLiteral("ic_fluent_dismiss_20_regular"));
     bindActionIcon(m_previousTabAction,
@@ -826,6 +882,7 @@ void MarkdownEditorWindow::createMenus()
     fileMenu->addSeparator();
     fileMenu->addAction(m_exportHtmlAction);
     fileMenu->addAction(m_exportPdfAction);
+    fileMenu->addAction(m_exportWordAction);
     fileMenu->addSeparator();
     fileMenu->addAction(m_closeTabAction);
     fileMenu->addSeparator();
@@ -2111,6 +2168,16 @@ void MarkdownEditorWindow::createWorkspace()
                 exportPdf();
             });
     connect(m_documentTabsController,
+            &DocumentTabsController::exportWordRequested,
+            this, [this](int index) {
+                if (index < 0
+                    || index >= m_documentWorkspace->count()) {
+                    return;
+                }
+                activateDocumentTab(index);
+                exportWord();
+            });
+    connect(m_documentTabsController,
             &DocumentTabsController::openPathRequested,
             this, &MarkdownEditorWindow::openPathLocation);
     connect(m_documentTabsController,
@@ -3032,6 +3099,9 @@ void MarkdownEditorWindow::showEmptyWorkspace()
     if (m_exportPdfAction) {
         m_exportPdfAction->setEnabled(false);
     }
+    if (m_exportWordAction) {
+        m_exportWordAction->setEnabled(false);
+    }
     if (m_documentLabel) {
         m_documentLabel->setText(
             tr("没有打开的编辑器"));
@@ -3388,6 +3458,12 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     }
     if (m_exportPdfAction) {
         m_exportPdfAction->setEnabled(!readOnlyPreview);
+    }
+    if (m_exportWordAction) {
+        m_exportWordAction->setEnabled(
+            !readOnlyPreview
+            && m_docxExporter
+            && !m_docxExporter->isRunning());
     }
     if (aiConversation) {
         m_conversationController->selectConversation(

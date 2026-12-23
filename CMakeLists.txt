@@ -67,6 +67,27 @@ add_subdirectory(apps)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
+    if(TARGET nebula_docx_worker)
+        add_executable(nebula_docx_export_tests
+            tests/tst_docx_exporter.cpp
+        )
+        target_link_libraries(nebula_docx_export_tests
+            PRIVATE
+                Nebula::DocxExport
+                Qt${QT_VERSION_MAJOR}::Test
+        )
+        get_filename_component(
+            NEBULA_DOCX_DEV_PYTHON_HOME
+            "${Python3_EXECUTABLE}" DIRECTORY)
+        add_test(
+            NAME nebula_docx_export_tests
+            COMMAND nebula_docx_export_tests)
+        set_tests_properties(nebula_docx_export_tests PROPERTIES
+            ENVIRONMENT
+                "NEBULA_DOCX_WORKER=$<TARGET_FILE:nebula_docx_worker>;NEBULA_DOCX_PYTHON_HOME=${NEBULA_DOCX_DEV_PYTHON_HOME};NEBULA_DOCX_APP_DIR=${CMAKE_CURRENT_SOURCE_DIR}/modules/nebula_docx_export/python"
+            TIMEOUT 60
+        )
+    endif()
     add_executable(nebula_sse_tests
         tests/tst_sseparser.cpp
     )

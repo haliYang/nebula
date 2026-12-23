@@ -56,8 +56,11 @@
   `plantuml` 支持常用的时序图、类图、思维导图和顺序流程子集。
 - `echarts` 代码块接收 JSON 配置并离线渲染 ECharts 5.5.1 数据图表；运行时、
   主题配色和 Apache-2.0 许可证随应用打包，不依赖 CDN。
-- “文件”菜单支持导出独立 HTML 和 PDF。HTML 会内嵌 KaTeX 字体、本地图片和
-  已渲染的 Mermaid SVG；快捷键分别为 `Ctrl+Shift+H` 和 `Ctrl+Shift+P`。
+- “文件”菜单和文档标签菜单支持导出独立 HTML、PDF 和 Word。HTML 会内嵌
+  KaTeX 字体、本地图片和已渲染的 Mermaid SVG；HTML、PDF、Word 的快捷键
+  分别为 `Ctrl+Shift+H`、`Ctrl+Shift+P` 和 `Ctrl+Shift+D`。Word 使用
+  独立的离线 Python worker 生成可编辑 `.docx`，基础标题、列表、表格、代码
+  和本地图片保持结构化，暂不能原生表达的内容会保留为可读文本并显示警告。
 - 上方文档工具栏最右侧的“更多操作”菜单提供渲染模式和 WebEngine 开发者工具；
   开发者工具也可按 `F12` 切换，切换到其他渲染模式时会自动隐藏。开发者工具关闭
   时会同时解除 Chromium Inspector，避免继续显示视口尺寸浮标。查看模式切换组

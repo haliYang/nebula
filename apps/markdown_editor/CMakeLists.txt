@@ -71,6 +71,20 @@ if(NOT TARGET Nebula::ThemeWidget)
     endif()
 endif()
 
+if(NOT TARGET Nebula::DocxExport)
+    if(NEBULA_USE_INSTALLED_PACKAGES)
+        find_package(NebulaDocxExport CONFIG REQUIRED)
+    else()
+        set(NEBULA_MODULES_DIR
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../modules"
+            CACHE PATH "Path to the Nebula reusable modules")
+        add_subdirectory(
+            "${NEBULA_MODULES_DIR}/nebula_docx_export"
+            "${CMAKE_CURRENT_BINARY_DIR}/nebula_docx_export"
+        )
+    endif()
+endif()
+
 if(NOT NEBULA_MARKDOWN_EDITOR_LITE_PREVIEW
    AND NOT TARGET Nebula::QmlMarkdown)
     if(NEBULA_USE_INSTALLED_PACKAGES)
@@ -470,6 +484,7 @@ target_compile_definitions(
 target_link_libraries(nebula_markdown_editor PRIVATE
     Nebula::UpdateService
     Nebula::MarkdownRuntime
+    Nebula::DocxExport
     Nebula::Conversation
     Nebula::AppSettings
     Nebula::ProviderRuntime

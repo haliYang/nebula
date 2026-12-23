@@ -78,6 +78,9 @@ class QUrl;
 class QWebChannel;
 class HtmlHighlighter;
 class StructuredDataHighlighter;
+namespace Nebula::DocxExport {
+class Exporter;
+}
 class SettingsDialog;
 class ThemeBackgroundWidget;
 class ThemeTransition;
@@ -285,6 +288,7 @@ private:
     void showLoadingDocumentPreviewHint(int percentage);
     void exportHtml();
     void exportPdf();
+    void exportWord();
     QString exportFilePath(const QString& suffix) const;
     void toggleTaskAtIndex(int taskIndex);
     void exportMermaidSvg(
@@ -329,6 +333,7 @@ private:
     MarkdownRuntime* m_runtime = nullptr;
     ConversationController* m_conversationController = nullptr;
     MarkdownExportService* m_exportService = nullptr;
+    Nebula::DocxExport::Exporter* m_docxExporter = nullptr;
     DocumentWorkspace* m_documentWorkspace = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;
@@ -364,6 +369,7 @@ private:
     QAction* m_saveAsAction = nullptr;
     QAction* m_exportHtmlAction = nullptr;
     QAction* m_exportPdfAction = nullptr;
+    QAction* m_exportWordAction = nullptr;
     QAction* m_closeTabAction = nullptr;
     QAction* m_nextTabAction = nullptr;
     QAction* m_previousTabAction = nullptr;

@@ -2,7 +2,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
-    [string]$QtBin = $env:QT_BIN
+    [string]$QtBin = $env:QT_BIN,
+    [string]$PythonHome = $env:NEBULA_DOCX_PYTHON_HOME
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +18,8 @@ $buildMarkdownEditorExe = Join-Path $projectRoot `
     "build\apps\markdown_editor\$Configuration\nebula_markdown_editor.exe"
 $buildUpdaterExe = Join-Path $projectRoot `
     "build\apps\nebula_updater\$Configuration\nebula_updater.exe"
+$buildDocxWorkerExe = Join-Path $projectRoot `
+    "build\modules\nebula_docx_export\$Configuration\nebula_docx_worker.exe"
 
 if (-not (Test-Path -LiteralPath $buildExe -PathType Leaf)) {
     throw "Cannot find $buildExe. Build the $Configuration configuration first."
@@ -68,6 +71,19 @@ Copy-Item -LiteralPath $buildExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildQmlExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildMarkdownEditorExe -Destination $dist -Force
 Copy-Item -LiteralPath $buildUpdaterExe -Destination $dist -Force
+if (-not $PythonHome) {
+    $localPython = Join-Path $projectRoot ".tools\python312"
+    if (Test-Path -LiteralPath $localPython -PathType Container) {
+        $PythonHome = $localPython
+    }
+}
+if (-not $PythonHome) {
+    throw "Pass -PythonHome or set NEBULA_DOCX_PYTHON_HOME to a full 64-bit Python 3.12 installation."
+}
+& (Join-Path $PSScriptRoot "stage-docx-runtime.ps1") `
+    -PythonHome $PythonHome `
+    -Destination (Join-Path $dist "docx-runtime") `
+    -Worker $buildDocxWorkerExe
 $markdownRuntimeDir = Split-Path -Parent $buildMarkdownEditorExe
 New-Item -ItemType Directory -Force `
     -Path (Join-Path $dist "translations") | Out-Null
@@ -141,6 +157,10 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\mermaid\LICENSE") `
     -Destination (Join-Path $licenseDir "Mermaid-LICENSE.txt") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "third_party\echarts\LICENSE") `
     -Destination (Join-Path $licenseDir "ECharts-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "modules\nebula_docx_export\worker\third_party\pybind11\LICENSE") `
+    -Destination (Join-Path $licenseDir "pybind11-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $PythonHome "LICENSE.txt") `
+    -Destination (Join-Path $licenseDir "Python-LICENSE.txt") -Force
 
 # Qt WebEngine and the other Qt modules are distributed under Qt's own
 # licensing terms. Copy the license texts supplied by the selected Qt kit.

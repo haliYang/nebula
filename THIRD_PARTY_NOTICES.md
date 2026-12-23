@@ -1,5 +1,18 @@
 # Third-Party Notices
 
+## pybind11 2.13.6
+
+- Project: <https://github.com/pybind/pybind11>
+- Version: 2.13.6
+- License: BSD-3-Clause
+- Vendored files: `modules/nebula_docx_export/worker/third_party/pybind11/`
+
+The Word export worker embeds the Python 3.12 runtime and uses pybind11 to
+call the `python-docx` converter in a process isolated from the editor.
+
+The complete upstream license is available at
+[`pybind11/LICENSE`](modules/nebula_docx_export/worker/third_party/pybind11/LICENSE).
+
 ## md4c v0.6.0
 
 - Project: <https://github.com/mity/md4c>
