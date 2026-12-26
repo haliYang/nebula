@@ -61,6 +61,7 @@ signals:
 
 private:
     void sendDocument();
+    void syncFixedScrollbarMetrics();
     void runEditorCall(
         const QString& function,
         const QJsonArray& arguments);

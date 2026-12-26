@@ -171,6 +171,42 @@ bool waitForWebCondition(
     return false;
 }
 
+double webCssPixelValue(
+    QWebEnginePage* page,
+    const QString& property,
+    int timeoutMs = 3000)
+{
+    if (!page) {
+        return -1.0;
+    }
+    const QString script = QStringLiteral(
+        "parseFloat(getComputedStyle(document.documentElement)"
+        ".getPropertyValue('%1'))")
+        .arg(property);
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeoutMs) {
+        bool inspected = false;
+        double value = -1.0;
+        page->runJavaScript(
+            script,
+            [&inspected, &value](const QVariant& result) {
+                value = result.toDouble();
+                inspected = true;
+            });
+        QElapsedTimer callbackTimer;
+        callbackTimer.start();
+        while (!inspected && callbackTimer.elapsed() < 1000) {
+            QTest::qWait(10);
+        }
+        if (inspected && value >= 0.0) {
+            return value;
+        }
+        QTest::qWait(30);
+    }
+    return -1.0;
+}
+
 void collectQuickItemsByName(
     QQuickItem* item,
     const QString& objectName,
@@ -260,6 +296,7 @@ private slots:
     void wrapsWideTablesInWebPreview();
     void lazilyCreatesWebEnginePreview();
     void appliesDefaultContentZoom();
+    void keepsWebPreviewScrollbarFixedWhileZooming();
     void zoomsQmlPreviewWithControlWheel();
     void zoomsSourceEditorWithControlWheel();
     void reportsTextPreviewSelection();
@@ -884,6 +921,8 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
         "table-layout:fixed")));
     QVERIFY(document.contains(QStringLiteral(
         "overflow-wrap:anywhere")));
+    QVERIFY(document.contains(QStringLiteral(
+        "--nebula-scrollbar-width")));
 
     const QString fast =
         PreviewDocumentBuilder::fastWebDocument(QString());
@@ -897,6 +936,8 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
         "table-layout:fixed")));
     QVERIFY(fast.contains(QStringLiteral(
         "overflow-wrap:anywhere")));
+    QVERIFY(fast.contains(QStringLiteral(
+        "--nebula-scrollbar-width")));
 }
 
 void MarkdownEditorComponentsTest::loadsQmlMarkdownPreview()
@@ -1119,6 +1160,53 @@ void MarkdownEditorComponentsTest::appliesDefaultContentZoom()
     QCOMPARE(
         view->zoomFactor(),
         ContentZoom::kDefaultFactor);
+}
+
+void MarkdownEditorComponentsTest::
+    keepsWebPreviewScrollbarFixedWhileZooming()
+{
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(720, 520);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    WebPreviewController preview(&runtime, &parent);
+    auto* view = qobject_cast<QWebEngineView*>(preview.view());
+    QVERIFY(view);
+    view->setGeometry(parent.rect());
+    view->show();
+    QSignalSpy readySpy(&preview, &WebPreviewController::ready);
+    preview.renderHtmlDocument(
+        PreviewDocumentBuilder::webDocument(
+            QStringLiteral("<p>Scrollbar metrics</p>")),
+        QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(readySpy.count() > 0, 8000);
+
+    const qreal initialZoom = view->zoomFactor();
+    const double initialCssWidth = webCssPixelValue(
+        view->page(),
+        QStringLiteral("--nebula-scrollbar-width"));
+    QVERIFY(initialCssWidth > 0.0);
+    QVERIFY(qAbs(initialCssWidth * initialZoom - 10.0) < 0.05);
+
+    view->setZoomFactor(2.0);
+    double zoomedCssWidth = 0.0;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 3000) {
+        zoomedCssWidth = webCssPixelValue(
+            view->page(),
+            QStringLiteral("--nebula-scrollbar-width"),
+            500);
+        if (qAbs(zoomedCssWidth * 2.0 - 10.0) < 0.05) {
+            break;
+        }
+        QTest::qWait(30);
+    }
+    QVERIFY2(
+        qAbs(zoomedCssWidth * 2.0 - 10.0) < 0.05,
+        qPrintable(QString::number(zoomedCssWidth)));
 }
 
 void MarkdownEditorComponentsTest::zoomsQmlPreviewWithControlWheel()

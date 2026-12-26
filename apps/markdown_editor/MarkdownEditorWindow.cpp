@@ -1246,61 +1246,7 @@ void MarkdownEditorWindow::createToolBars()
         m_formatToolBar, 0, Qt::AlignVCenter);
     commandBarLayout->addStretch(1);
 
-    auto* viewModeSwitcher = new QWidget(m_workspaceCommandBar);
-    viewModeSwitcher->setObjectName(
-        QStringLiteral("ViewModeSwitcher"));
-    viewModeSwitcher->setFixedHeight(28);
-    viewModeSwitcher->setSizePolicy(
-        QSizePolicy::Fixed, QSizePolicy::Fixed);
-    auto* viewModeLayout = new QHBoxLayout(viewModeSwitcher);
-    viewModeLayout->setContentsMargins(2, 2, 2, 2);
-    viewModeLayout->setSpacing(2);
-    const auto addViewModeButton =
-        [this, viewModeSwitcher, viewModeLayout](
-            QAction* action,
-            const QString& iconName,
-            const QString& objectName) {
-            auto* button = new QToolButton(viewModeSwitcher);
-            button->setObjectName(objectName);
-            button->setProperty("viewModeButton", true);
-            button->setProperty("viewModeIcon", iconName);
-            button->setCheckable(true);
-            button->setAutoExclusive(true);
-            button->setAutoRaise(true);
-            button->setFixedSize(30, 24);
-            button->setIconSize(QSize(17, 17));
-            button->setToolButtonStyle(
-                Qt::ToolButtonIconOnly);
-            connect(button, &QToolButton::clicked,
-                    this, [this, action] {
-                        action->trigger();
-                        updateViewModeButtons();
-                    });
-            connect(action, &QAction::changed,
-                    this, &MarkdownEditorWindow::updateViewModeButtons);
-            m_viewModeButtons.append(button);
-            viewModeLayout->addWidget(button);
-        };
-    addViewModeButton(
-        m_viewActions->editModeAction(),
-        QStringLiteral("ic_fluent_edit_20_regular"),
-        QStringLiteral("EditModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->previewModeAction(),
-        QStringLiteral("ic_fluent_eye_20_regular"),
-        QStringLiteral("PreviewModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->splitModeAction(),
-        QStringLiteral("ic_fluent_layout_column_two_20_regular"),
-        QStringLiteral("SplitModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->liveModeAction(),
-        QStringLiteral("ic_fluent_window_edit_20_regular"),
-        QStringLiteral("LiveModeToolbarButton"));
-    updateViewModeButtons();
-    commandBarLayout->addWidget(viewModeSwitcher);
-
-    // 反链、出链和大纲排列在查看模式切换组右侧。
+    // 反链、出链和大纲排列在顶部文档工具栏右侧。
     m_backlinksButton =
         new QToolButton(m_workspaceCommandBar);
     m_backlinksButton->setObjectName(
@@ -2590,6 +2536,60 @@ void MarkdownEditorWindow::createStatusBar()
     m_documentLabel->setAlignment(
         Qt::AlignVCenter | Qt::AlignRight);
     statusBar()->addPermanentWidget(m_documentLabel);
+
+    auto* viewModeSwitcher = new QWidget(statusBar());
+    viewModeSwitcher->setObjectName(
+        QStringLiteral("ViewModeSwitcher"));
+    viewModeSwitcher->setFixedHeight(28);
+    viewModeSwitcher->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* viewModeLayout = new QHBoxLayout(viewModeSwitcher);
+    viewModeLayout->setContentsMargins(2, 2, 2, 2);
+    viewModeLayout->setSpacing(2);
+    const auto addViewModeButton =
+        [this, viewModeSwitcher, viewModeLayout](
+            QAction* action,
+            const QString& iconName,
+            const QString& objectName) {
+            auto* button = new QToolButton(viewModeSwitcher);
+            button->setObjectName(objectName);
+            button->setProperty("viewModeButton", true);
+            button->setProperty("viewModeIcon", iconName);
+            button->setCheckable(true);
+            button->setAutoExclusive(true);
+            button->setAutoRaise(true);
+            button->setFixedSize(30, 24);
+            button->setIconSize(QSize(17, 17));
+            button->setToolButtonStyle(
+                Qt::ToolButtonIconOnly);
+            connect(button, &QToolButton::clicked,
+                    this, [this, action] {
+                        action->trigger();
+                        updateViewModeButtons();
+                    });
+            connect(action, &QAction::changed,
+                    this, &MarkdownEditorWindow::updateViewModeButtons);
+            m_viewModeButtons.append(button);
+            viewModeLayout->addWidget(button);
+        };
+    addViewModeButton(
+        m_viewActions->editModeAction(),
+        QStringLiteral("ic_fluent_edit_20_regular"),
+        QStringLiteral("EditModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->previewModeAction(),
+        QStringLiteral("ic_fluent_eye_20_regular"),
+        QStringLiteral("PreviewModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->splitModeAction(),
+        QStringLiteral("ic_fluent_layout_column_two_20_regular"),
+        QStringLiteral("SplitModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->liveModeAction(),
+        QStringLiteral("ic_fluent_window_edit_20_regular"),
+        QStringLiteral("LiveModeToolbarButton"));
+    updateViewModeButtons();
+    statusBar()->addPermanentWidget(viewModeSwitcher);
     refreshUpdateButton();
 }
 
@@ -2987,6 +2987,10 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
         : 0;
     m_documentTabsLeftSpacer->setFixedWidth(
         qMax(0, editorLeft - spacerLeft - toolbarGap));
+    // 左侧停靠窗收起时，标签无法越过工具栏的固定按钮，
+    // 因此可用宽度必须从标签的实际起点计算。
+    const int tabStart =
+        qMax(editorLeft, spacerLeft + toolbarGap);
 
     int fixedRightWidth = 0;
     const QStringList fixedRightButtons = {
@@ -3008,7 +3012,7 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
             this, QPoint(m_mainToolBar->width() - 1, 0)).x();
     constexpr int kTabControlGap = 12;
     m_documentTabsController->setAvailableWidth(
-        qMax(0, toolbarRight - editorLeft
+        qMax(0, toolbarRight - tabStart
                      - fixedRightWidth - kTabControlGap));
     if (QWidget* extensionButton =
             m_mainToolBar->findChild<QWidget*>(

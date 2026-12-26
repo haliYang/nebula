@@ -85,6 +85,7 @@ signals:
 
 private:
     void installSelectionEventFilters();
+    void syncFixedScrollbarMetrics();
     bool eventFilter(
         QObject* watched, QEvent* event) override;
     void captureTextSelection();

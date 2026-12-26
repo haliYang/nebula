@@ -53,6 +53,20 @@ QString cssColor(QColor color)
         .arg(color.alpha());
 }
 
+QString fixedWebScrollbarCss()
+{
+    return QStringLiteral(
+        "::-webkit-scrollbar{"
+        "width:var(--nebula-scrollbar-width,10px);"
+        "height:var(--nebula-scrollbar-height,10px);}"
+        "::-webkit-scrollbar-thumb,"
+        "::-webkit-scrollbar-thumb:hover{"
+        "min-height:var(--nebula-scrollbar-min-length,28px);"
+        "border:var(--nebula-scrollbar-border,2px) "
+        "solid transparent;"
+        "border-radius:var(--nebula-scrollbar-radius,8px);}");
+}
+
 QString backgroundImageSource(const QString& path)
 {
     if (path.isEmpty()) {
@@ -994,8 +1008,9 @@ QString PreviewDocumentBuilder::webDocument(
             "text-align:center;}"
             ".markdown-image-close{z-index:4;}"
             "@media (max-width:720px){"
-            ".markdown-content{padding:20px 20px 28px 20px!important;}}"
-            "</style></head>"));
+            ".markdown-content{padding:20px 20px 28px 20px!important;}}")
+            + fixedWebScrollbarCss()
+            + QStringLiteral("</style></head>"));
     document.replace(
         QStringLiteral("<head>"),
         QStringLiteral(
@@ -1059,8 +1074,9 @@ QString PreviewDocumentBuilder::fastWebDocument(
             "white-space:normal;overflow-wrap:anywhere;"
             "word-break:break-word;}"
             "@media (max-width:720px){"
-            ".markdown-content{padding:20px 20px 28px 20px!important;}}"
-            "</style>"));
+            ".markdown-content{padding:20px 20px 28px 20px!important;}}")
+            + fixedWebScrollbarCss()
+            + QStringLiteral("</style>"));
     const QString fastScript = loadTextResource(QStringLiteral(":/markdown-editor/resources/preview/web-fast.js"));
     document.replace(
         QStringLiteral("</body>"),

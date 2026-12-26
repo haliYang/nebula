@@ -171,6 +171,7 @@ WebPreviewController::WebPreviewController(
                     return;
                 }
                 installSelectionEventFilters();
+                syncFixedScrollbarMetrics();
                 if (!m_pendingHtml.isEmpty()) {
                     const QString pending = m_pendingHtml;
                     m_pendingHtml.clear();
@@ -197,6 +198,16 @@ void WebPreviewController::installSelectionEventFilters()
     for (QWidget* child : children) {
         child->installEventFilter(this);
     }
+}
+
+void WebPreviewController::syncFixedScrollbarMetrics()
+{
+    if (!m_view || !m_view->page()) {
+        return;
+    }
+    m_view->page()->runJavaScript(
+        ContentZoom::fixedWebScrollbarScript(
+            m_view->zoomFactor()));
 }
 
 bool WebPreviewController::eventFilter(

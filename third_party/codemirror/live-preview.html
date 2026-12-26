@@ -40,8 +40,8 @@
       scrollbar-color: var(--lp-scrollbar) transparent;
     }
     ::-webkit-scrollbar {
-      width: 10px;
-      height: 10px;
+      width: var(--nebula-scrollbar-width, 10px);
+      height: var(--nebula-scrollbar-height, 10px);
       background: transparent;
     }
     ::-webkit-scrollbar-track,
@@ -49,9 +49,9 @@
       background: transparent;
     }
     ::-webkit-scrollbar-thumb {
-      min-height: 28px;
-      border: 2px solid transparent;
-      border-radius: 8px;
+      min-height: var(--nebula-scrollbar-min-length, 28px);
+      border: var(--nebula-scrollbar-border, 2px) solid transparent;
+      border-radius: var(--nebula-scrollbar-radius, 8px);
       background: var(--lp-scrollbar);
       background-clip: padding-box;
     }

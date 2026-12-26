@@ -105,6 +105,9 @@ WebEngineMarkdownEditor::WebEngineMarkdownEditor(
     connect(m_view, &QWebEngineView::loadFinished,
             this, [this](bool ok) {
                 m_pageLoaded = ok;
+                if (ok) {
+                    syncFixedScrollbarMetrics();
+                }
                 if (ok && m_editorReady) {
                     sendDocument();
                 }
@@ -270,6 +273,16 @@ void WebEngineMarkdownEditor::sendDocument()
             m_pendingStateId,
             m_pendingText,
             m_pendingBaseUrl.toString()});
+}
+
+void WebEngineMarkdownEditor::syncFixedScrollbarMetrics()
+{
+    if (!m_view || !m_view->page()) {
+        return;
+    }
+    m_view->page()->runJavaScript(
+        ContentZoom::fixedWebScrollbarScript(
+            m_view->zoomFactor()));
 }
 
 void WebEngineMarkdownEditor::runEditorCall(
