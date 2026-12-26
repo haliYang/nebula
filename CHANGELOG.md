@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.9.6 - 2026-12-26
+
+### Markdown Editor
+
+- Added Word `.docx` export through an isolated, packaged Python worker.
+  Exports include editable headings, paragraphs, lists, tables, images, page
+  layout, native Word equations, and print-quality diagrams, with progress,
+  cancellation, and explicit fallback warnings.
+- Expanded the QML Markdown renderer with native flowcharts, mind maps,
+  bar/line/pie charts, vector equations, rich tables, task interaction, and
+  source-applied checkbox updates while retaining WebEngine as the full
+  rendering backend.
+- Added toolbar, wheel/keyboard, drag, and pinch controls to image previews in
+  both the QML viewer and Web preview, with bounded panning and zoom limits.
+- Added runtime staging for the offline DOCX worker and expanded component,
+  renderer, controller, and export regression coverage.
+
 ## v1.9.5 - 2026-12-22
 
 ### Markdown Editor
