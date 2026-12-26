@@ -198,6 +198,38 @@ bool MarkdownEditorWindow::nativeEvent(
 bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
 {
     const QEvent::Type eventType = event->type();
+    if (eventType == QEvent::FocusIn) {
+        QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
+        const auto belongsTo = [watchedWidget](QWidget* root) {
+            return root
+                && (watchedWidget == root
+                    || (watchedWidget
+                        && root->isAncestorOf(watchedWidget)));
+        };
+        const bool secondaryFocused =
+            belongsTo(m_secondaryView);
+        const bool primaryFocused =
+            belongsTo(m_primaryViewContainer);
+        if (secondaryFocused) {
+            setActiveDocumentView(DocumentView::Secondary);
+        } else if (primaryFocused) {
+            setActiveDocumentView(DocumentView::Primary);
+        }
+    }
+    if (eventType == QEvent::MouseButtonPress) {
+        QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
+        const auto belongsTo = [watchedWidget](QWidget* root) {
+            return root
+                && (watchedWidget == root
+                    || (watchedWidget
+                        && root->isAncestorOf(watchedWidget)));
+        };
+        if (belongsTo(m_secondaryView)) {
+            setActiveDocumentView(DocumentView::Secondary);
+        } else if (belongsTo(m_primaryViewContainer)) {
+            setActiveDocumentView(DocumentView::Primary);
+        }
+    }
     if (m_editor
         && (watched == m_editor || watched == m_editor->viewport())
         && eventType == QEvent::MouseButtonPress) {
@@ -233,13 +265,18 @@ bool MarkdownEditorWindow::eventFilter(QObject* watched, QEvent* event)
             }
         }
     }
-    if (eventType == QEvent::Resize
-        && (watched == m_notebookDock
-            || watched == m_searchDock
-            || watched == m_aiDock)) {
-        QTimer::singleShot(
-            0, this,
-            &MarkdownEditorWindow::updateDocumentTabAlignment);
+    const bool dockBoundaryChanged =
+        eventType == QEvent::Resize
+        && qobject_cast<QDockWidget*>(watched);
+    const bool dockVisibilityChanged =
+        (eventType == QEvent::Show
+         || eventType == QEvent::Hide)
+        && qobject_cast<QDockWidget*>(watched);
+    if (dockBoundaryChanged
+        || dockVisibilityChanged
+        || (eventType == QEvent::Resize
+            && watched == m_documentViewSplitter)) {
+        scheduleDocumentTabAlignmentUpdate();
     }
     if (eventType == QEvent::MouseMove
         || eventType == QEvent::MouseButtonPress

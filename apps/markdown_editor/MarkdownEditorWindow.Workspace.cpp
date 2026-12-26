@@ -335,8 +335,7 @@ int MarkdownEditorWindow::openWebExtension(
     quint64 anchorTabId = 0;
     DocumentTab* anchorTab = nullptr;
     const DocumentTab* current =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+        activeDocumentTab();
     if (current
         && current->type == DocumentTabType::Markdown) {
         anchorTabId = current->id;
@@ -380,8 +379,10 @@ int MarkdownEditorWindow::openWebExtension(
     int selectionEnd = -1;
     if (anchorTab) {
         QTextCursor cursor(anchorTab->document);
-        if (anchorTab == current) {
-            cursor = m_editor->textCursor();
+        MarkdownTextEdit* currentEditor =
+            activeTextEditor();
+        if (anchorTab == current && currentEditor) {
+            cursor = currentEditor->textCursor();
         } else {
             cursor.setPosition(qBound(
                 0,

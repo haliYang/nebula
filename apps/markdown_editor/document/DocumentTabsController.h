@@ -2,7 +2,9 @@
 
 #include "DocumentWorkspace.h"
 
+#include <QIcon>
 #include <QObject>
+#include <QSet>
 #include <QVector>
 
 class ConversationController;
@@ -31,7 +33,17 @@ public:
     QToolButton* newTabButton() const;
     QToolButton* overflowButton() const;
     QDockWidget* openDocumentsDock() const;
+    static QTabBar* createTabBar(
+        QWidget* parent,
+        const QString& objectName);
+    static QToolButton* createTabCloseButton(
+        QWidget* parent, bool dirty = false);
+    static void updateTabCloseButton(
+        QToolButton* button, bool dirty);
+    static QIcon tabIcon(const DocumentWorkspace::Tab& tab);
+    static void refreshTabBarTheme(QTabBar* tabBar);
     void setAvailableWidth(int width);
+    void setHiddenTabIds(const QSet<quint64>& tabIds);
     void populateTabContextMenu(QMenu& menu, int index);
 
     void addTab(int index);
@@ -51,6 +63,7 @@ signals:
     void closeOthersRequested(int keepIndex);
     void closeLeftRequested(int index);
     void closeRightRequested(int index);
+    void moveToOtherViewRequested(int index);
     void saveAsRequested(int index);
     void exportHtmlRequested(int index);
     void exportPdfRequested(int index);
@@ -83,6 +96,7 @@ private:
     QDockWidget* m_dock = nullptr;
     ClosableListWidget* m_list = nullptr;
     QVector<int> m_visibleWorkspaceIndices;
+    QSet<quint64> m_hiddenTabIds;
     int m_availableWidth = 0;
     bool m_refreshing = false;
     bool m_rebuildingTabs = false;

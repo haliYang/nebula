@@ -2851,7 +2851,12 @@ void MarkdownEditorComponentsTest::stylesSelectionStates()
         "QToolBar#FileToolBar { background: @CHROME_BG@; border: 0; "
         "border-bottom: 0; spacing: 0; padding: 0 2px; }")));
     QVERIFY(css.contains(QStringLiteral(
-        "QWidget#StatusActionBar { background: transparent; }")));
+        "QWidget#StatusActionBar, QWidget#StatusRightActionBar "
+        "{ background: transparent; }")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#SecondaryDocumentTabsOverflowButton")));
+    QVERIFY(css.contains(QStringLiteral(
+        "QToolButton#SecondaryMoreOptionsToolbarButton")));
     QVERIFY(css.contains(QStringLiteral(
         "QLabel#StatusMessageLabel { color: @MUTED@; "
         "padding: 0 7px; }")));
@@ -3998,9 +4003,17 @@ void MarkdownEditorComponentsTest::roundTripsDocumentSession()
     DocumentSessionData session;
     session.activeTab = 1;
     session.layoutMode = 0;
+    session.secondaryLayoutMode = 3;
+    session.secondaryActiveTab = 0;
+    session.activeView = 1;
     session.themeId = QStringLiteral("nebula-dark");
     session.windowState = QByteArrayLiteral("state");
     session.windowGeometry = QByteArrayLiteral("geometry");
+    session.documentViewSplitterState =
+        QByteArrayLiteral("document-splitter");
+    session.secondarySurfaceSplitterState =
+        QByteArrayLiteral("secondary-surface");
+    session.secondaryOrder = {0};
 
     DocumentSessionTab markdown;
     markdown.type = QStringLiteral("markdown");
@@ -4027,9 +4040,17 @@ void MarkdownEditorComponentsTest::roundTripsDocumentSession()
 
     QCOMPARE(restored.activeTab, 1);
     QCOMPARE(restored.layoutMode, 0);
+    QCOMPARE(restored.secondaryLayoutMode, 3);
+    QCOMPARE(restored.secondaryActiveTab, 0);
+    QCOMPARE(restored.activeView, 1);
     QCOMPARE(restored.themeId, QStringLiteral("nebula-dark"));
     QCOMPARE(restored.windowState, QByteArrayLiteral("state"));
     QCOMPARE(restored.windowGeometry, QByteArrayLiteral("geometry"));
+    QCOMPARE(restored.documentViewSplitterState,
+             QByteArrayLiteral("document-splitter"));
+    QCOMPARE(restored.secondarySurfaceSplitterState,
+             QByteArrayLiteral("secondary-surface"));
+    QCOMPARE(restored.secondaryOrder, QVector<int>({0}));
     QCOMPARE(restored.tabs.size(), 2);
     QCOMPARE(restored.tabs.at(0).content,
              QStringLiteral("# Scratch"));
@@ -4521,6 +4542,11 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     tabs.addTab(0);
     tabs.addTab(1);
     QCOMPARE(tabs.tabBar()->count(), 2);
+    tabs.setHiddenTabIds({workspace.at(0)->id});
+    QCOMPARE(tabs.tabBar()->count(), 1);
+    QCOMPARE(tabs.tabBar()->tabText(0), QStringLiteral("Two"));
+    tabs.setHiddenTabIds({});
+    QCOMPARE(tabs.tabBar()->count(), 2);
 
     auto* dirtyCloseButton = qobject_cast<QToolButton*>(
         tabs.tabBar()->tabButton(0, QTabBar::RightSide));
@@ -4706,6 +4732,7 @@ void MarkdownEditorComponentsTest::buildsDocumentActionMenu()
         QStringLiteral("关闭其他标签页"),
         QStringLiteral("关闭左侧标签页"),
         QStringLiteral("关闭右侧标签页"),
+        QStringLiteral("移动到另一侧视图"),
         QStringLiteral("另存为..."),
         QStringLiteral("导出 HTML..."),
         QStringLiteral("导出 PDF..."),
@@ -4727,6 +4754,7 @@ void MarkdownEditorComponentsTest::buildsDocumentActionMenu()
 
     QAction* rename = nullptr;
     QAction* deleteFile = nullptr;
+    QAction* moveOther = nullptr;
     for (QAction* action : menu.actions()) {
         if (action->objectName()
             == QStringLiteral("TabRenameFileAction")) {
@@ -4734,12 +4762,22 @@ void MarkdownEditorComponentsTest::buildsDocumentActionMenu()
         } else if (action->objectName()
                    == QStringLiteral("TabDeleteFileAction")) {
             deleteFile = action;
+        } else if (action->objectName()
+                   == QStringLiteral(
+                       "TabMoveToOtherViewAction")) {
+            moveOther = action;
         }
     }
     QVERIFY(rename);
     QVERIFY(rename->isEnabled());
     QVERIFY(deleteFile);
     QVERIFY(deleteFile->isEnabled());
+    QVERIFY(moveOther);
+    QVERIFY(moveOther->isEnabled());
+    QVERIFY(!menu.findChild<QAction*>(
+        QStringLiteral("TabCloneToOtherViewAction")));
+    QVERIFY(!menu.findChild<QMenu*>(
+        QStringLiteral("TabOtherViewMenu")));
     QCOMPARE(menu.actions().constLast(), deleteFile);
     auto* dangerButton =
         qobject_cast<QToolButton*>(
@@ -4755,12 +4793,18 @@ void MarkdownEditorComponentsTest::buildsDocumentActionMenu()
         &tabs, &DocumentTabsController::renameFileRequested);
     QSignalSpy deleteSpy(
         &tabs, &DocumentTabsController::deleteFileRequested);
+    QSignalSpy moveOtherSpy(
+        &tabs,
+        &DocumentTabsController::moveToOtherViewRequested);
     rename->trigger();
     deleteFile->trigger();
+    moveOther->trigger();
     QCOMPARE(renameSpy.count(), 1);
     QCOMPARE(deleteSpy.count(), 1);
     QCOMPARE(renameSpy.first().at(0).toInt(), index);
     QCOMPARE(deleteSpy.first().at(0).toInt(), index);
+    QCOMPARE(moveOtherSpy.count(), 1);
+    QCOMPARE(moveOtherSpy.first().at(0).toInt(), index);
 }
 
 void MarkdownEditorComponentsTest::tracksTabNavigationHistory()

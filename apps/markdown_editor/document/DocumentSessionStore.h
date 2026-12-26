@@ -19,12 +19,18 @@ struct DocumentSessionTab {
 };
 
 struct DocumentSessionData {
-    int version = 2;
+    int version = 3;
     int activeTab = 0;
     int layoutMode = 2;
+    int secondaryLayoutMode = 2;
+    int secondaryActiveTab = -1;
+    int activeView = 0;
     QString themeId;
     QByteArray windowState;
     QByteArray windowGeometry;
+    QByteArray documentViewSplitterState;
+    QByteArray secondarySurfaceSplitterState;
+    QVector<int> secondaryOrder;
     QVector<DocumentSessionTab> tabs;
 };
 

@@ -195,7 +195,10 @@ bool MarkdownWindowTitleBar::eventFilter(
     }
     const bool sourceInsideTitleBar =
         sourceWidget == this || isAncestorOf(sourceWidget);
-    if (!sourceInsideTitleBar
+    bool titleBarDragSurface =
+        sourceWidget->property(
+            "nebulaTitleBarDragSurface").toBool();
+    if (!sourceInsideTitleBar && !titleBarDragSurface
         && !m_windowDragPending && !m_windowDragging) {
         return QToolBar::eventFilter(watched, event);
     }
@@ -203,6 +206,10 @@ bool MarkdownWindowTitleBar::eventFilter(
     QTabBar* tabBar = nullptr;
     QWidget* ancestor = sourceWidget;
     while (ancestor && ancestor != this) {
+        if (ancestor->property(
+                "nebulaTitleBarDragSurface").toBool()) {
+            titleBarDragSurface = true;
+        }
         if (qobject_cast<QToolButton*>(ancestor)) {
             return QToolBar::eventFilter(watched, event);
         }
@@ -210,6 +217,9 @@ bool MarkdownWindowTitleBar::eventFilter(
             tabBar = qobject_cast<QTabBar*>(ancestor);
         }
         ancestor = ancestor->parentWidget();
+    }
+    if (!sourceInsideTitleBar && !titleBarDragSurface) {
+        return QToolBar::eventFilter(watched, event);
     }
 
     const QEvent::Type type = event->type();

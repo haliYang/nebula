@@ -49,8 +49,7 @@ void MarkdownEditorWindow::createRelationDocks()
                 if (m_backlinksDock && m_backlinksDock->isVisible()
                     && m_backlinksPanel) {
                     const DocumentTab* tab =
-                        m_documentWorkspace->at(
-                            m_documentWorkspace->currentIndex());
+                        activeDocumentTab();
                     if (tab) {
                         m_backlinksPanel->setLoading(
                             tab->filePath, tab->title);
@@ -59,8 +58,7 @@ void MarkdownEditorWindow::createRelationDocks()
                 if (m_outlinksDock && m_outlinksDock->isVisible()
                     && m_outlinksPanel) {
                     const DocumentTab* tab =
-                        m_documentWorkspace->at(
-                            m_documentWorkspace->currentIndex());
+                        activeDocumentTab();
                     if (tab) {
                         m_outlinksPanel->setLoading(
                             tab->filePath, tab->title);
@@ -160,8 +158,7 @@ void MarkdownEditorWindow::createRelationDocks()
             return;
         }
         const DocumentTab* tab =
-            m_documentWorkspace->at(
-                m_documentWorkspace->currentIndex());
+            activeDocumentTab();
         const bool markdown =
             tab && tab->type == DocumentTabType::Markdown;
         m_relationsController->request(
@@ -217,8 +214,7 @@ void MarkdownEditorWindow::scheduleLinkRelations()
 {
     updateLinkRelationAvailability();
     const DocumentTab* tab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+        activeDocumentTab();
     if (!tab || tab->type != DocumentTabType::Markdown
         || (!m_backlinksDock->isVisible()
             && !m_outlinksDock->isVisible())) {
@@ -247,8 +243,7 @@ void MarkdownEditorWindow::scheduleLinkRelations()
 void MarkdownEditorWindow::updateLinkRelationAvailability()
 {
     const DocumentTab* tab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+        activeDocumentTab();
     const bool enabled =
         tab && tab->type == DocumentTabType::Markdown;
     if (m_backlinksButton) {
@@ -271,8 +266,7 @@ void MarkdownEditorWindow::handleLinkRelations(
     const MarkdownRelationsResult& result)
 {
     const DocumentTab* tab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+        activeDocumentTab();
     if (!tab
         || relationPathKey(tab->filePath)
             != relationPathKey(result.currentPath)) {
@@ -302,7 +296,20 @@ void MarkdownEditorWindow::navigateRelationReference(
         return;
     }
 
-    if (m_layoutMode == LayoutMode::Live) {
+    const bool secondaryActive =
+        m_activeView == DocumentView::Secondary;
+    const LayoutMode activeMode = secondaryActive
+        ? m_secondaryLayoutMode : m_layoutMode;
+    MarkdownTextEdit* editor = activeTextEditor();
+    PreviewCoordinator* preview = secondaryActive
+        ? m_secondaryPreviewCoordinator
+        : m_previewCoordinator;
+    if (!editor) {
+        return;
+    }
+
+    if (!secondaryActive
+        && activeMode == LayoutMode::Live) {
         if (ensureLiveEditor() && m_liveEditor) {
             m_liveEditor->scrollToSourceLine(
                 line, m_editor->blockCount());
@@ -313,12 +320,14 @@ void MarkdownEditorWindow::navigateRelationReference(
         }
         return;
     }
-    if (m_layoutMode == LayoutMode::Preview) {
-        if (m_previewStale) {
+    if (activeMode == LayoutMode::Preview) {
+        if (!secondaryActive && m_previewStale) {
             renderPreview();
         }
-        m_previewCoordinator->scrollToSourceLine(
-            line, m_editor->blockCount());
+        if (preview) {
+            preview->scrollToSourceLine(
+                line, editor->blockCount());
+        }
         showStatusMessage(
             tr("已在预览中定位到第 %1 行").arg(line),
             1800);
@@ -326,23 +335,25 @@ void MarkdownEditorWindow::navigateRelationReference(
     }
 
     QTextBlock block =
-        m_editor->document()->findBlockByNumber(line - 1);
+        editor->document()->findBlockByNumber(line - 1);
     if (!block.isValid()) {
-        block = m_editor->document()->lastBlock();
+        block = editor->document()->lastBlock();
     }
     if (block.isValid()) {
         QTextCursor cursor(block);
         cursor.movePosition(QTextCursor::EndOfBlock);
-        m_editor->setTextCursor(cursor);
-        m_editor->centerCursor();
-        m_editor->setFocus();
+        editor->setTextCursor(cursor);
+        editor->centerCursor();
+        editor->setFocus();
     }
-    if (m_layoutMode == LayoutMode::Split) {
-        if (m_previewStale) {
+    if (activeMode == LayoutMode::Split) {
+        if (!secondaryActive && m_previewStale) {
             renderPreview();
         }
-        m_previewCoordinator->scrollToSourceLine(
-            line, m_editor->blockCount());
+        if (preview) {
+            preview->scrollToSourceLine(
+                line, editor->blockCount());
+        }
         showStatusMessage(
             tr("已在源码和预览中定位到第 %1 行").arg(line),
             1800);

@@ -79,6 +79,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -133,6 +134,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTreeWidgetItemIterator>
+#include <QWidgetAction>
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -161,6 +163,7 @@ constexpr int kInitialLoadChunkCharacters =
     DocumentLimits::InitialLoadChunkCharacters;
 constexpr int kDefaultEditorPaneWidth = 560;
 constexpr int kDefaultPreviewPaneWidth = 720;
+constexpr int kSecondaryTabHorizontalInset = 6;
 QString loadTextResource(const QString& path)
 {
     QFile file(path);
@@ -243,12 +246,112 @@ QIcon markdownEditorApplicationIcon()
     return DesignThemeManager::instance()->applicationIcon();
 }
 
+struct SecondaryOverflowButtons {
+    QToolButton* select = nullptr;
+    QToolButton* close = nullptr;
+};
+
+SecondaryOverflowButtons addSecondaryOverflowTabAction(
+    QMenu& menu,
+    const QIcon& icon,
+    const QString& title,
+    const QIcon& closeIcon,
+    bool current)
+{
+    auto* action = new QWidgetAction(&menu);
+    action->setObjectName(QStringLiteral("TabOverflowItemAction"));
+    action->setText(title);
+    action->setIcon(icon);
+    action->setCheckable(true);
+    action->setChecked(current);
+
+    auto* row = new QWidget(&menu);
+    row->setObjectName(QStringLiteral("TabOverflowMenuItem"));
+    row->setFixedWidth(330);
+    row->setFixedHeight(32);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(2, 1, 2, 1);
+    layout->setSpacing(2);
+
+    auto* selectButton = new QToolButton(row);
+    selectButton->setObjectName(
+        QStringLiteral("TabOverflowSelectButton"));
+    selectButton->setAutoRaise(true);
+    selectButton->setCheckable(true);
+    selectButton->setChecked(current);
+    selectButton->setIcon(icon);
+    selectButton->setIconSize(QSize(16, 16));
+    selectButton->setText(title);
+    selectButton->setToolTip(title);
+    selectButton->setAccessibleName(title);
+    selectButton->setToolButtonStyle(
+        Qt::ToolButtonTextBesideIcon);
+    selectButton->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    selectButton->setFixedHeight(28);
+
+    auto* closeButton = new QToolButton(row);
+    closeButton->setObjectName(
+        QStringLiteral("TabOverflowCloseButton"));
+    closeButton->setAutoRaise(true);
+    closeButton->setIcon(closeIcon);
+    closeButton->setIconSize(QSize(12, 12));
+    closeButton->setFixedSize(28, 28);
+    closeButton->setToolTip(QCoreApplication::translate(
+        "MarkdownEditorWindow", "关闭标签页"));
+    QString accessibleTitle = title;
+    if (accessibleTitle.endsWith(QStringLiteral(" *"))) {
+        accessibleTitle.chop(2);
+    }
+    closeButton->setAccessibleName(QCoreApplication::translate(
+        "MarkdownEditorWindow", "关闭 %1").arg(accessibleTitle));
+
+    layout->addWidget(selectButton, 1);
+    layout->addWidget(closeButton);
+    action->setDefaultWidget(row);
+    menu.addAction(action);
+    return {selectButton, closeButton};
+}
+
+QWidgetAction* addSecondaryDangerAction(
+    QMenu& menu,
+    const QString& text,
+    const QString& objectName,
+    const QIcon& icon)
+{
+    auto* action = new QWidgetAction(&menu);
+    action->setObjectName(objectName);
+    action->setText(text);
+    action->setIcon(icon);
+    auto* button = new QToolButton(&menu);
+    button->setObjectName(QStringLiteral("TabDangerMenuItem"));
+    button->setAutoRaise(true);
+    button->setText(text);
+    button->setIcon(icon);
+    button->setIconSize(QSize(16, 16));
+    button->setToolButtonStyle(
+        Qt::ToolButtonTextBesideIcon);
+    button->setMinimumHeight(30);
+    button->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    action->setDefaultWidget(button);
+    menu.addAction(action);
+    QObject::connect(
+        button, &QToolButton::clicked,
+        &menu, [&menu, action] {
+            menu.close();
+            action->trigger();
+        });
+    return action;
+}
+
 }
 
 MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     : QMainWindow(parent)
     , m_runtime(new MarkdownRuntime(QCoreApplication::applicationDirPath(), this))
     , m_renderTimer(new QTimer(this))
+    , m_secondaryRenderTimer(new QTimer(this))
     , m_outlineTimer(new QTimer(this))
     , m_scrollSyncTimer(new QTimer(this))
     , m_aiTranscriptTimer(new QTimer(this))
@@ -573,6 +676,23 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             this);
     m_selectionTranslationController->setEnabled(
         m_selectionTranslationAction->isChecked());
+    m_secondarySelectionTranslationController =
+        new SelectionTranslationController(
+            m_secondaryEditor,
+            this,
+            [this] {
+                const AppConfig config =
+                    SharedAiConfig::load();
+                return Nebula::Translation::
+                    SelectionTranslationConfig{
+                        config.endpoint,
+                        config.apiKey,
+                        config.model
+                    };
+            },
+            this);
+    m_secondarySelectionTranslationController->setEnabled(
+        m_selectionTranslationAction->isChecked());
     connect(
         m_previewCoordinator,
         &PreviewCoordinator::textSelectionChanged,
@@ -590,6 +710,24 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
                 text, globalPosition, false);
         });
     connect(
+        m_secondaryPreviewCoordinator,
+        &PreviewCoordinator::textSelectionChanged,
+        this, [this](
+                  const QString& text,
+                  const QPoint& globalPosition) {
+            if (!m_secondarySelectionTranslationController) {
+                return;
+            }
+            if (text.isEmpty()) {
+                m_secondarySelectionTranslationController
+                    ->dismiss();
+                return;
+            }
+            m_secondarySelectionTranslationController
+                ->showPopupForText(
+                    text, globalPosition, false);
+        });
+    connect(
         m_selectionTranslationAction, &QAction::toggled,
         this, [this](bool enabled) {
             QSettings settings(
@@ -603,6 +741,10 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
             if (m_selectionTranslationController) {
                 m_selectionTranslationController->setEnabled(
                     enabled);
+            }
+            if (m_secondarySelectionTranslationController) {
+                m_secondarySelectionTranslationController
+                    ->setEnabled(enabled);
             }
             showStatusMessage(
                 enabled
@@ -624,6 +766,11 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     m_renderTimer->setInterval(120);
     connect(m_renderTimer, &QTimer::timeout,
             this, &MarkdownEditorWindow::renderPreview);
+    m_secondaryRenderTimer->setSingleShot(true);
+    m_secondaryRenderTimer->setInterval(120);
+    connect(
+        m_secondaryRenderTimer, &QTimer::timeout,
+        this, &MarkdownEditorWindow::renderSecondaryPreview);
     m_outlineTimer->setSingleShot(true);
     m_outlineTimer->setInterval(600);
     connect(m_outlineTimer, &QTimer::timeout,
@@ -725,6 +872,7 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
         scheduleLinkRelations();
         if (needsPreviewRefresh) {
             schedulePreview();
+            scheduleSecondaryPreview();
         }
     });
 
@@ -821,7 +969,17 @@ void MarkdownEditorWindow::createActions()
         QKeySequence(Qt::CTRL | Qt::Key_W));
     m_closeTabAction->setShortcutContext(Qt::ApplicationShortcut);
     connect(m_closeTabAction, &QAction::triggered, this, [this] {
-        closeDocumentTab(m_documentWorkspace->currentIndex());
+        if (m_activeView == DocumentView::Secondary) {
+            const int secondaryIndex =
+                m_secondaryTabIds.indexOf(
+                    m_secondaryActiveTabId);
+            if (secondaryIndex >= 0) {
+                closeSecondaryTab(secondaryIndex);
+            }
+        } else {
+            closeDocumentTab(
+                m_documentWorkspace->currentIndex());
+        }
     });
     addAction(m_closeTabAction);
 
@@ -868,8 +1026,12 @@ void MarkdownEditorWindow::createActions()
     m_devToolsAction->setShortcut(QKeySequence(Qt::Key_F12));
     m_devToolsAction->setToolTip(
         tr("在预览区下方显示或隐藏 WebEngine 开发者工具 (F12)"));
-    connect(m_devToolsAction, &QAction::triggered,
-            this, &MarkdownEditorWindow::toggleWebEngineDevTools);
+    connect(
+        m_devToolsAction, &QAction::triggered,
+        this, [this](bool checked) {
+            toggleWebEngineDevTools(
+                m_activeView, checked);
+        });
 
     m_selectionTranslationAction = new QAction(
         tr("选中文本时显示翻译"), this);
@@ -975,6 +1137,18 @@ void MarkdownEditorWindow::createMenus()
     m_renderModeMenu->addAction(
         m_viewActions->renderWebEngineAction());
     m_renderModeMenu->addAction(m_viewActions->renderQmlAction());
+    m_secondaryRenderModeMenu =
+        new QMenu(tr("渲染模式"), this);
+    m_secondaryRenderModeMenu->setObjectName(
+        QStringLiteral("SecondaryRenderModeMenu"));
+    m_secondaryRenderModeMenu->addAction(
+        m_viewActions->renderQtAction());
+    m_secondaryRenderModeMenu->addAction(
+        m_viewActions->renderMd4cAction());
+    m_secondaryRenderModeMenu->addAction(
+        m_viewActions->renderWebEngineAction());
+    m_secondaryRenderModeMenu->addAction(
+        m_viewActions->renderQmlAction());
 
     m_viewMenu = new QMenu(tr("视图"), this);
     QMenu* viewMenu = m_viewMenu;
@@ -1061,50 +1235,24 @@ void MarkdownEditorWindow::createToolBars()
     fileToolBar->setIconSize(QSize(16, 16));
     fileToolBar->setToolButtonStyle(Qt::ToolButtonTextOnly);
 
-    auto* navigationPaneButton = new QToolButton(fileToolBar);
-    navigationPaneButton->setDefaultAction(
-        m_viewActions->navigationBarAction());
-    navigationPaneButton->setObjectName(
-        QStringLiteral("NavigationPaneToggleButton"));
-    navigationPaneButton->setAutoRaise(true);
-    navigationPaneButton->setFixedSize(34, 34);
-    navigationPaneButton->setIconSize(QSize(16, 16));
-    navigationPaneButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(navigationPaneButton);
-
-    auto createTitleNavigationButton = [fileToolBar](
-                                           QAction* action,
-                                           const QString& objectName) {
-        auto* button = new QToolButton(fileToolBar);
-        button->setDefaultAction(action);
-        button->setObjectName(objectName);
-        button->setAutoRaise(true);
-        button->setFixedSize(34, 34);
-        button->setIconSize(QSize(16, 16));
-        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        return button;
-    };
-    fileToolBar->addWidget(createTitleNavigationButton(
-        m_viewActions->notebooksNavAction(),
-        QStringLiteral("NotebookNavTitleButton")));
-    fileToolBar->addWidget(createTitleNavigationButton(
-        m_viewActions->searchNavAction(),
-        QStringLiteral("SearchNavTitleButton")));
-    fileToolBar->addWidget(createTitleNavigationButton(
-        m_viewActions->aiNavAction(),
-        QStringLiteral("AiNavTitleButton")));
-
-    auto* relationshipGraphButton = new QToolButton(fileToolBar);
-    relationshipGraphButton->setDefaultAction(
-        m_viewActions->relationshipGraphAction());
-    relationshipGraphButton->setObjectName(
-        QStringLiteral("RelationshipGraphTitleBarButton"));
-    relationshipGraphButton->setAutoRaise(true);
-    relationshipGraphButton->setFixedSize(34, 34);
-    relationshipGraphButton->setIconSize(QSize(18, 18));
-    relationshipGraphButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(relationshipGraphButton);
+    auto createApplicationIcon =
+        [fileToolBar](const QString& objectName) {
+            auto* icon = new QLabel(fileToolBar);
+            icon->setObjectName(objectName);
+            icon->setFixedSize(28, 28);
+            icon->setAlignment(Qt::AlignCenter);
+            icon->setPixmap(
+                markdownEditorApplicationIcon().pixmap(18, 18));
+            icon->setToolTip(QCoreApplication::translate(
+                "MarkdownEditorWindow", "Nebula Markdown Editor"));
+            icon->setAccessibleName(QCoreApplication::translate(
+                "MarkdownEditorWindow", "Nebula Markdown Editor"));
+            icon->setAttribute(
+                Qt::WA_TransparentForMouseEvents);
+            return icon;
+        };
+    fileToolBar->addWidget(createApplicationIcon(
+        QStringLiteral("TitleBarLeftApplicationIcon")));
 
     m_documentTabsLeftSpacer = new QWidget(fileToolBar);
     m_documentTabsLeftSpacer->setObjectName(
@@ -1134,45 +1282,8 @@ void MarkdownEditorWindow::createToolBars()
         QSizePolicy::Expanding, QSizePolicy::Preferred);
     fileToolBar->addWidget(titleBarSpacer);
 
-    // 标签栏内嵌的“新建标签页”按钮继续隐藏；标题栏右上角单独提供
-    // 与 Ctrl+N 共用同一动作的新建按钮。
+    // 标签栏内嵌的“新建标签页”按钮继续隐藏，统一由文件菜单和 Ctrl+N 新建。
     m_documentTabsController->newTabButton()->hide();
-
-    auto* newDocumentButton = new QToolButton(fileToolBar);
-    newDocumentButton->setDefaultAction(m_newAction);
-    newDocumentButton->setObjectName(
-        QStringLiteral("NewDocumentTitleBarButton"));
-    newDocumentButton->setAutoRaise(true);
-    newDocumentButton->setFixedSize(34, 34);
-    newDocumentButton->setIconSize(QSize(16, 16));
-    newDocumentButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    newDocumentButton->setAccessibleName(
-        tr("新建文档"));
-    fileToolBar->addWidget(newDocumentButton);
-
-    auto* openDocumentsButton = new QToolButton(fileToolBar);
-    openDocumentsButton->setDefaultAction(
-        m_viewActions->openDocumentsAction());
-    openDocumentsButton->setObjectName(
-        QStringLiteral("OpenDocumentsTitleBarButton"));
-    openDocumentsButton->setAutoRaise(true);
-    openDocumentsButton->setFixedSize(34, 34);
-    openDocumentsButton->setIconSize(QSize(16, 16));
-    openDocumentsButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(openDocumentsButton);
-
-    auto* rightDockButton = new QToolButton(fileToolBar);
-    rightDockButton->setDefaultAction(
-        m_viewActions->rightDockAction());
-    rightDockButton->setObjectName(
-        QStringLiteral("RightDockTitleBarButton"));
-    rightDockButton->setAutoRaise(true);
-    rightDockButton->setFixedSize(34, 34);
-    rightDockButton->setIconSize(QSize(16, 16));
-    rightDockButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    fileToolBar->addWidget(rightDockButton);
 
     auto createWindowButton = [fileToolBar](
                                   const QString& objectName,
@@ -1246,50 +1357,59 @@ void MarkdownEditorWindow::createToolBars()
         m_formatToolBar, 0, Qt::AlignVCenter);
     commandBarLayout->addStretch(1);
 
-    // 反链、出链和大纲排列在顶部文档工具栏右侧。
-    m_backlinksButton =
-        new QToolButton(m_workspaceCommandBar);
-    m_backlinksButton->setObjectName(
-        QStringLiteral("BacklinksTitleButton"));
-    m_backlinksButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_arrow_import_20_regular"), 16));
-    m_backlinksButton->setIconSize(QSize(16, 16));
-    m_backlinksButton->setFixedSize(28, 26);
-    m_backlinksButton->setAutoRaise(true);
-    m_backlinksButton->setCheckable(true);
-    m_backlinksButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_backlinksButton->setToolTip(
-        tr("显示引用当前文档的反链"));
-    m_backlinksButton->setAccessibleName(
-        tr("显示反链停靠窗"));
-    connect(m_backlinksButton, &QToolButton::toggled,
-            this, &MarkdownEditorWindow::showBacklinksDock);
-    commandBarLayout->addWidget(m_backlinksButton);
-
-    m_outlinksButton =
-        new QToolButton(m_workspaceCommandBar);
-    m_outlinksButton->setObjectName(
-        QStringLiteral("OutlinksTitleButton"));
-    m_outlinksButton->setIcon(themedIcon(
-        QStringLiteral("ic_fluent_arrow_export_20_regular"), 16));
-    m_outlinksButton->setIconSize(QSize(16, 16));
-    m_outlinksButton->setFixedSize(28, 26);
-    m_outlinksButton->setAutoRaise(true);
-    m_outlinksButton->setCheckable(true);
-    m_outlinksButton->setToolButtonStyle(
-        Qt::ToolButtonIconOnly);
-    m_outlinksButton->setToolTip(
-        tr("显示当前文档指向的其他笔记"));
-    m_outlinksButton->setAccessibleName(
-        tr("显示出链停靠窗"));
-    connect(m_outlinksButton, &QToolButton::toggled,
-            this, &MarkdownEditorWindow::showOutlinksDock);
-    commandBarLayout->addWidget(m_outlinksButton);
-
-    commandBarLayout->addWidget(createNavigationButton(
-        m_viewActions->outlineNavAction(),
-        QStringLiteral("OutlineTitleBarButton")));
+    auto* viewModeSwitcher = new QWidget(m_workspaceCommandBar);
+    viewModeSwitcher->setObjectName(
+        QStringLiteral("ViewModeSwitcher"));
+    viewModeSwitcher->setFixedHeight(28);
+    viewModeSwitcher->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* viewModeLayout = new QHBoxLayout(viewModeSwitcher);
+    viewModeLayout->setContentsMargins(2, 2, 2, 2);
+    viewModeLayout->setSpacing(2);
+    const auto addViewModeButton =
+        [this, viewModeSwitcher, viewModeLayout](
+            QAction* action,
+            const QString& iconName,
+            const QString& objectName) {
+            auto* button = new QToolButton(viewModeSwitcher);
+            button->setObjectName(objectName);
+            button->setProperty("viewModeButton", true);
+            button->setProperty("viewModeIcon", iconName);
+            button->setCheckable(true);
+            button->setAutoExclusive(true);
+            button->setAutoRaise(true);
+            button->setFixedSize(30, 24);
+            button->setIconSize(QSize(17, 17));
+            button->setToolButtonStyle(
+                Qt::ToolButtonIconOnly);
+            connect(button, &QToolButton::clicked,
+                    this, [this, action] {
+                        action->trigger();
+                        updateViewModeButtons();
+                    });
+            connect(action, &QAction::changed,
+                    this, &MarkdownEditorWindow::updateViewModeButtons);
+            m_viewModeButtons.append(button);
+            viewModeLayout->addWidget(button);
+        };
+    addViewModeButton(
+        m_viewActions->editModeAction(),
+        QStringLiteral("ic_fluent_edit_20_regular"),
+        QStringLiteral("EditModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->previewModeAction(),
+        QStringLiteral("ic_fluent_eye_20_regular"),
+        QStringLiteral("PreviewModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->splitModeAction(),
+        QStringLiteral("ic_fluent_layout_column_two_20_regular"),
+        QStringLiteral("SplitModeToolbarButton"));
+    addViewModeButton(
+        m_viewActions->liveModeAction(),
+        QStringLiteral("ic_fluent_window_edit_20_regular"),
+        QStringLiteral("LiveModeToolbarButton"));
+    updateViewModeButtons();
+    commandBarLayout->addWidget(viewModeSwitcher);
 
     m_moreOptionsButton =
         new QToolButton(m_workspaceCommandBar);
@@ -1307,15 +1427,53 @@ void MarkdownEditorWindow::createToolBars()
     m_moreOptionsMenu = new QMenu(m_moreOptionsButton);
     m_moreOptionsMenu->setObjectName(
         QStringLiteral("MoreOptionsMenu"));
-    connect(m_moreOptionsMenu, &QMenu::aboutToShow,
-            this, &MarkdownEditorWindow::rebuildMoreOptionsMenu);
+    connect(
+        m_moreOptionsMenu, &QMenu::aboutToShow,
+        this, [this] {
+            rebuildMoreOptionsMenu(
+                DocumentView::Primary);
+        });
     m_moreOptionsButton->setMenu(m_moreOptionsMenu);
     m_moreOptionsButton->setAccessibleName(tr("更多选项"));
     m_moreOptionsButton->setToolTip(tr("更多操作"));
     commandBarLayout->addWidget(m_moreOptionsButton);
+    connect(
+        m_moreOptionsButton, &QToolButton::pressed,
+        this, [this] {
+            setActiveDocumentView(DocumentView::Primary);
+        });
+    if (m_secondaryMoreOptionsButton) {
+        m_secondaryMoreOptionsMenu =
+            new QMenu(m_secondaryMoreOptionsButton);
+        m_secondaryMoreOptionsMenu->setObjectName(
+            QStringLiteral("SecondaryMoreOptionsMenu"));
+        connect(
+            m_secondaryMoreOptionsMenu, &QMenu::aboutToShow,
+            this, [this] {
+                rebuildMoreOptionsMenu(
+                    DocumentView::Secondary);
+            });
+        m_secondaryMoreOptionsButton->setMenu(
+            m_secondaryMoreOptionsMenu);
+        connect(
+            m_secondaryMoreOptionsButton, &QToolButton::pressed,
+            this, [this] {
+                setActiveDocumentView(DocumentView::Secondary);
+            });
+    }
 
     for (QWidget* child : fileToolBar->findChildren<QWidget*>()) {
         child->installEventFilter(fileToolBar);
+    }
+    for (QWidget* dragSurface :
+         {m_secondaryTabStrip,
+          static_cast<QWidget*>(m_secondaryTabs)}) {
+        if (!dragSurface) {
+            continue;
+        }
+        dragSurface->setProperty(
+            "nebulaTitleBarDragSurface", true);
+        dragSurface->installEventFilter(fileToolBar);
     }
 
     updateFormattingToolBarVisibility();
@@ -1449,6 +1607,7 @@ void MarkdownEditorWindow::showRightDock(
     if (!visible) {
         m_dockAnimator->setVisible(dock, false, true);
         syncRightDockAction();
+        scheduleDocumentTabAlignmentUpdate();
         return;
     }
 
@@ -1488,6 +1647,7 @@ void MarkdownEditorWindow::showRightDock(
     m_activeRightDock = dock;
     dock->raise();
     syncRightDockAction();
+    scheduleDocumentTabAlignmentUpdate();
 }
 
 void MarkdownEditorWindow::setRightDocksVisible(bool visible)
@@ -1511,6 +1671,7 @@ void MarkdownEditorWindow::setRightDocksVisible(bool visible)
             }
         }
         syncRightDockAction();
+        scheduleDocumentTabAlignmentUpdate();
         return;
     }
 
@@ -1882,6 +2043,29 @@ void MarkdownEditorWindow::selectNavigationPage(int index)
 
 void MarkdownEditorWindow::createWorkspace()
 {
+    m_documentViewSplitter =
+        new QSplitter(Qt::Horizontal, this);
+    m_documentViewSplitter->setObjectName(
+        QStringLiteral("DocumentViewSplitter"));
+    m_documentViewSplitter->setChildrenCollapsible(true);
+    m_documentViewSplitter->setHandleWidth(1);
+    m_documentViewTitleBarSeparator = new QWidget(this);
+    m_documentViewTitleBarSeparator->setObjectName(
+        QStringLiteral("DocumentViewTitleBarSeparator"));
+    m_documentViewTitleBarSeparator->setAttribute(
+        Qt::WA_TransparentForMouseEvents);
+    m_documentViewTitleBarSeparator->hide();
+    m_primaryViewContainer =
+        new QWidget(m_documentViewSplitter);
+    m_primaryViewContainer->setObjectName(
+        QStringLiteral("PrimaryEditorView"));
+    m_documentViewSplitter->addWidget(
+        m_primaryViewContainer);
+    auto* primaryLayout =
+        new QVBoxLayout(m_primaryViewContainer);
+    primaryLayout->setContentsMargins(0, 0, 0, 0);
+    primaryLayout->setSpacing(0);
+
     m_splitter = new QSplitter(Qt::Horizontal, this);
     m_splitter->setObjectName(QStringLiteral("WorkspaceSplitter"));
     m_splitter->setChildrenCollapsible(false);
@@ -2007,6 +2191,7 @@ void MarkdownEditorWindow::createWorkspace()
     m_splitter->setSizes({
         kDefaultEditorPaneWidth,
         kDefaultPreviewPaneWidth});
+    createSecondaryView();
 
     m_relationshipGraphPage =
         new RelationshipGraphPageController(this, this);
@@ -2059,13 +2244,13 @@ void MarkdownEditorWindow::createWorkspace()
     workspaceShellLayout->setSpacing(0);
     workspaceShellLayout->setColumnStretch(0, 1);
     workspaceShellLayout->setRowStretch(1, 1);
-    m_workspaceCommandBar = new QWidget(workspaceShell);
+    m_workspaceCommandBar = new QWidget(m_primaryViewContainer);
     m_workspaceCommandBar->setObjectName(
         QStringLiteral("WorkspaceCommandToolBar"));
     m_workspaceCommandBar->setFixedHeight(32);
     m_workspaceCommandBar->setSizePolicy(
         QSizePolicy::Expanding, QSizePolicy::Fixed);
-    workspaceShellLayout->addWidget(m_workspaceCommandBar, 0, 0);
+    primaryLayout->insertWidget(0, m_workspaceCommandBar);
     m_workspaceLayout = workspaceShellLayout;
 
     m_documentTabsController = new DocumentTabsController(
@@ -2074,6 +2259,12 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_documentTabsController,
             &DocumentTabsController::activateRequested,
             this, &MarkdownEditorWindow::activateDocumentTab);
+    connect(m_documentTabsController->tabBar(),
+            &QTabBar::tabBarClicked,
+            this, [this](int) {
+                setActiveDocumentView(
+                    DocumentView::Primary);
+            });
     connect(m_documentTabsController,
             &DocumentTabsController::closeRequested,
             this, &MarkdownEditorWindow::closeDocumentTab);
@@ -2087,14 +2278,28 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_documentTabsController,
             &DocumentTabsController::closeAllRequested,
             this, [this] {
-                while (m_documentWorkspace->count() > 1) {
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(0);
-                    if (m_documentWorkspace->count() == before) {
+                QVector<quint64> closingIds;
+                for (int index = 0;
+                     index < m_documentWorkspace->count();
+                     ++index) {
+                    const DocumentTab* tab =
+                        m_documentWorkspace->at(index);
+                    if (tab
+                        && !m_secondaryOnlyTabIds.contains(
+                            tab->id)) {
+                        closingIds.append(tab->id);
+                    }
+                }
+                for (quint64 id : closingIds) {
+                    const int index =
+                        m_documentWorkspace->indexOfId(id);
+                    if (index >= 0) {
+                        closeDocumentTab(index);
+                    }
+                    if (m_documentWorkspace->indexOfId(id) >= 0) {
                         return;
                     }
                 }
-                closeDocumentTab(0);
             });
     connect(m_documentTabsController,
             &DocumentTabsController::closeOthersRequested,
@@ -2103,12 +2308,25 @@ void MarkdownEditorWindow::createWorkspace()
                 if (!keep) {
                     return;
                 }
-                while (m_documentWorkspace->count() > 1) {
-                    const int current = m_documentWorkspace->indexOf(keep);
-                    const int closeIndex = current == 0 ? 1 : 0;
-                    const int before = m_documentWorkspace->count();
-                    closeDocumentTab(closeIndex);
-                    if (m_documentWorkspace->count() == before) {
+                QVector<quint64> closingIds;
+                for (int index = 0;
+                     index < m_documentWorkspace->count();
+                     ++index) {
+                    const DocumentTab* tab =
+                        m_documentWorkspace->at(index);
+                    if (tab && tab->id != keep->id
+                        && !m_secondaryOnlyTabIds.contains(
+                            tab->id)) {
+                        closingIds.append(tab->id);
+                    }
+                }
+                for (quint64 id : closingIds) {
+                    const int index =
+                        m_documentWorkspace->indexOfId(id);
+                    if (index >= 0) {
+                        closeDocumentTab(index);
+                    }
+                    if (m_documentWorkspace->indexOfId(id) >= 0) {
                         return;
                     }
                 }
@@ -2116,8 +2334,22 @@ void MarkdownEditorWindow::createWorkspace()
     connect(m_documentTabsController,
             &DocumentTabsController::closeLeftRequested,
             this, [this](int index) {
-                for (int current = index - 1; current >= 0; --current) {
-                    closeDocumentTab(0);
+                QVector<quint64> closingIds;
+                for (int current = 0; current < index; ++current) {
+                    const DocumentTab* tab =
+                        m_documentWorkspace->at(current);
+                    if (tab
+                        && !m_secondaryOnlyTabIds.contains(
+                            tab->id)) {
+                        closingIds.append(tab->id);
+                    }
+                }
+                for (quint64 id : closingIds) {
+                    const int closeIndex =
+                        m_documentWorkspace->indexOfId(id);
+                    if (closeIndex >= 0) {
+                        closeDocumentTab(closeIndex);
+                    }
                 }
             });
     connect(m_documentTabsController,
@@ -2127,12 +2359,30 @@ void MarkdownEditorWindow::createWorkspace()
                 if (!keep) {
                     return;
                 }
-                while (m_documentWorkspace->indexOf(keep) + 1
-                       < m_documentWorkspace->count()) {
-                    closeDocumentTab(
-                        m_documentWorkspace->indexOf(keep) + 1);
+                QVector<quint64> closingIds;
+                for (int current = index + 1;
+                     current < m_documentWorkspace->count();
+                     ++current) {
+                    const DocumentTab* tab =
+                        m_documentWorkspace->at(current);
+                    if (tab
+                        && !m_secondaryOnlyTabIds.contains(
+                            tab->id)) {
+                        closingIds.append(tab->id);
+                    }
+                }
+                for (quint64 id : closingIds) {
+                    const int closeIndex =
+                        m_documentWorkspace->indexOfId(id);
+                    if (closeIndex >= 0) {
+                        closeDocumentTab(closeIndex);
+                    }
                 }
             });
+    connect(
+        m_documentTabsController,
+        &DocumentTabsController::moveToOtherViewRequested,
+        this, &MarkdownEditorWindow::moveTabToSecondaryView);
     connect(m_documentTabsController,
             &DocumentTabsController::saveAsRequested,
             this, [this](int index) {
@@ -2194,7 +2444,8 @@ void MarkdownEditorWindow::createWorkspace()
             });
     m_background = new ThemeBackgroundWidget(workspaceShell);
     m_workspaceLayout->addWidget(m_background, 1, 0);
-    m_workspaceLayout->addWidget(m_splitter, 1, 0);
+    m_workspaceLayout->addWidget(
+        m_documentViewSplitter, 1, 0);
     m_workspaceLayout->addWidget(
         m_relationshipGraphPage->nativeView(), 1, 0);
     m_workspaceLayout->addWidget(m_aiExtensionsPage, 1, 0);
@@ -2290,6 +2541,1194 @@ void MarkdownEditorWindow::createWorkspace()
     m_workspaceLayout->addWidget(
         m_conversationPanel->composerWidget(), 2, 0);
     setCentralWidget(workspaceShell);
+}
+
+void MarkdownEditorWindow::createSecondaryView()
+{
+    auto* primaryLayout = qobject_cast<QVBoxLayout*>(
+        m_primaryViewContainer->layout());
+    primaryLayout->addWidget(m_splitter, 1);
+
+    auto* view = new QFrame(m_documentViewSplitter);
+    view->setObjectName(QStringLiteral("SecondaryEditorView"));
+    view->setMinimumWidth(260);
+    m_secondaryView = view;
+    auto* viewLayout = new QVBoxLayout(view);
+    viewLayout->setContentsMargins(0, 0, 0, 0);
+    viewLayout->setSpacing(0);
+
+    m_secondaryCommandBar = new QWidget(view);
+    m_secondaryCommandBar->setObjectName(
+        QStringLiteral("SecondaryWorkspaceCommandToolBar"));
+    m_secondaryCommandBar->setFixedHeight(32);
+    auto* commandLayout =
+        new QHBoxLayout(m_secondaryCommandBar);
+    commandLayout->setContentsMargins(8, 2, 8, 2);
+    commandLayout->setSpacing(4);
+    auto createNavigationButton = [this](
+                                      const QString& objectName,
+                                      const QString& iconName,
+                                      const QString& toolTip,
+                                      auto&& slot) {
+        auto* button =
+            new QToolButton(m_secondaryCommandBar);
+        button->setObjectName(objectName);
+        button->setAutoRaise(true);
+        button->setFixedSize(28, 26);
+        button->setIconSize(QSize(16, 16));
+        button->setIcon(themedIcon(iconName, 16));
+        button->setToolTip(toolTip);
+        button->setAccessibleName(toolTip);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        connect(button, &QToolButton::clicked, this, slot);
+        return button;
+    };
+    m_secondaryPreviousTabButton = createNavigationButton(
+        QStringLiteral("SecondaryPreviousTabButton"),
+        QStringLiteral("ic_fluent_arrow_left_20_regular"),
+        tr("右侧上一个标签页"),
+        [this] { activateRelativeSecondaryTab(-1); });
+    m_secondaryNextTabButton = createNavigationButton(
+        QStringLiteral("SecondaryNextTabButton"),
+        QStringLiteral("ic_fluent_arrow_right_20_regular"),
+        tr("右侧下一个标签页"),
+        [this] { activateRelativeSecondaryTab(1); });
+    commandLayout->addWidget(m_secondaryPreviousTabButton);
+    commandLayout->addWidget(m_secondaryNextTabButton);
+    m_secondaryToolbarDocumentLabel =
+        new QLabel(m_secondaryCommandBar);
+    m_secondaryToolbarDocumentLabel->setObjectName(
+        QStringLiteral("SecondaryToolbarDocumentName"));
+    m_secondaryToolbarDocumentLabel->setMinimumWidth(0);
+    m_secondaryToolbarDocumentLabel->setMaximumWidth(260);
+    m_secondaryToolbarDocumentLabel->setSizePolicy(
+        QSizePolicy::Preferred, QSizePolicy::Preferred);
+    commandLayout->addWidget(
+        m_secondaryToolbarDocumentLabel);
+    commandLayout->addStretch(1);
+
+    const QVector<QPair<LayoutMode, QPair<QString, QString>>> modes = {
+        {LayoutMode::Edit,
+         {QStringLiteral("ic_fluent_edit_20_regular"),
+          QStringLiteral("右侧编辑模式")}},
+        {LayoutMode::Preview,
+         {QStringLiteral("ic_fluent_eye_20_regular"),
+          QStringLiteral("右侧预览模式")}},
+        {LayoutMode::Split,
+         {QStringLiteral(
+              "ic_fluent_layout_column_two_20_regular"),
+          QStringLiteral("右侧分屏模式")}},
+        {LayoutMode::Live,
+         {QStringLiteral("ic_fluent_window_edit_20_regular"),
+          QStringLiteral("右侧实时预览模式")}}
+    };
+    auto* secondaryViewModeSwitcher =
+        new QWidget(m_secondaryCommandBar);
+    secondaryViewModeSwitcher->setObjectName(
+        QStringLiteral("ViewModeSwitcher"));
+    secondaryViewModeSwitcher->setFixedHeight(28);
+    secondaryViewModeSwitcher->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* secondaryViewModeLayout =
+        new QHBoxLayout(secondaryViewModeSwitcher);
+    secondaryViewModeLayout->setContentsMargins(2, 2, 2, 2);
+    secondaryViewModeLayout->setSpacing(2);
+    for (const auto& mode : modes) {
+        auto* button =
+            new QToolButton(secondaryViewModeSwitcher);
+        button->setProperty("viewModeButton", true);
+        button->setProperty(
+            "viewModeIcon", mode.second.first);
+        button->setCheckable(true);
+        button->setAutoExclusive(true);
+        button->setAutoRaise(true);
+        button->setFixedSize(30, 24);
+        button->setIconSize(QSize(17, 17));
+        button->setToolTip(mode.second.second);
+        button->setAccessibleName(mode.second.second);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        connect(button, &QToolButton::clicked, this,
+                [this, mode] {
+                    setActiveDocumentView(
+                        DocumentView::Secondary);
+                    applySecondaryLayoutMode(mode.first);
+                });
+        m_secondaryViewModeButtons.append(button);
+        secondaryViewModeLayout->addWidget(button);
+    }
+    commandLayout->addWidget(secondaryViewModeSwitcher);
+    m_secondaryMoreOptionsButton =
+        new QToolButton(m_secondaryCommandBar);
+    m_secondaryMoreOptionsButton->setObjectName(
+        QStringLiteral("SecondaryMoreOptionsToolbarButton"));
+    m_secondaryMoreOptionsButton->setAutoRaise(true);
+    m_secondaryMoreOptionsButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_more_vertical_20_regular"), 16));
+    m_secondaryMoreOptionsButton->setIconSize(QSize(16, 16));
+    m_secondaryMoreOptionsButton->setFixedSize(28, 26);
+    m_secondaryMoreOptionsButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_secondaryMoreOptionsButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_secondaryMoreOptionsButton->setAccessibleName(tr("更多选项"));
+    m_secondaryMoreOptionsButton->setToolTip(tr("更多操作"));
+    m_secondaryMoreOptionsButton->setProperty(
+        "moreOptionsButton", true);
+    commandLayout->addWidget(m_secondaryMoreOptionsButton);
+    viewLayout->addWidget(m_secondaryCommandBar);
+
+    m_secondaryTabStrip = new QWidget(this);
+    m_secondaryTabStrip->setObjectName(
+        QStringLiteral("SecondaryDocumentTabStrip"));
+    auto* secondaryTabStripLayout =
+        new QHBoxLayout(m_secondaryTabStrip);
+    secondaryTabStripLayout->setContentsMargins(
+        kSecondaryTabHorizontalInset, 0,
+        kSecondaryTabHorizontalInset, 0);
+    secondaryTabStripLayout->setSpacing(8);
+    m_secondaryTabs = DocumentTabsController::createTabBar(
+        m_secondaryTabStrip,
+        QStringLiteral("SecondaryDocumentTabs"));
+    m_secondaryTabs->setObjectName(
+        QStringLiteral("SecondaryDocumentTabs"));
+    m_secondaryTabs->setDocumentMode(true);
+    m_secondaryTabs->setDrawBase(false);
+    m_secondaryTabs->setExpanding(false);
+    m_secondaryTabs->setMovable(true);
+    m_secondaryTabs->setTabsClosable(false);
+    m_secondaryTabs->setUsesScrollButtons(false);
+    m_secondaryTabs->setElideMode(Qt::ElideRight);
+    m_secondaryTabs->setIconSize(QSize(14, 14));
+    m_secondaryTabs->setContextMenuPolicy(
+        Qt::CustomContextMenu);
+    m_secondaryTabs->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Preferred);
+    secondaryTabStripLayout->addWidget(m_secondaryTabs);
+
+    m_secondaryTabsOverflowButton =
+        new QToolButton(m_secondaryTabStrip);
+    m_secondaryTabsOverflowButton->setObjectName(
+        QStringLiteral("SecondaryDocumentTabsOverflowButton"));
+    m_secondaryTabsOverflowButton->setAutoRaise(true);
+    m_secondaryTabsOverflowButton->setFixedSize(24, 30);
+    m_secondaryTabsOverflowButton->setIconSize(QSize(14, 14));
+    m_secondaryTabsOverflowButton->setToolButtonStyle(
+        Qt::ToolButtonIconOnly);
+    m_secondaryTabsOverflowButton->setPopupMode(
+        QToolButton::InstantPopup);
+    m_secondaryTabsOverflowButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_chevron_down_20_regular"), 14));
+    m_secondaryTabsOverflowButton->setToolTip(
+        tr("显示右侧全部标签页"));
+    m_secondaryTabsOverflowButton->setAccessibleName(
+        tr("显示右侧全部标签页"));
+    m_secondaryTabsOverflowMenu =
+        new QMenu(m_secondaryTabsOverflowButton);
+    m_secondaryTabsOverflowMenu->setObjectName(
+        QStringLiteral("SecondaryDocumentTabsOverflowMenu"));
+    m_secondaryTabsOverflowButton->setMenu(
+        m_secondaryTabsOverflowMenu);
+    connect(
+        m_secondaryTabsOverflowMenu, &QMenu::aboutToShow,
+        this, &MarkdownEditorWindow::rebuildSecondaryOverflowMenu);
+    secondaryTabStripLayout->addWidget(
+        m_secondaryTabsOverflowButton);
+    secondaryTabStripLayout->addStretch(1);
+    m_secondaryTabsOverflowButton->hide();
+    m_secondaryTabStrip->hide();
+
+    m_secondarySurfaceSplitter =
+        new QSplitter(Qt::Horizontal, view);
+    m_secondarySurfaceSplitter->setObjectName(
+        QStringLiteral("SecondarySurfaceSplitter"));
+    m_secondarySurfaceSplitter->setChildrenCollapsible(false);
+    m_secondarySurfaceSplitter->setHandleWidth(1);
+    m_secondaryEditorPane = new QFrame(
+        m_secondarySurfaceSplitter);
+    m_secondaryEditorPane->setObjectName(
+        QStringLiteral("SecondaryEditorPane"));
+    auto* secondaryEditorLayout =
+        new QVBoxLayout(m_secondaryEditorPane);
+    secondaryEditorLayout->setContentsMargins(0, 0, 0, 0);
+    secondaryEditorLayout->setSpacing(0);
+    m_secondaryEditor = new MarkdownTextEdit(
+        m_secondaryEditorPane);
+    m_secondaryEditor->setObjectName(
+        QStringLiteral("SecondaryMarkdownEditor"));
+    m_secondaryEditor->setPlaceholderText(
+        tr("将文档移动到右侧视图后即可在此编辑。"));
+    m_secondaryEditor->setBaseFont(m_editor->font());
+    m_secondaryEditor->setReadOnly(true);
+    secondaryEditorLayout->addWidget(m_secondaryEditor);
+    m_secondaryPreviewPane = new QFrame(
+        m_secondarySurfaceSplitter);
+    m_secondaryPreviewPane->setObjectName(
+        QStringLiteral("SecondaryPreviewPane"));
+    auto* secondaryPreviewLayout =
+        new QVBoxLayout(m_secondaryPreviewPane);
+    secondaryPreviewLayout->setContentsMargins(0, 0, 0, 0);
+    secondaryPreviewLayout->setSpacing(0);
+    m_secondaryPreviewCoordinator = new PreviewCoordinator(
+        m_runtime, this, m_secondaryPreviewPane, this);
+    if (m_previewCoordinator) {
+        m_secondaryPreviewCoordinator->setBackend(
+            m_previewCoordinator->backend());
+        m_secondaryPreviewCoordinator->applyStyle(
+            PreviewThemeStyle::load(m_darkTheme));
+    }
+    secondaryPreviewLayout->addWidget(
+        m_secondaryPreviewCoordinator->widget());
+    m_secondarySurfaceSplitter->addWidget(
+        m_secondaryEditorPane);
+    m_secondarySurfaceSplitter->addWidget(
+        m_secondaryPreviewPane);
+    m_secondarySurfaceSplitter->setStretchFactor(0, 7);
+    m_secondarySurfaceSplitter->setStretchFactor(1, 9);
+    m_secondarySurfaceSplitter->setSizes({320, 400});
+    viewLayout->addWidget(
+        m_secondarySurfaceSplitter, 1);
+    m_documentViewSplitter->addWidget(view);
+    m_documentViewSplitter->setStretchFactor(0, 1);
+    m_documentViewSplitter->setStretchFactor(1, 1);
+    connect(
+        m_documentViewSplitter, &QSplitter::splitterMoved,
+        this, [this] {
+            updateDocumentTabAlignment();
+        });
+    view->hide();
+
+    connect(
+        m_secondaryTabs, &QTabBar::currentChanged,
+        this, [this](int index) {
+            if (!m_switchingSecondaryDocument
+                && index >= 0) {
+                const quint64 tabId =
+                    m_secondaryTabs->tabData(index)
+                        .toULongLong();
+                const int secondaryIndex =
+                    m_secondaryTabIds.indexOf(tabId);
+                if (secondaryIndex >= 0) {
+                    activateSecondaryTab(secondaryIndex);
+                }
+                setActiveDocumentView(DocumentView::Secondary);
+            }
+        });
+    connect(
+        m_secondaryTabs, &QTabBar::tabBarClicked,
+        this, [this](int) {
+            setActiveDocumentView(
+                DocumentView::Secondary);
+        });
+    connect(
+        m_secondaryTabs, &QTabBar::tabMoved,
+        this, [this](int from, int to) {
+            if (m_rebuildingSecondaryTabs
+                || from == to
+                || from < 0 || to < 0
+                || from >= m_secondaryVisibleTabIds.size()
+                || to >= m_secondaryVisibleTabIds.size()) {
+                return;
+            }
+            QVector<quint64> reordered =
+                m_secondaryVisibleTabIds;
+            const quint64 movedId = reordered.takeAt(from);
+            reordered.insert(to, movedId);
+            const QSet<quint64> displayed(
+                reordered.cbegin(), reordered.cend());
+            int position = 0;
+            for (quint64& tabId : m_secondaryTabIds) {
+                if (displayed.contains(tabId)) {
+                    tabId = reordered.at(position++);
+                }
+            }
+            m_secondaryVisibleTabIds = reordered;
+            QTimer::singleShot(
+                0, this, [this] {
+                    rebuildSecondaryTabBar(
+                        m_secondaryActiveTabId);
+                });
+        });
+    connect(
+        m_secondaryTabs, &QWidget::customContextMenuRequested,
+        this, [this](const QPoint& position) {
+            const int visibleIndex =
+                m_secondaryTabs->tabAt(position);
+            if (visibleIndex < 0) {
+                return;
+            }
+            const quint64 tabId =
+                m_secondaryTabs->tabData(visibleIndex)
+                    .toULongLong();
+            const int secondaryIndex =
+                m_secondaryTabIds.indexOf(tabId);
+            if (secondaryIndex < 0) {
+                return;
+            }
+            activateSecondaryTab(secondaryIndex);
+            setActiveDocumentView(DocumentView::Secondary);
+            QMenu menu(m_secondaryTabs);
+            populateSecondaryTabContextMenu(
+                menu, secondaryIndex);
+            menu.exec(
+                m_secondaryTabs->mapToGlobal(position));
+        });
+    connect(
+        m_secondaryEditor, &QPlainTextEdit::textChanged,
+        this, [this] {
+            if (m_switchingSecondaryDocument) {
+                return;
+            }
+            const int index =
+                m_documentWorkspace->indexOfDocument(
+                    m_secondaryEditor->document());
+            if (index < 0) {
+                return;
+            }
+            DocumentTab* tab = m_documentWorkspace->at(index);
+            if (!tab || tab->loading
+                || !DocumentTypes::isEditable(tab->type)) {
+                return;
+            }
+            tab->dirty = true;
+            m_documentTabsController->updateTab(index);
+            const int secondaryIndex =
+                secondaryTabIndexForId(tab->id);
+            const int visibleSecondaryIndex =
+                m_secondaryVisibleTabIds.indexOf(tab->id);
+            if (secondaryIndex >= 0
+                && visibleSecondaryIndex >= 0
+                && m_secondaryTabs) {
+                const QString title = tab->title.isEmpty()
+                    ? tr("未命名.md") : tab->title;
+                m_secondaryTabs->setTabText(
+                    visibleSecondaryIndex,
+                    title + QStringLiteral(" *"));
+                DocumentTabsController::updateTabCloseButton(
+                    qobject_cast<QToolButton*>(
+                        m_secondaryTabs->tabButton(
+                            visibleSecondaryIndex,
+                            QTabBar::RightSide)),
+                    true);
+            }
+            updateWindowTitle();
+            updateDocumentStatus();
+            updateSecondaryLayout();
+            scheduleSecondaryPreview();
+            if (m_activeView == DocumentView::Secondary) {
+                m_outlineNeedsRefresh = true;
+                if (m_outlineDock
+                    && m_outlineDock->isVisible()
+                    && m_outlineTimer) {
+                    m_outlineTimer->start(350);
+                }
+                scheduleLinkRelations();
+            }
+        });
+    connect(
+        m_secondaryEditor,
+        &MarkdownTextEdit::imagePasteRequested,
+        this, &MarkdownEditorWindow::insertClipboardImage);
+}
+
+int MarkdownEditorWindow::secondaryTabIndexForId(
+    quint64 tabId) const
+{
+    return m_secondaryTabIds.indexOf(tabId);
+}
+
+DocumentWorkspace::Tab*
+MarkdownEditorWindow::documentTabForView(
+    DocumentView view) const
+{
+    if (view == DocumentView::Secondary
+        && m_secondaryActiveTabId != 0) {
+        const int index =
+            m_documentWorkspace->indexOfId(
+                m_secondaryActiveTabId);
+        if (index >= 0) {
+            return m_documentWorkspace->at(index);
+        }
+    }
+    return m_documentWorkspace->currentIndex() >= 0
+        ? m_documentWorkspace->at(
+              m_documentWorkspace->currentIndex())
+        : nullptr;
+}
+
+DocumentWorkspace::Tab*
+MarkdownEditorWindow::activeDocumentTab() const
+{
+    return documentTabForView(m_activeView);
+}
+
+void MarkdownEditorWindow::activateDocumentTabForCommand(
+    int index)
+{
+    const DocumentTab* tab =
+        index >= 0 && index < m_documentWorkspace->count()
+        ? m_documentWorkspace->at(index) : nullptr;
+    if (!tab) {
+        return;
+    }
+    if (m_secondaryTabIds.contains(tab->id)) {
+        m_secondaryActiveTabId = tab->id;
+        refreshSecondaryTabs(tab->id);
+        setActiveDocumentView(DocumentView::Secondary);
+        if (m_secondaryEditor) {
+            m_secondaryEditor->setFocus();
+        }
+        return;
+    }
+    activateDocumentTab(index);
+}
+
+MarkdownTextEdit*
+MarkdownEditorWindow::activeTextEditor() const
+{
+    return m_activeView == DocumentView::Secondary
+        && m_secondaryEditor
+        ? m_secondaryEditor : m_editor;
+}
+
+void MarkdownEditorWindow::refreshPrimaryTabMembership()
+{
+    if (m_documentTabsController) {
+        m_documentTabsController->setHiddenTabIds(
+            m_secondaryOnlyTabIds);
+    }
+    const bool hasPrimaryDocuments =
+        m_documentWorkspace->count()
+            > m_secondaryOnlyTabIds.size();
+    if (m_splitter && m_secondaryView) {
+        if (m_secondaryView->isVisible()) {
+            m_splitter->setVisible(
+                hasPrimaryDocuments
+                && m_documentWorkspace->currentIndex() >= 0);
+        } else if (hasPrimaryDocuments) {
+            m_splitter->show();
+        }
+    }
+}
+
+void MarkdownEditorWindow::refreshSecondaryTabs(
+    quint64 preferredTabId)
+{
+    if (!m_secondaryTabs || !m_secondaryEditor) {
+        return;
+    }
+    QVector<quint64> validIds;
+    validIds.reserve(m_secondaryTabIds.size());
+    for (quint64 id : m_secondaryTabIds) {
+        if (m_documentWorkspace->indexOfId(id) >= 0) {
+            validIds.append(id);
+        } else {
+            m_secondaryOnlyTabIds.remove(id);
+        }
+    }
+    m_secondaryTabIds = validIds;
+    if (preferredTabId == 0) {
+        preferredTabId = m_secondaryActiveTabId;
+    }
+    int selected = m_secondaryTabIds.indexOf(preferredTabId);
+    if (selected < 0 && !m_secondaryTabIds.isEmpty()) {
+        selected = 0;
+    }
+    m_secondaryActiveTabId = selected >= 0
+        ? m_secondaryTabIds.at(selected) : 0;
+    rebuildSecondaryTabBar(m_secondaryActiveTabId);
+    if (selected >= 0) {
+        activateSecondaryTab(selected);
+    } else {
+        m_switchingSecondaryDocument = true;
+        m_secondaryEditor->setDocument(
+            new QTextDocument(m_secondaryEditor));
+        m_switchingSecondaryDocument = false;
+    }
+    const bool wasVisible =
+        m_secondaryView->isVisible();
+    const bool visible = !m_secondaryTabIds.isEmpty();
+    m_secondaryView->setVisible(visible);
+    m_secondaryTabStrip->setVisible(visible);
+    m_secondaryTabs->setVisible(visible);
+    if (visible && !wasVisible && m_documentViewSplitter) {
+        const int total = qMax(
+            m_documentViewSplitter->width(), 700);
+        m_documentViewSplitter->setSizes(
+            {total / 2, total - total / 2});
+        m_secondaryTabStrip->raise();
+    }
+    refreshPrimaryTabMembership();
+    if (!visible) {
+        setActiveDocumentView(DocumentView::Primary);
+    }
+    if (m_documentWorkspace->currentIndex() >= 0) {
+        updateActiveDocumentLayout();
+    }
+    if (!visible && wasVisible
+        && isPreviewVisible()) {
+        m_previewStale = true;
+        renderPreview();
+    }
+    updateSecondaryLayout();
+    if (visible) {
+        scheduleSecondaryPreview();
+    }
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
+}
+
+void MarkdownEditorWindow::rebuildSecondaryTabBar(
+    quint64 preferredTabId)
+{
+    if (!m_secondaryTabs || !m_secondaryTabStrip) {
+        return;
+    }
+    if (!m_secondaryTabIds.contains(preferredTabId)) {
+        preferredTabId = m_secondaryActiveTabId;
+    }
+    if (!m_secondaryTabIds.contains(preferredTabId)
+        && !m_secondaryTabIds.isEmpty()) {
+        preferredTabId = m_secondaryTabIds.first();
+    }
+
+    constexpr int kMinimumTabWidth = 100;
+    constexpr int kMaximumTabWidth = 220;
+    constexpr int kTabChromeWidth = 80;
+    constexpr int kOverflowButtonWidth = 24;
+    constexpr int kOverflowButtonGap = 8;
+    const QFontMetrics metrics(m_secondaryTabs->font());
+    QVector<int> widths;
+    int totalWidth = 0;
+    for (quint64 id : m_secondaryTabIds) {
+        const int workspaceIndex =
+            m_documentWorkspace->indexOfId(id);
+        const DocumentTab* tab = workspaceIndex >= 0
+            ? m_documentWorkspace->at(workspaceIndex)
+            : nullptr;
+        const QString title = tab && !tab->title.isEmpty()
+            ? tab->title : tr("未命名.md");
+        const int width = qBound(
+            kMinimumTabWidth,
+            metrics.horizontalAdvance(
+                title + QStringLiteral(" *"))
+                + kTabChromeWidth,
+            kMaximumTabWidth);
+        widths.append(width);
+        totalWidth += width;
+    }
+
+    const int stripLimit =
+        m_secondaryTabAvailableWidth > 0
+            ? qMax(
+                  0, m_secondaryTabAvailableWidth
+                         - 2 * kSecondaryTabHorizontalInset)
+            : 640;
+    const bool needsOverflow =
+        m_secondaryTabIds.size() > 1
+        && totalWidth > stripLimit;
+    QVector<quint64> visibleIds;
+    if (!needsOverflow) {
+        visibleIds = m_secondaryTabIds;
+    } else {
+        const int tabBudget = qMax(
+            0, stripLimit - kOverflowButtonGap
+                - kOverflowButtonWidth);
+        const int activeIndex =
+            qMax(0, m_secondaryTabIds.indexOf(preferredTabId));
+        visibleIds.append(m_secondaryTabIds.at(activeIndex));
+        int usedWidth = widths.at(activeIndex);
+        for (int index = activeIndex - 1; index >= 0; --index) {
+            if (usedWidth + widths.at(index) > tabBudget) {
+                break;
+            }
+            usedWidth += widths.at(index);
+            visibleIds.prepend(m_secondaryTabIds.at(index));
+        }
+        for (int index = activeIndex + 1;
+             index < m_secondaryTabIds.size(); ++index) {
+            if (usedWidth + widths.at(index) > tabBudget) {
+                break;
+            }
+            usedWidth += widths.at(index);
+            visibleIds.append(m_secondaryTabIds.at(index));
+        }
+    }
+
+    const QIcon closeIcon = themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
+    m_rebuildingSecondaryTabs = true;
+    m_switchingSecondaryDocument = true;
+    {
+        const QSignalBlocker blocker(m_secondaryTabs);
+        while (m_secondaryTabs->count() > 0) {
+            m_secondaryTabs->removeTab(
+                m_secondaryTabs->count() - 1);
+        }
+        m_secondaryVisibleTabIds = visibleIds;
+        for (quint64 id : visibleIds) {
+            const int workspaceIndex =
+                m_documentWorkspace->indexOfId(id);
+            DocumentTab* tab = workspaceIndex >= 0
+                ? m_documentWorkspace->at(workspaceIndex)
+                : nullptr;
+            if (!tab) {
+                continue;
+            }
+            const QString title = tab->title.isEmpty()
+                ? tr("未命名.md") : tab->title;
+            const int visibleIndex = m_secondaryTabs->addTab(
+                DocumentTabsController::tabIcon(*tab),
+                tab->dirty
+                    ? title + QStringLiteral(" *")
+                    : title);
+            m_secondaryTabs->setTabData(
+                visibleIndex,
+                QVariant::fromValue<qulonglong>(id));
+            m_secondaryTabs->setTabToolTip(
+                visibleIndex,
+                tab->filePath.isEmpty()
+                    ? title
+                    : QDir::toNativeSeparators(tab->filePath));
+            QToolButton* closeButton =
+                DocumentTabsController::createTabCloseButton(
+                    m_secondaryTabs, tab->dirty);
+            m_secondaryTabs->setTabButton(
+                visibleIndex, QTabBar::RightSide, closeButton);
+            connect(
+                closeButton, &QToolButton::clicked,
+                this, [this, id] {
+                    const int secondaryIndex =
+                        secondaryTabIndexForId(id);
+                    if (secondaryIndex >= 0) {
+                        closeSecondaryTab(secondaryIndex);
+                    }
+                });
+        }
+        m_secondaryTabs->setCurrentIndex(
+            visibleIds.indexOf(preferredTabId));
+    }
+    m_switchingSecondaryDocument = false;
+    m_rebuildingSecondaryTabs = false;
+
+    m_secondaryTabsOverflowButton->setVisible(needsOverflow);
+    const int overflowCost = needsOverflow
+        ? kOverflowButtonGap + kOverflowButtonWidth : 0;
+    int tabWidth =
+        qMax(0, m_secondaryTabs->sizeHint().width());
+    for (int index = 0;
+         index < m_secondaryTabs->count(); ++index) {
+        tabWidth = qMax(
+            tabWidth,
+            m_secondaryTabs->tabRect(index).right() + 9);
+    }
+    if (m_secondaryTabAvailableWidth > 0) {
+        tabWidth = qMin(
+            tabWidth,
+            qMax(0, stripLimit
+                         - overflowCost));
+    }
+    m_secondaryTabs->setFixedWidth(tabWidth);
+}
+
+void MarkdownEditorWindow::rebuildSecondaryOverflowMenu()
+{
+    if (!m_secondaryTabsOverflowMenu) {
+        return;
+    }
+    m_secondaryTabsOverflowMenu->clear();
+    const QIcon closeIcon = themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
+    for (int index = 0;
+         index < m_secondaryTabIds.size(); ++index) {
+        const quint64 id = m_secondaryTabIds.at(index);
+        const int workspaceIndex =
+            m_documentWorkspace->indexOfId(id);
+        const DocumentTab* tab = workspaceIndex >= 0
+            ? m_documentWorkspace->at(workspaceIndex)
+            : nullptr;
+        if (!tab) {
+            continue;
+        }
+        const QString title = tab->title.isEmpty()
+            ? tr("未命名.md") : tab->title;
+        const QString displayTitle = tab->dirty
+            ? title + QStringLiteral(" *") : title;
+        const SecondaryOverflowButtons buttons =
+            addSecondaryOverflowTabAction(
+                *m_secondaryTabsOverflowMenu,
+                DocumentTabsController::tabIcon(*tab),
+                displayTitle,
+                closeIcon,
+                id == m_secondaryActiveTabId);
+        buttons.select->setProperty(
+            "nebulaSecondaryTabIndex", index);
+        buttons.close->setProperty(
+            "nebulaSecondaryTabIndex", index);
+        QAction* action =
+            m_secondaryTabsOverflowMenu
+                ->actions().constLast();
+        connect(
+            action, &QAction::triggered, this,
+            [this, index] {
+                if (index < 0
+                    || index >= m_secondaryTabIds.size()) {
+                    return;
+                }
+                const quint64 id =
+                    m_secondaryTabIds.at(index);
+                activateSecondaryTab(index);
+                rebuildSecondaryTabBar(id);
+                setActiveDocumentView(
+                    DocumentView::Secondary);
+            });
+        connect(
+            buttons.select, &QToolButton::clicked,
+            m_secondaryTabsOverflowMenu,
+            [this, action] {
+                m_secondaryTabsOverflowMenu->close();
+                action->trigger();
+            });
+        connect(
+            buttons.close, &QToolButton::clicked,
+            this, [this, index] {
+                m_secondaryTabsOverflowMenu->close();
+                if (index >= 0
+                    && index < m_secondaryTabIds.size()) {
+                    closeSecondaryTab(index);
+                }
+            });
+    }
+}
+
+void MarkdownEditorWindow::populateSecondaryTabContextMenu(
+    QMenu& menu, int secondaryIndex)
+{
+    if (secondaryIndex < 0
+        || secondaryIndex >= m_secondaryTabIds.size()) {
+        return;
+    }
+    const quint64 tabId =
+        m_secondaryTabIds.at(secondaryIndex);
+    const int workspaceIndex =
+        m_documentWorkspace->indexOfId(tabId);
+    const DocumentTab* tab = workspaceIndex >= 0
+        ? m_documentWorkspace->at(workspaceIndex) : nullptr;
+    if (!tab) {
+        return;
+    }
+    const bool editable =
+        DocumentTypes::isEditable(tab->type);
+    const QString path =
+        editable || DocumentTypes::isReadOnlyFile(tab->type)
+            ? tab->filePath : QString();
+
+    const auto closeTabsById =
+        [this](const QSet<quint64>& ids) {
+            const QVector<quint64> pending(ids.cbegin(), ids.cend());
+            for (quint64 id : pending) {
+                const int index = m_secondaryTabIds.indexOf(id);
+                if (index >= 0) {
+                    closeSecondaryTab(index);
+                }
+            }
+        };
+
+    QAction* close = menu.addAction(tr("关闭标签页"));
+    QAction* closeAll =
+        menu.addAction(tr("关闭所有标签页"));
+    QAction* closeOthers =
+        menu.addAction(tr("关闭其他标签页"));
+    QAction* closeLeft =
+        menu.addAction(tr("关闭左侧标签页"));
+    QAction* closeRight =
+        menu.addAction(tr("关闭右侧标签页"));
+    closeLeft->setEnabled(secondaryIndex > 0);
+    closeRight->setEnabled(
+        secondaryIndex + 1 < m_secondaryTabIds.size());
+    closeOthers->setEnabled(
+        m_secondaryTabIds.size() > 1);
+
+    QAction* moveBack =
+        menu.addAction(tr("移动到另一侧视图"));
+    moveBack->setObjectName(
+        QStringLiteral("TabMoveToOtherViewAction"));
+    moveBack->setEnabled(editable);
+
+    menu.addSeparator();
+    QAction* saveAs = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_save_edit_20_regular"), 16),
+        tr("另存为..."));
+    QAction* exportHtml = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_document_20_regular"), 16),
+        tr("导出 HTML..."));
+    QAction* exportPdf = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_print_20_regular"), 16),
+        tr("导出 PDF..."));
+    QAction* exportWord = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_document_20_regular"), 16),
+        tr("导出 Word..."));
+    saveAs->setObjectName(QStringLiteral("TabSaveAsAction"));
+    exportHtml->setObjectName(
+        QStringLiteral("TabExportHtmlAction"));
+    exportPdf->setObjectName(
+        QStringLiteral("TabExportPdfAction"));
+    exportWord->setObjectName(
+        QStringLiteral("TabExportWordAction"));
+    saveAs->setEnabled(editable);
+    exportHtml->setEnabled(editable);
+    exportPdf->setEnabled(editable);
+    exportWord->setEnabled(editable);
+
+    menu.addSeparator();
+    QAction* copyPath = menu.addAction(tr("复制路径"));
+    QAction* openPath = menu.addAction(tr("打开所在路径"));
+    copyPath->setEnabled(!path.isEmpty());
+    openPath->setEnabled(
+        !path.isEmpty() && QFileInfo::exists(path));
+
+    menu.addSeparator();
+    QAction* rename = menu.addAction(
+        themedIcon(
+            QStringLiteral("ic_fluent_rename_20_regular"), 16),
+        tr("重命名"));
+    rename->setObjectName(QStringLiteral("TabRenameFileAction"));
+    rename->setEnabled(
+        !path.isEmpty() && QFileInfo::exists(path));
+
+    menu.addSeparator();
+    QWidgetAction* deleteFile = addSecondaryDangerAction(
+        menu, tr("删除文件"),
+        QStringLiteral("TabDeleteFileAction"),
+        Nebula::Icons::icon(
+            QStringLiteral("ic_fluent_delete_20_regular"),
+            16, QColor(QStringLiteral("#F05B62"))));
+    deleteFile->setEnabled(
+        !path.isEmpty() && QFileInfo::exists(path));
+    deleteFile->defaultWidget()->setEnabled(
+        deleteFile->isEnabled());
+
+    connect(close, &QAction::triggered, this,
+            [this, secondaryIndex] {
+                closeSecondaryTab(secondaryIndex);
+            });
+    connect(closeAll, &QAction::triggered, this,
+            [this, closeTabsById] {
+                QSet<quint64> ids;
+                for (quint64 id : m_secondaryTabIds) {
+                    ids.insert(id);
+                }
+                closeTabsById(ids);
+            });
+    connect(closeOthers, &QAction::triggered, this,
+            [this, closeTabsById, tabId] {
+                QSet<quint64> ids;
+                for (quint64 id : m_secondaryTabIds) {
+                    if (id != tabId) {
+                        ids.insert(id);
+                    }
+                }
+                closeTabsById(ids);
+            });
+    connect(closeLeft, &QAction::triggered, this,
+            [this, closeTabsById, secondaryIndex] {
+                QSet<quint64> ids;
+                for (int index = 0;
+                     index < secondaryIndex
+                         && index < m_secondaryTabIds.size();
+                     ++index) {
+                    ids.insert(m_secondaryTabIds.at(index));
+                }
+                closeTabsById(ids);
+            });
+    connect(closeRight, &QAction::triggered, this,
+            [this, closeTabsById, secondaryIndex] {
+                QSet<quint64> ids;
+                for (int index = secondaryIndex + 1;
+                     index < m_secondaryTabIds.size(); ++index) {
+                    ids.insert(m_secondaryTabIds.at(index));
+                }
+                closeTabsById(ids);
+            });
+    connect(moveBack, &QAction::triggered, this,
+            [this, secondaryIndex] {
+                moveSecondaryTabToPrimaryView(secondaryIndex);
+            });
+    const auto activateSecondaryCommand =
+        [this, tabId] {
+            m_activeView = DocumentView::Secondary;
+            m_secondaryActiveTabId = tabId;
+        };
+    connect(saveAs, &QAction::triggered, this,
+            [this, activateSecondaryCommand] {
+                activateSecondaryCommand();
+                saveDocumentAs();
+                refreshSecondaryTabs(m_secondaryActiveTabId);
+            });
+    connect(exportHtml, &QAction::triggered, this,
+            [this, activateSecondaryCommand, exportHtml] {
+                Q_UNUSED(exportHtml)
+                activateSecondaryCommand();
+                MarkdownEditorWindow::exportHtml();
+            });
+    connect(exportPdf, &QAction::triggered, this,
+            [this, activateSecondaryCommand, exportPdf] {
+                Q_UNUSED(exportPdf)
+                activateSecondaryCommand();
+                MarkdownEditorWindow::exportPdf();
+            });
+    connect(exportWord, &QAction::triggered, this,
+            [this, activateSecondaryCommand, exportWord] {
+                Q_UNUSED(exportWord)
+                activateSecondaryCommand();
+                MarkdownEditorWindow::exportWord();
+            });
+    connect(copyPath, &QAction::triggered, this,
+            [path] {
+                QApplication::clipboard()->setText(
+                    QDir::toNativeSeparators(path));
+            });
+    connect(openPath, &QAction::triggered, this,
+            [this, path] {
+                openPathLocation(path);
+            });
+    connect(rename, &QAction::triggered, this,
+            [this, workspaceIndex] {
+                renameDocumentFile(workspaceIndex);
+            });
+    connect(deleteFile, &QAction::triggered, this,
+            [this, workspaceIndex] {
+                deleteDocumentFile(workspaceIndex);
+            });
+}
+
+void MarkdownEditorWindow::activateSecondaryTab(int visibleIndex)
+{
+    if (!m_secondaryTabs || !m_secondaryEditor
+        || visibleIndex < 0
+        || visibleIndex >= m_secondaryTabIds.size()) {
+        return;
+    }
+    if (m_secondarySelectionTranslationController) {
+        m_secondarySelectionTranslationController->dismiss();
+    }
+    const quint64 previousId = m_secondaryActiveTabId;
+    if (previousId != 0
+        && previousId != m_secondaryTabIds.at(visibleIndex)) {
+        const int previousIndex =
+            m_documentWorkspace->indexOfId(previousId);
+        if (previousIndex >= 0) {
+            if (DocumentTab* previous =
+                    m_documentWorkspace->at(previousIndex)) {
+                previous->cursorPosition =
+                    m_secondaryEditor->textCursor().position();
+                previous->scrollValue =
+                    m_secondaryEditor->verticalScrollBar()->value();
+            }
+        }
+    }
+    const quint64 tabId = m_secondaryTabIds.at(visibleIndex);
+    const int workspaceIndex =
+        m_documentWorkspace->indexOfId(tabId);
+    DocumentTab* tab = workspaceIndex >= 0
+        ? m_documentWorkspace->at(workspaceIndex) : nullptr;
+    if (!tab) {
+        return;
+    }
+    m_switchingSecondaryDocument = true;
+    m_secondaryActiveTabId = tabId;
+    m_secondaryEditor->setDocument(tab->document);
+    m_secondaryEditor->setReadOnly(
+        !DocumentTypes::isEditable(tab->type)
+        || tab->loading);
+    m_secondaryEditor->refreshZoom();
+    QTextCursor cursor(tab->document);
+    cursor.setPosition(qBound(
+        0, tab->cursorPosition,
+        qMax(0, tab->document->characterCount() - 1)));
+    m_secondaryEditor->setTextCursor(cursor);
+    m_secondaryEditor->verticalScrollBar()->setValue(
+        tab->scrollValue);
+    m_switchingSecondaryDocument = false;
+    m_secondaryPreviewStale = true;
+    m_secondaryRenderTimer->stop();
+    updateSecondaryLayout();
+    updateWindowTitle();
+    updateDocumentStatus();
+    refreshActiveViewInformationDocks();
+    if (isSecondaryPreviewVisible()) {
+        scheduleSecondaryPreview();
+    }
+}
+
+void MarkdownEditorWindow::setActiveDocumentView(DocumentView view)
+{
+    if (view == DocumentView::Secondary
+        && (!m_secondaryView
+            || !m_secondaryView->isVisible())) {
+        view = DocumentView::Primary;
+    }
+    const bool viewChanged = m_activeView != view;
+    m_activeView = view;
+    syncDevToolsActionState();
+    updateViewModeButtons();
+    updateWindowTitle();
+    updateDocumentStatus();
+    if (viewChanged) {
+        refreshActiveViewInformationDocks();
+    }
+}
+
+void MarkdownEditorWindow::moveTabToSecondaryView(int index)
+{
+    if (index < 0 || index >= m_documentWorkspace->count()) {
+        return;
+    }
+    DocumentTab* tab = m_documentWorkspace->at(index);
+    if (!tab || !DocumentTypes::isEditable(tab->type)) {
+        return;
+    }
+    if (m_secondaryTabIds.isEmpty()) {
+        m_secondaryLayoutMode =
+            m_layoutMode == LayoutMode::Live
+                ? LayoutMode::Split : m_layoutMode;
+    }
+    if (!m_secondaryTabIds.contains(tab->id)) {
+        m_secondaryTabIds.append(tab->id);
+    }
+    m_secondaryOnlyTabIds.insert(tab->id);
+
+    QVector<int> remainingPrimary;
+    for (int candidate = 0;
+         candidate < m_documentWorkspace->count();
+         ++candidate) {
+        DocumentTab* item =
+            m_documentWorkspace->at(candidate);
+        if (item && !m_secondaryOnlyTabIds.contains(item->id)) {
+            remainingPrimary.append(candidate);
+        }
+    }
+    if (index == m_documentWorkspace->currentIndex()) {
+        if (!remainingPrimary.isEmpty()) {
+            int next = remainingPrimary.first();
+            for (int candidate : remainingPrimary) {
+                if (candidate > index) {
+                    next = candidate;
+                    break;
+                }
+            }
+            activateDocumentTab(next);
+        } else {
+            m_splitter->hide();
+            m_switchingDocument = true;
+            m_editor->setDocument(
+                new QTextDocument(m_editor));
+            m_switchingDocument = false;
+            m_documentWorkspace->setCurrentIndex(-1);
+        }
+    }
+    refreshSecondaryTabs(tab->id);
+    m_documentTabsController->refreshTabs();
+    setActiveDocumentView(DocumentView::Secondary);
+    m_secondaryEditor->setFocus();
+    showStatusMessage(
+        tr("已将“%1”移动到右侧视图").arg(tab->title), 2200);
+}
+
+void MarkdownEditorWindow::moveSecondaryTabToPrimaryView(
+    int visibleIndex)
+{
+    if (visibleIndex < 0
+        || visibleIndex >= m_secondaryTabIds.size()) {
+        return;
+    }
+    const quint64 tabId = m_secondaryTabIds.takeAt(visibleIndex);
+    m_secondaryOnlyTabIds.remove(tabId);
+    refreshPrimaryTabMembership();
+    const int workspaceIndex =
+        m_documentWorkspace->indexOfId(tabId);
+    if (workspaceIndex >= 0) {
+        m_splitter->show();
+        activateDocumentTab(workspaceIndex);
+        m_documentTabsController->refreshTabs();
+        m_documentTabsController->selectTab(workspaceIndex);
+    }
+    refreshSecondaryTabs();
+    setActiveDocumentView(DocumentView::Primary);
+    m_editor->setFocus();
+}
+
+bool MarkdownEditorWindow::maybeSaveSecondaryTab(
+    int workspaceIndex)
+{
+    DocumentTab* tab = workspaceIndex >= 0
+        && workspaceIndex < m_documentWorkspace->count()
+        ? m_documentWorkspace->at(workspaceIndex) : nullptr;
+    if (!tab || !tab->dirty) {
+        return true;
+    }
+    const QMessageBox::StandardButton choice =
+        QMessageBox::warning(
+            this, tr("文档尚未保存"),
+            tr("要保存对“%1”的修改吗？").arg(tab->title),
+            QMessageBox::Save | QMessageBox::Discard
+                | QMessageBox::Cancel,
+            QMessageBox::Save);
+    if (choice == QMessageBox::Save) {
+        const quint64 previousId = m_secondaryActiveTabId;
+        const DocumentView previousView = m_activeView;
+        m_activeView = DocumentView::Secondary;
+        m_secondaryActiveTabId = tab->id;
+        const bool saved = saveDocument();
+        if (saved) {
+            refreshSecondaryTabs(tab->id);
+        } else {
+            m_secondaryActiveTabId = previousId;
+            m_activeView = previousView;
+        }
+        return saved;
+    }
+    return choice == QMessageBox::Discard;
+}
+
+void MarkdownEditorWindow::closeSecondaryTab(int visibleIndex)
+{
+    if (visibleIndex < 0
+        || visibleIndex >= m_secondaryTabIds.size()) {
+        return;
+    }
+    const quint64 tabId = m_secondaryTabIds.at(visibleIndex);
+    const int workspaceIndex =
+        m_documentWorkspace->indexOfId(tabId);
+    if (workspaceIndex < 0) {
+        refreshSecondaryTabs();
+        return;
+    }
+    if (!maybeSaveSecondaryTab(workspaceIndex)) {
+        return;
+    }
+    DocumentTab* tab = m_documentWorkspace->at(workspaceIndex);
+    m_secondaryTabIds.removeAt(visibleIndex);
+    m_secondaryOnlyTabIds.remove(tabId);
+    if (m_secondaryEditor->document() == tab->document) {
+        m_switchingSecondaryDocument = true;
+        m_secondaryEditor->setDocument(
+            new QTextDocument(m_secondaryEditor));
+        m_switchingSecondaryDocument = false;
+    }
+    m_documentWorkspace->removeAt(workspaceIndex);
+    m_documentTabsController->refreshTabs();
+    refreshSecondaryTabs();
+    if (m_documentWorkspace->isEmpty()) {
+        showEmptyWorkspace();
+        return;
+    }
+    updateWindowTitle();
+    updateDocumentStatus();
 }
 
 bool MarkdownEditorWindow::ensureLiveEditor()
@@ -2444,6 +3883,21 @@ void MarkdownEditorWindow::createStatusBar()
     };
 
     statusLayout->addWidget(createStatusButton(
+        m_viewActions->navigationBarAction(),
+        QStringLiteral("NavigationPaneToggleButton")));
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->notebooksNavAction(),
+        QStringLiteral("NotebookNavTitleButton")));
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->searchNavAction(),
+        QStringLiteral("SearchNavTitleButton")));
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->aiNavAction(),
+        QStringLiteral("AiNavTitleButton")));
+    statusLayout->addWidget(createStatusButton(
+        m_viewActions->relationshipGraphAction(),
+        QStringLiteral("RelationshipGraphTitleBarButton")));
+    statusLayout->addWidget(createStatusButton(
         m_viewActions->settingsAction(),
         QStringLiteral("StatusSettingsButton")));
 
@@ -2537,59 +3991,73 @@ void MarkdownEditorWindow::createStatusBar()
         Qt::AlignVCenter | Qt::AlignRight);
     statusBar()->addPermanentWidget(m_documentLabel);
 
-    auto* viewModeSwitcher = new QWidget(statusBar());
-    viewModeSwitcher->setObjectName(
-        QStringLiteral("ViewModeSwitcher"));
-    viewModeSwitcher->setFixedHeight(28);
-    viewModeSwitcher->setSizePolicy(
-        QSizePolicy::Fixed, QSizePolicy::Fixed);
-    auto* viewModeLayout = new QHBoxLayout(viewModeSwitcher);
-    viewModeLayout->setContentsMargins(2, 2, 2, 2);
-    viewModeLayout->setSpacing(2);
-    const auto addViewModeButton =
-        [this, viewModeSwitcher, viewModeLayout](
-            QAction* action,
-            const QString& iconName,
-            const QString& objectName) {
-            auto* button = new QToolButton(viewModeSwitcher);
+    auto* statusRightActionBar = new QWidget(statusBar());
+    statusRightActionBar->setObjectName(
+        QStringLiteral("StatusRightActionBar"));
+    statusRightActionBar->setSizePolicy(
+        QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto* statusRightLayout =
+        new QHBoxLayout(statusRightActionBar);
+    statusRightLayout->setContentsMargins(0, 0, 0, 0);
+    statusRightLayout->setSpacing(1);
+    auto createPermanentStatusButton =
+        [statusRightActionBar, statusRightLayout](
+            QAction* action, const QString& objectName) {
+            auto* button = new QToolButton(statusRightActionBar);
+            button->setDefaultAction(action);
             button->setObjectName(objectName);
-            button->setProperty("viewModeButton", true);
-            button->setProperty("viewModeIcon", iconName);
-            button->setCheckable(true);
-            button->setAutoExclusive(true);
             button->setAutoRaise(true);
-            button->setFixedSize(30, 24);
-            button->setIconSize(QSize(17, 17));
-            button->setToolButtonStyle(
-                Qt::ToolButtonIconOnly);
-            connect(button, &QToolButton::clicked,
-                    this, [this, action] {
-                        action->trigger();
-                        updateViewModeButtons();
-                    });
-            connect(action, &QAction::changed,
-                    this, &MarkdownEditorWindow::updateViewModeButtons);
-            m_viewModeButtons.append(button);
-            viewModeLayout->addWidget(button);
+            button->setFixedSize(26, 26);
+            button->setIconSize(QSize(16, 16));
+            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            statusRightLayout->addWidget(button);
+            return button;
         };
-    addViewModeButton(
-        m_viewActions->editModeAction(),
-        QStringLiteral("ic_fluent_edit_20_regular"),
-        QStringLiteral("EditModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->previewModeAction(),
-        QStringLiteral("ic_fluent_eye_20_regular"),
-        QStringLiteral("PreviewModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->splitModeAction(),
-        QStringLiteral("ic_fluent_layout_column_two_20_regular"),
-        QStringLiteral("SplitModeToolbarButton"));
-    addViewModeButton(
-        m_viewActions->liveModeAction(),
-        QStringLiteral("ic_fluent_window_edit_20_regular"),
-        QStringLiteral("LiveModeToolbarButton"));
-    updateViewModeButtons();
-    statusBar()->addPermanentWidget(viewModeSwitcher);
+    createPermanentStatusButton(
+        m_viewActions->openDocumentsAction(),
+        QStringLiteral("OpenDocumentsTitleBarButton"));
+
+    m_backlinksButton = new QToolButton(statusRightActionBar);
+    m_backlinksButton->setObjectName(
+        QStringLiteral("BacklinksTitleButton"));
+    m_backlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_import_20_regular"), 16));
+    m_backlinksButton->setIconSize(QSize(16, 16));
+    m_backlinksButton->setFixedSize(26, 26);
+    m_backlinksButton->setAutoRaise(true);
+    m_backlinksButton->setCheckable(true);
+    m_backlinksButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_backlinksButton->setToolTip(tr("显示引用当前文档的反链"));
+    m_backlinksButton->setAccessibleName(tr("显示反链停靠窗"));
+    connect(m_backlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showBacklinksDock);
+    statusRightLayout->addWidget(m_backlinksButton);
+
+    m_outlinksButton = new QToolButton(statusRightActionBar);
+    m_outlinksButton->setObjectName(
+        QStringLiteral("OutlinksTitleButton"));
+    m_outlinksButton->setIcon(themedIcon(
+        QStringLiteral("ic_fluent_arrow_export_20_regular"), 16));
+    m_outlinksButton->setIconSize(QSize(16, 16));
+    m_outlinksButton->setFixedSize(26, 26);
+    m_outlinksButton->setAutoRaise(true);
+    m_outlinksButton->setCheckable(true);
+    m_outlinksButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_outlinksButton->setToolTip(
+        tr("显示当前文档指向的其他笔记"));
+    m_outlinksButton->setAccessibleName(tr("显示出链停靠窗"));
+    connect(m_outlinksButton, &QToolButton::toggled,
+            this, &MarkdownEditorWindow::showOutlinksDock);
+    statusRightLayout->addWidget(m_outlinksButton);
+
+    m_outlineStatusButton = createPermanentStatusButton(
+        m_viewActions->outlineNavAction(),
+        QStringLiteral("OutlineTitleBarButton"));
+    createPermanentStatusButton(
+        m_viewActions->rightDockAction(),
+        QStringLiteral("RightDockTitleBarButton"));
+    statusBar()->addPermanentWidget(statusRightActionBar);
+
     refreshUpdateButton();
 }
 
@@ -2960,6 +4428,24 @@ void MarkdownEditorWindow::setupDocumentTabs()
     updateFormattingToolBarVisibility();
 }
 
+void MarkdownEditorWindow::scheduleDocumentTabAlignmentUpdate()
+{
+    QTimer::singleShot(
+        0, this,
+        &MarkdownEditorWindow::updateDocumentTabAlignment);
+    if (!m_documentTabAlignmentTimer) {
+        m_documentTabAlignmentTimer = new QTimer(this);
+        m_documentTabAlignmentTimer->setSingleShot(true);
+        m_documentTabAlignmentTimer->setInterval(80);
+        connect(
+            m_documentTabAlignmentTimer,
+            &QTimer::timeout,
+            this,
+            &MarkdownEditorWindow::updateDocumentTabAlignment);
+    }
+    m_documentTabAlignmentTimer->start();
+}
+
 void MarkdownEditorWindow::updateDocumentTabAlignment()
 {
     if (!m_documentTabsLeftSpacer
@@ -3010,10 +4496,59 @@ void MarkdownEditorWindow::updateDocumentTabAlignment()
     const int toolbarRight =
         m_mainToolBar->mapTo(
             this, QPoint(m_mainToolBar->width() - 1, 0)).x();
+    const int toolbarLeft =
+        m_mainToolBar->mapTo(this, QPoint(0, 0)).x();
     constexpr int kTabControlGap = 12;
+    const bool secondaryVisible =
+        m_secondaryView && m_secondaryView->isVisible()
+        && m_secondaryTabStrip
+        && m_secondaryTabStrip->isVisible();
+    int primaryRightBoundary =
+        toolbarRight - fixedRightWidth - kTabControlGap;
+    if (secondaryVisible) {
+        const int leftPaneRight = m_splitter->mapTo(
+            this, QPoint(m_splitter->width() - 1, 0)).x();
+        primaryRightBoundary = qMin(
+            primaryRightBoundary,
+            leftPaneRight - kTabControlGap);
+        const int rightPaneLeft = m_secondaryView->mapTo(
+            this, QPoint(0, 0)).x();
+        const int rightPaneRight = m_secondaryView->mapTo(
+            this, QPoint(m_secondaryView->width() - 1, 0)).x();
+        const int secondaryLeft = qMax(
+            toolbarLeft + 2, rightPaneLeft);
+        const int secondaryRight = qMin(
+            rightPaneRight,
+            toolbarRight - fixedRightWidth - kTabControlGap);
+        const int secondaryWidth =
+            qMax(0, secondaryRight - secondaryLeft);
+        m_secondaryTabStrip->setGeometry(
+            secondaryLeft,
+            0,
+            secondaryWidth,
+            m_mainToolBar->height());
+        if (m_secondaryTabAvailableWidth
+            != secondaryWidth) {
+            m_secondaryTabAvailableWidth =
+                secondaryWidth;
+            rebuildSecondaryTabBar(
+                m_secondaryActiveTabId);
+        }
+        m_secondaryTabStrip->raise();
+        if (m_documentViewTitleBarSeparator) {
+            m_documentViewTitleBarSeparator->setGeometry(
+                qMax(toolbarLeft, rightPaneLeft - 1),
+                0,
+                1,
+                m_mainToolBar->height());
+            m_documentViewTitleBarSeparator->show();
+            m_documentViewTitleBarSeparator->raise();
+        }
+    } else if (m_documentViewTitleBarSeparator) {
+        m_documentViewTitleBarSeparator->hide();
+    }
     m_documentTabsController->setAvailableWidth(
-        qMax(0, toolbarRight - tabStart
-                     - fixedRightWidth - kTabControlGap));
+        qMax(0, primaryRightBoundary - tabStart));
     if (QWidget* extensionButton =
             m_mainToolBar->findChild<QWidget*>(
                 QStringLiteral("qt_toolbar_ext_button"));
@@ -3284,7 +4819,7 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                 }
                 const int tabIndex =
                     m_documentWorkspace->indexOfDocument(document);
-                if (tabIndex < 0 || tabIndex != m_documentWorkspace->currentIndex()) {
+                if (tabIndex < 0) {
                     return;
                 }
                 DocumentTab* tab = m_documentWorkspace->at(tabIndex);
@@ -3292,10 +4827,32 @@ void MarkdownEditorWindow::connectDocumentDirtyTracking(
                     || !DocumentTypes::isEditable(tab->type)) {
                     return;
                 }
-                m_documentWorkspace->setCurrentDirty(true);
-                tab->filePath = m_documentWorkspace->currentFilePath();
+                if (tabIndex == m_documentWorkspace->currentIndex()) {
+                    m_documentWorkspace->setCurrentDirty(true);
+                    tab->filePath =
+                        m_documentWorkspace->currentFilePath();
+                }
                 tab->dirty = true;
                 m_documentTabsController->updateTab(tabIndex);
+                const int secondaryIndex =
+                    secondaryTabIndexForId(tab->id);
+                const int visibleSecondaryIndex =
+                    m_secondaryVisibleTabIds.indexOf(tab->id);
+                if (secondaryIndex >= 0
+                    && visibleSecondaryIndex >= 0
+                    && m_secondaryTabs) {
+                    const QString title = tab->title.isEmpty()
+                        ? tr("未命名.md") : tab->title;
+                    m_secondaryTabs->setTabText(
+                        visibleSecondaryIndex,
+                        title + QStringLiteral(" *"));
+                    DocumentTabsController::updateTabCloseButton(
+                        qobject_cast<QToolButton*>(
+                            m_secondaryTabs->tabButton(
+                                visibleSecondaryIndex,
+                                QTabBar::RightSide)),
+                        true);
+                }
                 updateWindowTitle();
             });
 }
@@ -3378,6 +4935,7 @@ void MarkdownEditorWindow::activateDocumentTab(int index)
     if (!tab) {
         return;
     }
+    setActiveDocumentView(DocumentView::Primary);
     if (m_selectionTranslationController) {
         m_selectionTranslationController->dismiss();
     }
@@ -3700,6 +5258,7 @@ void MarkdownEditorWindow::updateToolbarDocumentName()
     }
     const DocumentTab* tab =
         m_documentWorkspace
+        && m_documentWorkspace->currentIndex() >= 0
         ? m_documentWorkspace->at(
               m_documentWorkspace->currentIndex())
         : nullptr;
@@ -3749,6 +5308,20 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
     if (markdownTab && !maybeSave()) {
         return;
     }
+    if (m_secondaryTabIds.contains(closingId)) {
+        m_secondaryTabIds.removeAll(closingId);
+        m_secondaryOnlyTabIds.remove(closingId);
+        if (m_secondaryEditor
+            && m_secondaryEditor->document()
+                == m_documentWorkspace->at(index)->document) {
+            m_switchingSecondaryDocument = true;
+            m_secondaryEditor->setDocument(
+                new QTextDocument(m_secondaryEditor));
+            m_switchingSecondaryDocument = false;
+            m_secondaryActiveTabId = 0;
+        }
+        refreshSecondaryTabs();
+    }
 
     if (m_documentWorkspace->count() == 1) {
         m_previewCoordinator->pauseVideo();
@@ -3757,9 +5330,39 @@ void MarkdownEditorWindow::closeDocumentTab(int index)
         return;
     }
 
-    const int nextIndex =
-        index + 1 < m_documentWorkspace->count() ? index + 1 : index - 1;
-    activateDocumentTab(nextIndex);
+    int nextIndex = -1;
+    for (int candidate = index + 1;
+         candidate < m_documentWorkspace->count();
+         ++candidate) {
+        const DocumentTab* item =
+            m_documentWorkspace->at(candidate);
+        if (item
+            && !m_secondaryOnlyTabIds.contains(item->id)) {
+            nextIndex = candidate;
+            break;
+        }
+    }
+    if (nextIndex < 0) {
+        for (int candidate = index - 1;
+             candidate >= 0; --candidate) {
+            const DocumentTab* item =
+                m_documentWorkspace->at(candidate);
+            if (item
+                && !m_secondaryOnlyTabIds.contains(item->id)) {
+                nextIndex = candidate;
+                break;
+            }
+        }
+    }
+    if (nextIndex >= 0) {
+        activateDocumentTab(nextIndex);
+    } else {
+        m_switchingDocument = true;
+        m_editor->setDocument(
+            new QTextDocument(m_editor));
+        m_switchingDocument = false;
+        m_documentWorkspace->setCurrentIndex(-1);
+    }
     m_documentWorkspace->removeAt(index);
     if (WebExtensionPage* page =
             m_extensionPages.take(closingId)) {
@@ -3856,6 +5459,18 @@ void MarkdownEditorWindow::saveSession(bool persistUnsavedChanges)
         DesignThemeManager::instance()->currentThemeId();
     session.windowState = saveState(4);
     session.windowGeometry = saveGeometry();
+    if (m_documentViewSplitter) {
+        session.documentViewSplitterState =
+            m_documentViewSplitter->saveState();
+    }
+    if (m_secondarySurfaceSplitter) {
+        session.secondarySurfaceSplitterState =
+            m_secondarySurfaceSplitter->saveState();
+    }
+    session.secondaryLayoutMode =
+        static_cast<int>(m_secondaryLayoutMode);
+    QVector<int> workspaceToSession(
+        m_documentWorkspace->count(), -1);
     // When closing without saving, file-backed tabs restore from disk and
     // dirty untitled tabs are dropped from the persisted session.
     for (int index = 0; index < m_documentWorkspace->count(); ++index) {
@@ -3867,8 +5482,11 @@ void MarkdownEditorWindow::saveSession(bool persistUnsavedChanges)
             && tab->dirty && tab->filePath.isEmpty()) {
             continue;
         }
+        const int sessionIndex =
+            session.tabs.size();
+        workspaceToSession[index] = sessionIndex;
         if (index == m_documentWorkspace->currentIndex()) {
-            session.activeTab = session.tabs.size();
+            session.activeTab = sessionIndex;
         }
         DocumentSessionTab savedTab;
         savedTab.type = DocumentTypes::id(tab->type);
@@ -3892,6 +5510,42 @@ void MarkdownEditorWindow::saveSession(bool persistUnsavedChanges)
             persistUnsavedChanges && tab->dirty;
         session.tabs.append(savedTab);
     }
+    for (quint64 tabId : m_secondaryTabIds) {
+        const int workspaceIndex =
+            m_documentWorkspace->indexOfId(tabId);
+        if (workspaceIndex < 0
+            || workspaceIndex >= workspaceToSession.size()) {
+            continue;
+        }
+        const int sessionIndex =
+            workspaceToSession.at(workspaceIndex);
+        if (sessionIndex >= 0
+            && !session.secondaryOrder.contains(
+                sessionIndex)) {
+            session.secondaryOrder.append(sessionIndex);
+        }
+    }
+    if (!session.secondaryOrder.isEmpty()) {
+        const int activeSecondaryWorkspaceIndex =
+            m_documentWorkspace->indexOfId(
+                m_secondaryActiveTabId);
+        const int activeSecondarySessionIndex =
+            activeSecondaryWorkspaceIndex >= 0
+                && activeSecondaryWorkspaceIndex
+                    < workspaceToSession.size()
+            ? workspaceToSession.at(
+                  activeSecondaryWorkspaceIndex)
+            : -1;
+        session.secondaryActiveTab =
+            session.secondaryOrder.contains(
+                activeSecondarySessionIndex)
+                ? activeSecondarySessionIndex
+                : session.secondaryOrder.first();
+    }
+    session.activeView =
+        m_activeView == DocumentView::Secondary
+            && !session.secondaryOrder.isEmpty()
+        ? 1 : 0;
 
     QString error;
     if (!m_sessionStore.save(session, &error) && !error.isEmpty()) {
@@ -3924,9 +5578,15 @@ bool MarkdownEditorWindow::restoreSession()
     }
 
     clearDocumentTabs();
+    QVector<int> restoredIndexBySessionIndex(
+        session.tabs.size(), -1);
     {
         const QSignalBlocker blocker(m_documentTabsController->tabBar());
-        for (const DocumentSessionTab& savedTab : session.tabs) {
+        for (int savedIndex = 0;
+             savedIndex < session.tabs.size();
+             ++savedIndex) {
+            const DocumentSessionTab& savedTab =
+                session.tabs.at(savedIndex);
             const bool aiConversation =
                 savedTab.type == QStringLiteral("ai");
             const DocumentTabType restoredType = aiConversation
@@ -3937,6 +5597,8 @@ bool MarkdownEditorWindow::restoreSession()
             if (restoredType == DocumentTabType::OfficeDocument) {
                 const int restoredIndex =
                     openOfficeDocument(savedTab.filePath);
+                restoredIndexBySessionIndex[savedIndex] =
+                    restoredIndex;
                 if (restoredIndex >= 0
                     && !savedTab.title.isEmpty()) {
                     DocumentTab* restored =
@@ -3972,6 +5634,8 @@ bool MarkdownEditorWindow::restoreSession()
                 const int restoredIndex =
                     openPluginDocument(
                         pluginId, savedTab.filePath);
+                restoredIndexBySessionIndex[savedIndex] =
+                    restoredIndex;
                 if (restoredIndex >= 0
                     && !savedTab.title.isEmpty()) {
                     DocumentTab* restored =
@@ -3985,6 +5649,8 @@ bool MarkdownEditorWindow::restoreSession()
             if (restoredType == DocumentTabType::WebExtension) {
                 const int restoredIndex =
                     openWebExtension(savedTab.extensionId);
+                restoredIndexBySessionIndex[savedIndex] =
+                    restoredIndex;
                 if (restoredIndex >= 0
                     && !savedTab.title.isEmpty()) {
                     DocumentTab* restored =
@@ -4047,6 +5713,8 @@ bool MarkdownEditorWindow::restoreSession()
                 restoredType,
                 aiConversation ? conversationId : QString(),
                 chunkedLoad);
+            restoredIndexBySessionIndex[savedIndex] =
+                index;
             DocumentTab* tab = m_documentWorkspace->at(index);
             tab->savedContent = savedContent;
             tab->dirty = dirty;
@@ -4067,6 +5735,31 @@ bool MarkdownEditorWindow::restoreSession()
 
         }
     }
+
+    m_secondaryTabIds.clear();
+    m_secondaryOnlyTabIds.clear();
+    for (int sessionIndex : session.secondaryOrder) {
+        if (sessionIndex < 0
+            || sessionIndex
+                >= restoredIndexBySessionIndex.size()) {
+            continue;
+        }
+        const int workspaceIndex =
+            restoredIndexBySessionIndex.at(
+                sessionIndex);
+        if (workspaceIndex < 0
+            || workspaceIndex
+                >= m_documentWorkspace->count()) {
+            continue;
+        }
+        const DocumentTab* tab =
+            m_documentWorkspace->at(workspaceIndex);
+        if (tab && !m_secondaryTabIds.contains(tab->id)) {
+            m_secondaryTabIds.append(tab->id);
+            m_secondaryOnlyTabIds.insert(tab->id);
+        }
+    }
+    refreshPrimaryTabMembership();
 
     const QString& sessionTheme = session.themeId;
     if (!sessionTheme.isEmpty()
@@ -4098,12 +5791,71 @@ bool MarkdownEditorWindow::restoreSession()
         0, session.layoutMode,
         static_cast<int>(LayoutMode::Live));
     applyLayoutMode(static_cast<LayoutMode>(layoutMode));
+    if (!m_secondaryTabIds.isEmpty()) {
+        m_secondaryLayoutMode =
+            static_cast<LayoutMode>(qBound(
+                0, session.secondaryLayoutMode,
+                static_cast<int>(LayoutMode::Live)));
+        quint64 activeSecondaryId =
+            m_secondaryTabIds.first();
+        if (session.secondaryActiveTab >= 0
+            && session.secondaryActiveTab
+                < restoredIndexBySessionIndex.size()) {
+            const int workspaceIndex =
+                restoredIndexBySessionIndex.at(
+                    session.secondaryActiveTab);
+            const DocumentTab* activeSecondary =
+                workspaceIndex >= 0
+                ? m_documentWorkspace->at(workspaceIndex)
+                : nullptr;
+            if (activeSecondary
+                && m_secondaryTabIds.contains(
+                    activeSecondary->id)) {
+                activeSecondaryId =
+                    activeSecondary->id;
+            }
+        }
+        m_secondaryActiveTabId =
+            activeSecondaryId;
+        refreshSecondaryTabs(activeSecondaryId);
+        applySecondaryLayoutMode(
+            m_secondaryLayoutMode);
+        if (!session.documentViewSplitterState.isEmpty()
+            && m_documentViewSplitter) {
+            m_documentViewSplitter->restoreState(
+                session.documentViewSplitterState);
+        }
+        if (!session.secondarySurfaceSplitterState.isEmpty()
+            && m_secondarySurfaceSplitter) {
+            m_secondarySurfaceSplitter->restoreState(
+                session.secondarySurfaceSplitterState);
+        }
+        if (session.activeView == 1) {
+            setActiveDocumentView(
+                DocumentView::Secondary);
+        }
+    }
     return true;
 }
 
 void MarkdownEditorWindow::clearDocumentTabs()
 {
     resetTabHistory();
+    m_secondaryTabIds.clear();
+    m_secondaryOnlyTabIds.clear();
+    m_secondaryActiveTabId = 0;
+    if (m_secondaryEditor) {
+        m_switchingSecondaryDocument = true;
+        QTextDocument* blankSecondary =
+            new QTextDocument(m_secondaryEditor);
+        blankSecondary->setDocumentLayout(
+            new QPlainTextDocumentLayout(blankSecondary));
+        m_secondaryEditor->setDocument(blankSecondary);
+        m_switchingSecondaryDocument = false;
+    }
+    if (m_secondaryView) {
+        m_secondaryView->hide();
+    }
     for (WebExtensionPage* page : m_extensionPages) {
         if (page) {
             page->hide();
@@ -4125,6 +5877,8 @@ void MarkdownEditorWindow::clearDocumentTabs()
     m_documentWorkspace->clear();
     m_documentWorkspace->setCurrentIndex(-1);
     m_documentTabsController->refreshTabs();
+    refreshPrimaryTabMembership();
+    setActiveDocumentView(DocumentView::Primary);
     m_switchingDocument = false;
 }
 
@@ -4151,6 +5905,12 @@ void MarkdownEditorWindow::refreshThemeChoices()
     }
     if (m_moreOptionsButton) {
         m_moreOptionsButton->setIcon(themedIcon(
+            QStringLiteral(
+                "ic_fluent_more_vertical_20_regular"),
+            16));
+    }
+    if (m_secondaryMoreOptionsButton) {
+        m_secondaryMoreOptionsButton->setIcon(themedIcon(
             QStringLiteral(
                 "ic_fluent_more_vertical_20_regular"),
             16));
@@ -4273,6 +6033,22 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
     if (!activeTab) {
         if (m_splitter) {
             m_splitter->hide();
+        }
+        if (m_secondaryView
+            && m_secondaryView->isVisible()) {
+            if (m_emptyWorkspacePage) {
+                m_emptyWorkspacePage->hide();
+            }
+            if (m_settingsPage) {
+                m_settingsPage->hide();
+            }
+            if (m_relationshipGraphPage) {
+                m_relationshipGraphPage->setVisible(false);
+            }
+            if (m_aiExtensionsPage) {
+                m_aiExtensionsPage->hide();
+            }
+            return;
         }
         if (m_settingsPage) {
             m_settingsPage->hide();
@@ -4467,6 +6243,12 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
 
 void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
 {
+    if (m_activeView == DocumentView::Secondary
+        && m_secondaryView
+        && m_secondaryView->isVisible()) {
+        applySecondaryLayoutMode(mode);
+        return;
+    }
     bool liveSizeFallback = false;
     if (mode == LayoutMode::Live
         && m_documentWorkspace
@@ -4597,6 +6379,215 @@ void MarkdownEditorWindow::applyLayoutMode(LayoutMode mode)
     }
 }
 
+void MarkdownEditorWindow::applySecondaryLayoutMode(LayoutMode mode)
+{
+    if (mode == LayoutMode::Live) {
+        mode = LayoutMode::Split;
+    }
+    if (m_secondarySelectionTranslationController
+        && mode == LayoutMode::Preview) {
+        m_secondarySelectionTranslationController->dismiss();
+    }
+    m_secondaryLayoutMode = mode;
+    m_secondaryPreviewStale = true;
+    updateSecondaryLayout();
+    updateViewModeButtons();
+    if (isSecondaryPreviewVisible()) {
+        scheduleSecondaryPreview();
+    } else if (m_secondaryRenderTimer) {
+        m_secondaryRenderTimer->stop();
+    }
+}
+
+void MarkdownEditorWindow::updateSecondaryLayout()
+{
+    if (!m_secondaryEditorPane || !m_secondaryPreviewPane
+        || !m_secondarySurfaceSplitter) {
+        return;
+    }
+    const int workspaceIndex = m_secondaryActiveTabId != 0
+        ? m_documentWorkspace->indexOfId(
+              m_secondaryActiveTabId) : -1;
+    const DocumentTab* tab = workspaceIndex >= 0
+        ? m_documentWorkspace->at(workspaceIndex) : nullptr;
+    const bool readOnly =
+        tab && DocumentTypes::isReadOnlyFile(tab->type);
+    const bool showEditor =
+        !readOnly
+        && (m_secondaryLayoutMode == LayoutMode::Edit
+            || m_secondaryLayoutMode == LayoutMode::Split);
+    const bool showPreview =
+        readOnly
+        || m_secondaryLayoutMode == LayoutMode::Preview
+        || m_secondaryLayoutMode == LayoutMode::Split;
+    m_secondaryEditorPane->setVisible(showEditor);
+    m_secondaryPreviewPane->setVisible(showPreview);
+    if (m_secondaryLayoutMode == LayoutMode::Split) {
+        m_secondarySurfaceSplitter->setSizes({320, 400});
+    } else if (showEditor) {
+        m_secondarySurfaceSplitter->setSizes({1, 0});
+    } else if (showPreview) {
+        m_secondarySurfaceSplitter->setSizes({0, 1});
+    }
+    const int secondaryIndex =
+        m_secondaryTabIds.indexOf(m_secondaryActiveTabId);
+    if (m_secondaryPreviousTabButton) {
+        m_secondaryPreviousTabButton->setEnabled(
+            secondaryIndex > 0);
+    }
+    if (m_secondaryNextTabButton) {
+        m_secondaryNextTabButton->setEnabled(
+            secondaryIndex >= 0
+            && secondaryIndex + 1
+                < m_secondaryTabIds.size());
+    }
+    if (m_secondaryToolbarDocumentLabel && tab) {
+        const QString title = tab->title.isEmpty()
+            ? tr("未命名.md") : tab->title;
+        const QString display = tab->dirty
+            ? title + QStringLiteral(" *") : title;
+        m_secondaryToolbarDocumentLabel->setText(
+            m_secondaryToolbarDocumentLabel->fontMetrics()
+                .elidedText(display, Qt::ElideMiddle, 240));
+        m_secondaryToolbarDocumentLabel->setToolTip(
+            tab->filePath.isEmpty()
+                ? display
+                : QDir::toNativeSeparators(tab->filePath));
+    }
+}
+
+bool MarkdownEditorWindow::isSecondaryPreviewVisible() const
+{
+    return m_secondaryView && m_secondaryView->isVisible()
+        && m_secondaryPreviewPane
+        && !m_secondaryPreviewPane->isHidden();
+}
+
+void MarkdownEditorWindow::scheduleSecondaryPreview()
+{
+    m_secondaryPreviewStale = true;
+    if (m_secondaryRenderTimer
+        && isSecondaryPreviewVisible()) {
+        m_secondaryRenderTimer->start();
+    }
+}
+
+void MarkdownEditorWindow::renderSecondaryPreview()
+{
+    if (m_secondaryRenderTimer) {
+        m_secondaryRenderTimer->stop();
+    }
+    if (!m_secondaryPreviewCoordinator
+        || !isSecondaryPreviewVisible()) {
+        m_secondaryPreviewStale = true;
+        return;
+    }
+    const int index = m_secondaryActiveTabId != 0
+        ? m_documentWorkspace->indexOfId(
+              m_secondaryActiveTabId) : -1;
+    const DocumentTab* tab = index >= 0
+        ? m_documentWorkspace->at(index) : nullptr;
+    if (!tab || !tab->document) {
+        m_secondaryPreviewStale = true;
+        return;
+    }
+    const QString source = tab->document->toPlainText();
+    const PreviewStyle style =
+        PreviewThemeStyle::load(m_darkTheme);
+    qreal ratio = 0.0;
+    if (m_secondaryPreviewCoordinator->widget()) {
+        ratio = m_secondaryPreviewCoordinator->scrollRatio();
+    }
+    if (DocumentTypes::isStructuredSource(tab->type)) {
+        const StructuredSourceAnalysis analysis =
+            StructuredSourceFormatter::analyze(
+                tab->type, source);
+        m_secondaryPreviewCoordinator->renderStructuredSource(
+            analysis.preview,
+            DocumentTypes::isJson(tab->type)
+                ? QStringLiteral("json")
+                : QStringLiteral("xml"),
+            analysis.diagnostic, analysis.valid, style);
+    } else if (tab->type == DocumentTabType::Pdf) {
+        m_secondaryPreviewCoordinator->renderPdf(
+            QUrl::fromLocalFile(tab->filePath), style);
+    } else if (tab->type == DocumentTabType::Image) {
+        m_secondaryPreviewCoordinator->renderImage(
+            QUrl::fromLocalFile(tab->filePath),
+            QFileInfo(tab->filePath).fileName(), style);
+    } else if (tab->type == DocumentTabType::Video) {
+        m_secondaryPreviewCoordinator->renderVideo(
+            QUrl::fromLocalFile(tab->filePath),
+            QFileInfo(tab->filePath).fileName(), style);
+    } else {
+        PreviewContentType type = PreviewContentType::Markdown;
+        if (tab->type == DocumentTabType::Html) {
+            type = PreviewContentType::Html;
+        } else if (tab->type == DocumentTabType::Text) {
+            type = PreviewContentType::Text;
+        }
+        const QString previewSource =
+            type == PreviewContentType::Markdown
+            ? Nebula::RelationshipGraph::WikiLink::
+                  renderAsMarkdownLinks(source)
+            : source;
+        m_secondaryPreviewCoordinator->render(
+            previewSource, renderOptions(), style, ratio, type);
+    }
+    m_secondaryPreviewStale = false;
+}
+
+void MarkdownEditorWindow::updateSecondaryViewModeButtons()
+{
+    if (m_secondaryViewModeButtons.isEmpty()) {
+        return;
+    }
+    const QVector<LayoutMode> modes = {
+        LayoutMode::Edit, LayoutMode::Preview,
+        LayoutMode::Split, LayoutMode::Live
+    };
+    const QColor selectedColor = themeColor(
+        QStringLiteral("appAccent"), "#7C5CFC");
+    const QColor idleColor = themeColor(
+        QStringLiteral("appTextMuted"), "#9AA7B8");
+    for (int index = 0;
+         index < m_secondaryViewModeButtons.size()
+             && index < modes.size();
+         ++index) {
+        QToolButton* button =
+            m_secondaryViewModeButtons.at(index);
+        const bool selected =
+            modes.at(index) == m_secondaryLayoutMode;
+        button->setChecked(selected);
+        button->setIcon(Nebula::Icons::icon(
+            button->property("viewModeIcon").toString(),
+            17, selected ? selectedColor : idleColor));
+    }
+}
+
+void MarkdownEditorWindow::activateRelativeSecondaryTab(
+    int offset)
+{
+    if (!m_secondaryTabs
+        || m_secondaryTabIds.size() <= 1) {
+        return;
+    }
+    const int current = m_secondaryTabIds.indexOf(
+        m_secondaryActiveTabId);
+    if (current < 0) {
+        return;
+    }
+    const int next = qBound(
+        0, current + offset,
+        m_secondaryTabIds.size() - 1);
+    if (next != current) {
+        const quint64 id = m_secondaryTabIds.at(next);
+        activateSecondaryTab(next);
+        rebuildSecondaryTabBar(id);
+        setActiveDocumentView(DocumentView::Secondary);
+    }
+}
+
 void MarkdownEditorWindow::applyTheme(bool renderContent)
 {
     const EditorThemeStyle style = EditorThemeStyle::load();
@@ -4632,6 +6623,18 @@ void MarkdownEditorWindow::applyTheme(bool renderContent)
         editorFont.pointSizeF()
         * ContentZoom::kDefaultFactor);
     m_editor->setBaseFont(editorFont);
+    if (m_secondaryEditor) {
+        m_secondaryEditor->setBaseFont(editorFont);
+        m_secondaryEditor->setThemeColors(
+            style.hover.alpha() == 0 ? style.raised : style.hover,
+            style.muted,
+            style.accent);
+        m_secondaryEditor->viewport()->setAttribute(
+            Qt::WA_TranslucentBackground,
+            hasBackgroundImage);
+        m_secondaryEditor->viewport()->setAutoFillBackground(
+            !hasBackgroundImage);
+    }
     if (m_highlighter) {
         m_highlighter->setThemePalette(
             style.text, style.accent, style.muted, style.codeText,
@@ -4657,6 +6660,10 @@ void MarkdownEditorWindow::applyTheme(bool renderContent)
     m_windowChrome->setDarkTheme(m_darkTheme);
     m_previewCoordinator->applyStyle(
         PreviewThemeStyle::load(m_darkTheme));
+    if (m_secondaryPreviewCoordinator) {
+        m_secondaryPreviewCoordinator->applyStyle(
+            PreviewThemeStyle::load(m_darkTheme));
+    }
     if (m_liveEditor) {
         m_liveEditor->setTheme(style.liveEditorTheme());
     }
@@ -4679,6 +6686,9 @@ void MarkdownEditorWindow::applyTheme(bool renderContent)
         } else {
             showLargeDocumentPreviewHint();
         }
+    }
+    if (renderContent && isSecondaryPreviewVisible()) {
+        scheduleSecondaryPreview();
     }
 }
 
@@ -4748,11 +6758,27 @@ void MarkdownEditorWindow::refreshActionIcons()
         refreshNotebookTree();
     }
     m_documentTabsController->refreshIcons();
+    if (m_secondaryTabs) {
+        DocumentTabsController::refreshTabBarTheme(
+            m_secondaryTabs);
+        rebuildSecondaryTabBar(m_secondaryActiveTabId);
+    }
+    if (m_secondaryTabsOverflowButton) {
+        m_secondaryTabsOverflowButton->setIcon(themedIcon(
+            QStringLiteral(
+                "ic_fluent_chevron_down_20_regular"), 14));
+    }
+    if (m_secondaryMoreOptionsButton) {
+        m_secondaryMoreOptionsButton->setIcon(themedIcon(
+            QStringLiteral(
+                "ic_fluent_more_vertical_20_regular"), 16));
+    }
     m_documentTabsController->refreshOpenDocuments();
 }
 
 void MarkdownEditorWindow::updateViewModeButtons()
 {
+    updateSecondaryViewModeButtons();
     if (!m_viewActions || m_viewModeButtons.isEmpty()) {
         return;
     }
@@ -4773,8 +6799,11 @@ void MarkdownEditorWindow::updateViewModeButtons()
          ++index) {
         QToolButton* button = m_viewModeButtons.at(index);
         const QAction* action = actions[index];
+        const LayoutMode visibleMode =
+            m_activeView == DocumentView::Secondary
+                ? m_secondaryLayoutMode : m_layoutMode;
         const bool selected =
-            static_cast<int>(m_layoutMode) == index;
+            static_cast<int>(visibleMode) == index;
         button->setEnabled(action->isEnabled());
         button->setChecked(selected);
         button->setIcon(Nebula::Icons::icon(
@@ -4792,30 +6821,47 @@ void MarkdownEditorWindow::updateViewModeButtons()
     }
 }
 
-void MarkdownEditorWindow::rebuildMoreOptionsMenu()
+void MarkdownEditorWindow::rebuildMoreOptionsMenu(
+    DocumentView view)
 {
-    if (!m_moreOptionsMenu) {
+    QMenu* menu = view == DocumentView::Secondary
+        ? m_secondaryMoreOptionsMenu
+        : m_moreOptionsMenu;
+    QMenu* renderModeMenu =
+        view == DocumentView::Secondary
+        ? m_secondaryRenderModeMenu
+        : m_renderModeMenu;
+    if (!menu || !renderModeMenu) {
         return;
     }
-    m_moreOptionsMenu->clear();
-    m_moreOptionsMenu->addAction(
-        m_selectionTranslationAction);
-    m_moreOptionsMenu->addSeparator();
-    const bool hasActiveDocument =
-        m_documentWorkspace
-        && m_documentWorkspace->currentIndex() >= 0;
+    menu->clear();
+    menu->addAction(m_selectionTranslationAction);
+    menu->addSeparator();
     const DocumentTab* currentTab =
-        hasActiveDocument
-        ? m_documentWorkspace->at(
-              m_documentWorkspace->currentIndex())
-        : nullptr;
-    m_renderModeMenu->setEnabled(
+        documentTabForView(view);
+    const int activeWorkspaceIndex =
+        currentTab && m_documentWorkspace
+        ? m_documentWorkspace->indexOfId(
+              currentTab->id)
+        : -1;
+    renderModeMenu->setEnabled(
         currentTab
         && !DocumentTypes::isReadOnlyFile(currentTab->type)
         && !DocumentTypes::isStructuredSource(currentTab->type));
-    m_moreOptionsMenu->addMenu(m_renderModeMenu);
-    m_moreOptionsMenu->addAction(m_devToolsAction);
-    const auto appendExtensionCommands = [this] {
+    menu->addMenu(renderModeMenu);
+    QAction* devTools =
+        menu->addAction(tr("WebEngine 开发者工具"));
+    devTools->setCheckable(true);
+    devTools->setChecked(
+        view == DocumentView::Secondary
+            ? m_secondaryDevToolsVisible
+            : m_primaryDevToolsVisible);
+    connect(
+        devTools, &QAction::triggered,
+        this, [this, view](bool checked) {
+            toggleWebEngineDevTools(view, checked);
+        });
+    const auto appendExtensionCommands = [this, view, menu] {
         if (!m_extensionRuntime) {
             return;
         }
@@ -4825,10 +6871,7 @@ void MarkdownEditorWindow::rebuildMoreOptionsMenu()
             QString label;
         };
         const DocumentTab* activeTab =
-            m_documentWorkspace
-            ? m_documentWorkspace->at(
-                  m_documentWorkspace->currentIndex())
-            : nullptr;
+            documentTabForView(view);
         const bool markdownDocument =
             activeTab
             && activeTab->type == DocumentTabType::Markdown;
@@ -4923,60 +6966,63 @@ void MarkdownEditorWindow::rebuildMoreOptionsMenu()
         if (commands.isEmpty()) {
             return;
         }
-        m_moreOptionsMenu->addSeparator();
+        menu->addSeparator();
         QMenu* extensionMenu =
-            m_moreOptionsMenu->addMenu(tr("插件工具"));
+            menu->addMenu(tr("插件工具"));
         for (const auto& command : commands) {
             QAction* action =
                 extensionMenu->addAction(command.label);
             const QString extensionId = command.extensionId;
             const QString commandId = command.commandId;
             connect(action, &QAction::triggered, this,
-                    [this, extensionId, commandId] {
+                    [this, view, extensionId, commandId] {
+                        setActiveDocumentView(view);
                         openWebExtension(extensionId, commandId);
                     });
         }
     };
     appendExtensionCommands();
-    m_moreOptionsMenu->addSeparator();
+    menu->addSeparator();
     if (!m_documentTabsController
         || !m_documentWorkspace
-        || m_documentWorkspace->currentIndex() < 0) {
+        || activeWorkspaceIndex < 0) {
         QAction* emptyAction =
-            m_moreOptionsMenu->addAction(tr("没有打开的标签页"));
+            menu->addAction(tr("没有打开的标签页"));
         emptyAction->setEnabled(false);
         return;
     }
-    m_documentTabsController->populateTabContextMenu(
-        *m_moreOptionsMenu,
-        m_documentWorkspace->currentIndex());
+    if (view == DocumentView::Secondary) {
+        const int secondaryIndex =
+            m_secondaryTabIds.indexOf(
+                m_secondaryActiveTabId);
+        populateSecondaryTabContextMenu(
+            *menu, secondaryIndex);
+    } else {
+        m_documentTabsController->populateTabContextMenu(
+            *menu, activeWorkspaceIndex);
+    }
 }
 
 void MarkdownEditorWindow::updateWindowTitle()
 {
     updateToolbarDocumentName();
-    const int currentIndex =
-        m_documentWorkspace->currentIndex();
-    if (currentIndex < 0
-        || currentIndex >= m_documentWorkspace->count()) {
+    const DocumentTab* activeTab = activeDocumentTab();
+    if (!activeTab) {
         setWindowTitle(
             tr("Nebula Markdown Editor"));
         setWindowModified(false);
         return;
     }
-    const QString title =
-        m_documentWorkspace->at(currentIndex)->title;
+    const QString title = activeTab->title;
     setWindowTitle(
         tr("%1[*] - Nebula Markdown Editor")
             .arg(title));
-    setWindowModified(m_documentWorkspace->currentDirty());
+    setWindowModified(activeTab->dirty);
 }
 
 void MarkdownEditorWindow::updateDocumentStatus()
 {
-    const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+    const DocumentTab* activeTab = activeDocumentTab();
     if (!activeTab) {
         m_documentLabel->setText(
             tr("没有打开的编辑器"));
@@ -5030,14 +7076,17 @@ void MarkdownEditorWindow::updateDocumentStatus()
                 .arg(DocumentTypes::label(activeTab->type)));
         return;
     }
-    const int characterCount =
-        qMax(0, m_editor->document()->characterCount() - 1);
+    MarkdownTextEdit* editor =
+        activeTextEditor();
+    const int characterCount = editor
+        ? qMax(0, editor->document()->characterCount() - 1)
+        : 0;
     const int byteCount =
-        m_editor->toPlainText().toUtf8().size();
+        editor ? editor->toPlainText().toUtf8().size() : 0;
     m_documentLabel->setText(
         tr("%1 字符/%2 行 %3")
             .arg(characterCount)
-            .arg(m_editor->blockCount())
+            .arg(editor ? editor->blockCount() : 0)
             .arg(formatDocumentSize(byteCount)));
 }
 
@@ -5054,6 +7103,11 @@ void MarkdownEditorWindow::setRendererStatus(
         tooltip.trimmed().isEmpty() ? current : tooltip;
     m_moreOptionsButton->setAccessibleDescription(
         tr("%1。可在“更多操作”菜单中切换渲染模式。").arg(detail));
+    if (m_secondaryMoreOptionsButton) {
+        m_secondaryMoreOptionsButton->setAccessibleDescription(
+            tr("%1。可在“更多操作”菜单中切换渲染模式。")
+                .arg(detail));
+    }
 }
 
 void MarkdownEditorWindow::schedulePreview()

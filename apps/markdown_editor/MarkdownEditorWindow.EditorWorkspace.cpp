@@ -135,11 +135,16 @@ void MarkdownEditorWindow::insertClipboardImage(
     const QString markdown =
         QStringLiteral("![剪贴板图片](<%1>)")
             .arg(markdownTarget);
-    if (m_layoutMode == LayoutMode::Live && m_liveEditor) {
+    if (m_activeView == DocumentView::Primary
+        && m_layoutMode == LayoutMode::Live && m_liveEditor) {
         m_liveEditor->applyCommand(
             QStringLiteral("image"), markdown);
     } else {
-        QTextCursor cursor = m_editor->textCursor();
+        MarkdownTextEdit* editor = activeTextEditor();
+        if (!editor) {
+            return;
+        }
+        QTextCursor cursor = editor->textCursor();
         cursor.beginEditBlock();
         const QString currentLine =
             cursor.block().text().left(
@@ -149,8 +154,8 @@ void MarkdownEditorWindow::insertClipboardImage(
         }
         cursor.insertText(markdown + QStringLiteral("\n\n"));
         cursor.endEditBlock();
-        m_editor->setTextCursor(cursor);
-        m_editor->setFocus();
+        editor->setTextCursor(cursor);
+        editor->setFocus();
         schedulePreview();
     }
     showStatusMessage(
@@ -164,13 +169,14 @@ void MarkdownEditorWindow::insertClipboardImage(
 void MarkdownEditorWindow::updateHeadingOutline()
 {
     m_largeOutlinePlaceholderShown = false;
-    const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+    const DocumentTab* activeTab = activeDocumentTab();
+    const MarkdownTextEdit* activeEditor =
+        activeTextEditor();
     const QVector<MarkdownOutline::Entry> entries =
         activeTab && activeTab->type == DocumentTabType::Markdown
+            && activeEditor
         ? MarkdownOutline::parse(
-              m_editor->toPlainText(), tr("未命名标题"))
+              activeEditor->toPlainText(), tr("未命名标题"))
         : QVector<MarkdownOutline::Entry>();
 
     bool unchanged = entries.size() == m_outlineEntries.size();
@@ -224,6 +230,21 @@ void MarkdownEditorWindow::updateHeadingOutline()
     m_outlineTree->expandAll();
 }
 
+void MarkdownEditorWindow::refreshActiveViewInformationDocks()
+{
+    if (m_outlineTimer) {
+        m_outlineTimer->stop();
+    }
+    m_outlineEntries.clear();
+    m_outlineNeedsRefresh = true;
+    if (m_outlineTree
+        && m_outlineDock
+        && m_outlineDock->isVisible()) {
+        updateHeadingOutline();
+    }
+    scheduleLinkRelations();
+}
+
 void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
 {
     if (!item
@@ -237,17 +258,20 @@ void MarkdownEditorWindow::jumpToHeading(QTreeWidgetItem* item)
         0, MarkdownHeadingItem::IndexRole).toInt();
     const QString heading = item->text(0);
 
-    const QTextBlock block =
-        m_editor->document()->findBlockByNumber(line);
-    if (block.isValid()) {
+    MarkdownTextEdit* editor = activeTextEditor();
+    const QTextBlock block = editor
+        ? editor->document()->findBlockByNumber(line)
+        : QTextBlock();
+    if (editor && block.isValid()) {
         QTextCursor cursor(block);
         cursor.movePosition(QTextCursor::StartOfBlock);
-        m_editor->setTextCursor(cursor);
-        m_editor->centerCursor();
-        m_editor->setFocus();
+        editor->setTextCursor(cursor);
+        editor->centerCursor();
+        editor->setFocus();
     }
     jumpPreviewToHeading(headingIndex, heading);
-    if (m_layoutMode == LayoutMode::Live
+    if (m_activeView == DocumentView::Primary
+        && m_layoutMode == LayoutMode::Live
         && ensureLiveEditor() && m_liveEditor) {
         m_liveEditor->scrollToSourceLine(
             line + 1, m_editor->blockCount());
@@ -265,7 +289,14 @@ void MarkdownEditorWindow::jumpPreviewToHeading(
     for (const MarkdownOutline::Entry& entry : m_outlineEntries) {
         headings.append(entry.text);
     }
-    m_previewCoordinator->scrollToHeading(
+    PreviewCoordinator* preview =
+        m_activeView == DocumentView::Secondary
+            ? m_secondaryPreviewCoordinator
+            : m_previewCoordinator;
+    if (!preview) {
+        return;
+    }
+    preview->scrollToHeading(
         headingIndex, title, headings);
 }
 
@@ -699,21 +730,33 @@ void MarkdownEditorWindow::applyRenderBackend(
         settings.sync();
     }
 
-    const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
-    const bool webDocument =
-        activeTab
-        && DocumentTypes::usesWebEngineBrowser(activeTab->type);
+    const DocumentTab* primaryTab =
+        documentTabForView(DocumentView::Primary);
+    const DocumentTab* secondaryTab =
+        documentTabForView(DocumentView::Secondary);
+    const bool primaryWebDocument =
+        primaryTab
+        && DocumentTypes::usesWebEngineBrowser(primaryTab->type);
+    const bool secondaryWebDocument =
+        secondaryTab
+        && DocumentTypes::usesWebEngineBrowser(secondaryTab->type);
     m_previewCoordinator->setBackend(backend);
+    if (m_secondaryPreviewCoordinator) {
+        m_secondaryPreviewCoordinator->setBackend(backend);
+    }
     MarkdownRenderer::setActiveBackend(backend);
-    if (backend != MarkdownRenderer::Backend::WebEngine
-        && !webDocument) {
-        m_previewCoordinator->showDevTools(false);
-        if (m_devToolsAction) {
-            const QSignalBlocker blocker(m_devToolsAction);
-            m_devToolsAction->setChecked(false);
+    if (backend != MarkdownRenderer::Backend::WebEngine) {
+        if (!primaryWebDocument) {
+            m_previewCoordinator->showDevTools(false);
+            m_primaryDevToolsVisible = false;
         }
+        if (!secondaryWebDocument
+            && m_secondaryPreviewCoordinator) {
+            m_secondaryPreviewCoordinator->showDevTools(
+                false);
+            m_secondaryDevToolsVisible = false;
+        }
+        syncDevToolsActionState();
     }
 
     m_viewActions->setRenderBackend(static_cast<int>(backend));
@@ -721,25 +764,40 @@ void MarkdownEditorWindow::applyRenderBackend(
     if (isPreviewVisible()) {
         renderPreview();
     }
+    if (isSecondaryPreviewVisible()) {
+        m_secondaryPreviewStale = true;
+        renderSecondaryPreview();
+    }
 }
 
-void MarkdownEditorWindow::toggleWebEngineDevTools()
+void MarkdownEditorWindow::toggleWebEngineDevTools(
+    DocumentView view, bool visible)
 {
     const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+        documentTabForView(view);
+    PreviewCoordinator* coordinator =
+        view == DocumentView::Secondary
+        ? m_secondaryPreviewCoordinator
+        : m_previewCoordinator;
+    bool& visibleState =
+        view == DocumentView::Secondary
+        ? m_secondaryDevToolsVisible
+        : m_primaryDevToolsVisible;
+    if (!coordinator) {
+        visibleState = false;
+        syncDevToolsActionState();
+        return;
+    }
     const bool webDocument =
         activeTab
         && DocumentTypes::usesWebEngineBrowser(activeTab->type);
     const bool markdownWebDocument =
         activeTab && activeTab->type == DocumentTabType::Markdown
-        && m_previewCoordinator->backend()
+        && coordinator->backend()
             == MarkdownRenderer::Backend::WebEngine;
     if (!webDocument && !markdownWebDocument) {
-        if (m_devToolsAction) {
-            const QSignalBlocker blocker(m_devToolsAction);
-            m_devToolsAction->setChecked(false);
-        }
+        visibleState = false;
+        syncDevToolsActionState();
         showStatusMessage(
             activeTab && activeTab->type == DocumentTabType::Markdown
                 ? tr("请先切换到“md4c + WebEngine”渲染模式，"
@@ -748,16 +806,32 @@ void MarkdownEditorWindow::toggleWebEngineDevTools()
             3000);
         return;
     }
-    const bool show =
-        m_devToolsAction && m_devToolsAction->isChecked();
-    m_previewCoordinator->showDevTools(show);
-    if (show) {
+    coordinator->showDevTools(visible);
+    visibleState = visible;
+    syncDevToolsActionState();
+    if (visible) {
         showStatusMessage(
-            tr("已在预览区下方显示 WebEngine 开发者工具"), 2500);
+            view == DocumentView::Secondary
+                ? tr("已在右侧预览区下方显示 WebEngine 开发者工具")
+                : tr("已在左侧预览区下方显示 WebEngine 开发者工具"),
+            2500);
     } else {
         showStatusMessage(
             tr("已隐藏 WebEngine 开发者工具"), 2000);
     }
+}
+
+void MarkdownEditorWindow::syncDevToolsActionState()
+{
+    if (!m_devToolsAction) {
+        return;
+    }
+    const bool visible =
+        m_activeView == DocumentView::Secondary
+        ? m_secondaryDevToolsVisible
+        : m_primaryDevToolsVisible;
+    const QSignalBlocker blocker(m_devToolsAction);
+    m_devToolsAction->setChecked(visible);
 }
 
 MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
@@ -767,7 +841,10 @@ MarkdownRenderer::RenderOptions MarkdownEditorWindow::renderOptions() const
         MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
     // 预览保留源码中的单行换行，避免多行内容被折叠为一行。
     options.preserveLineBreaks = true;
-    const QFileInfo sourceFile(m_documentWorkspace->currentFilePath());
+    const DocumentTab* activeTab =
+        activeDocumentTab();
+    const QFileInfo sourceFile(
+        activeTab ? activeTab->filePath : QString());
     const QString baseDirectory = sourceFile.absolutePath().isEmpty()
         ? QCoreApplication::applicationDirPath()
         : sourceFile.absolutePath();

@@ -13,6 +13,7 @@
         <file>resources/editor.qss</file>
         <file>resources/icons/chevron-down.svg</file>
         <file>resources/icons/chevron-up.svg</file>
+        <file>resources/icons/chevron-right.svg</file>
         <file>resources/icons/checkmark.svg</file>
         <file alias="resources/app-icon.png">../shared/icons/nebula-app.png</file>
         <file>resources/preview/web-fast.js</file>

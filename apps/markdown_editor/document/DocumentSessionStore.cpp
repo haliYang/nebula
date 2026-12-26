@@ -53,6 +53,16 @@ bool DocumentSessionStore::load(
         root.value(QStringLiteral("activeTab")).toInt();
     parsed.layoutMode =
         root.value(QStringLiteral("layoutMode")).toInt(2);
+    parsed.secondaryLayoutMode =
+        root.value(
+                QStringLiteral("secondaryLayoutMode"))
+            .toInt(parsed.layoutMode);
+    parsed.secondaryActiveTab =
+        root.value(
+                QStringLiteral("secondaryActiveTab"))
+            .toInt(-1);
+    parsed.activeView =
+        root.value(QStringLiteral("activeView")).toInt(0);
     parsed.themeId =
         root.value(QStringLiteral("themeId")).toString();
     parsed.windowState = QByteArray::fromBase64(
@@ -61,6 +71,22 @@ bool DocumentSessionStore::load(
     parsed.windowGeometry = QByteArray::fromBase64(
         root.value(QStringLiteral("windowGeometry"))
             .toString().toLatin1());
+    parsed.documentViewSplitterState = QByteArray::fromBase64(
+        root.value(
+                QStringLiteral("documentViewSplitterState"))
+            .toString().toLatin1());
+    parsed.secondarySurfaceSplitterState =
+        QByteArray::fromBase64(
+            root.value(
+                    QStringLiteral(
+                        "secondarySurfaceSplitterState"))
+                .toString().toLatin1());
+    const QJsonArray secondaryOrder =
+        root.value(QStringLiteral("secondaryOrder")).toArray();
+    parsed.secondaryOrder.reserve(secondaryOrder.size());
+    for (const QJsonValue& value : secondaryOrder) {
+        parsed.secondaryOrder.append(value.toInt(-1));
+    }
 
     const QJsonArray tabs =
         root.value(QStringLiteral("tabs")).toArray();
@@ -128,6 +154,14 @@ bool DocumentSessionStore::save(
     root.insert(QStringLiteral("version"), session.version);
     root.insert(QStringLiteral("activeTab"), session.activeTab);
     root.insert(QStringLiteral("layoutMode"), session.layoutMode);
+    root.insert(
+        QStringLiteral("secondaryLayoutMode"),
+        session.secondaryLayoutMode);
+    root.insert(
+        QStringLiteral("secondaryActiveTab"),
+        session.secondaryActiveTab);
+    root.insert(
+        QStringLiteral("activeView"), session.activeView);
     root.insert(QStringLiteral("themeId"), session.themeId);
     root.insert(
         QStringLiteral("windowState"),
@@ -135,6 +169,20 @@ bool DocumentSessionStore::save(
     root.insert(
         QStringLiteral("windowGeometry"),
         QString::fromLatin1(session.windowGeometry.toBase64()));
+    root.insert(
+        QStringLiteral("documentViewSplitterState"),
+        QString::fromLatin1(
+            session.documentViewSplitterState.toBase64()));
+    root.insert(
+        QStringLiteral("secondarySurfaceSplitterState"),
+        QString::fromLatin1(
+            session.secondarySurfaceSplitterState.toBase64()));
+    QJsonArray secondaryOrder;
+    for (int index : session.secondaryOrder) {
+        secondaryOrder.append(index);
+    }
+    root.insert(
+        QStringLiteral("secondaryOrder"), secondaryOrder);
     root.insert(QStringLiteral("tabs"), tabs);
 
     QDir().mkpath(QFileInfo(m_filePath).absolutePath());

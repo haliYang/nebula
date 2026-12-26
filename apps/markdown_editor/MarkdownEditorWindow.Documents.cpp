@@ -31,7 +31,9 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextStream>
@@ -75,8 +77,11 @@ void MarkdownEditorWindow::exportMermaidSvg(
 QString MarkdownEditorWindow::exportFilePath(
     const QString& suffix) const
 {
+    const DocumentTab* activeTab =
+        activeDocumentTab();
     return MarkdownExportService::exportFilePath(
-        m_documentWorkspace->currentFilePath(), suffix);
+        activeTab ? activeTab->filePath : QString(),
+        suffix);
 }
 
 void MarkdownEditorWindow::exportHtml()
@@ -97,22 +102,26 @@ void MarkdownEditorWindow::exportHtml()
 bool MarkdownEditorWindow::exportCurrentDocumentToHtml(
     const QString& path)
 {
-    if (path.isEmpty()) {
+    const MarkdownTextEdit* editor =
+        activeTextEditor();
+    if (path.isEmpty() || !editor) {
         return false;
     }
     return m_exportService->exportHtml(
-        m_editor->toPlainText(), renderOptions(), path,
+        editor->toPlainText(), renderOptions(), path,
         EditorThemeStyle::loadPalette().surface);
 }
 
 bool MarkdownEditorWindow::exportCurrentDocumentToPdf(
     const QString& path)
 {
-    if (path.isEmpty()) {
+    const MarkdownTextEdit* editor =
+        activeTextEditor();
+    if (path.isEmpty() || !editor) {
         return false;
     }
     return m_exportService->exportPdf(
-        m_editor->toPlainText(), renderOptions(), path,
+        editor->toPlainText(), renderOptions(), path,
         EditorThemeStyle::loadPalette().surface);
 }
 
@@ -162,9 +171,16 @@ void MarkdownEditorWindow::exportWord()
     if (QFileInfo(path).suffix().isEmpty()) {
         path += QStringLiteral(".docx");
     }
-    const QString markdown = m_editor->toPlainText();
+    const DocumentTab* activeTab =
+        activeDocumentTab();
+    const MarkdownTextEdit* editor =
+        activeTextEditor();
+    if (!activeTab || !editor) {
+        return;
+    }
+    const QString markdown = editor->toPlainText();
     const QString sourcePath =
-        m_documentWorkspace->currentFilePath();
+        activeTab->filePath;
     m_docxPreparing = true;
     if (m_exportWordAction) {
         m_exportWordAction->setEnabled(false);
@@ -233,21 +249,24 @@ void MarkdownEditorWindow::newDocument()
 
 bool MarkdownEditorWindow::saveDocument()
 {
-    if (m_documentWorkspace->currentFilePath().isEmpty()) {
+    const DocumentTab* activeTab = activeDocumentTab();
+    if (!activeTab) {
+        return false;
+    }
+    if (activeTab->filePath.isEmpty()) {
         return saveDocumentAs();
     }
-    return writeDocument(m_documentWorkspace->currentFilePath());
+    return writeDocument(activeTab->filePath);
 }
 
 bool MarkdownEditorWindow::saveDocumentAs()
 {
-    const DocumentTab* activeTab =
-        m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
+    const DocumentTab* activeTab = activeDocumentTab();
     const DocumentTabType type = activeTab
         ? activeTab->type : DocumentTabType::Markdown;
     const QString extension = DocumentTypes::extension(type);
-    QString suggested = m_documentWorkspace->currentFilePath();
+    QString suggested = activeTab
+        ? activeTab->filePath : QString();
     if (suggested.isEmpty()) {
         const QString documents = QFileInfo(
             QStandardPaths::writableLocation(
@@ -273,6 +292,17 @@ bool MarkdownEditorWindow::saveDocumentAs()
 
 bool MarkdownEditorWindow::writeDocument(const QString& filePath)
 {
+    DocumentTab* activeTab = activeDocumentTab();
+    MarkdownTextEdit* editor = activeTextEditor();
+    if (!activeTab || !editor) {
+        return false;
+    }
+    const int activeIndex =
+        m_documentWorkspace->indexOf(activeTab);
+    const bool primaryActive =
+        activeIndex == m_documentWorkspace->currentIndex()
+        && m_activeView == DocumentView::Primary;
+    const QString content = editor->toPlainText();
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QMessageBox::warning(
@@ -289,7 +319,7 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
 #else
     stream.setEncoding(QStringConverter::Utf8);
 #endif
-    stream << m_editor->toPlainText();
+    stream << content;
     stream.flush();
     if (stream.status() != QTextStream::Ok || !file.commit()) {
         QMessageBox::warning(
@@ -298,20 +328,36 @@ bool MarkdownEditorWindow::writeDocument(const QString& filePath)
         return false;
     }
 
-    m_documentWorkspace->setCurrentFilePath(
-        QFileInfo(filePath).absoluteFilePath());
-    m_documentWorkspace->setCurrentSavedContent(
-        m_editor->toPlainText());
-    m_documentWorkspace->setCurrentDirty(false);
-    if (m_documentWorkspace->currentIndex() >= 0) {
-        DocumentTab* tab = m_documentWorkspace->at(
-            m_documentWorkspace->currentIndex());
-        tab->filePath = m_documentWorkspace->currentFilePath();
-        tab->savedContent = m_documentWorkspace->currentSavedContent();
-        tab->title = QFileInfo(filePath).fileName();
-        tab->dirty = false;
-        m_documentTabsController->updateTab(
-            m_documentWorkspace->currentIndex());
+    const QString absolutePath =
+        QFileInfo(filePath).absoluteFilePath();
+    activeTab->filePath = absolutePath;
+    activeTab->savedContent = content;
+    activeTab->title = QFileInfo(filePath).fileName();
+    activeTab->dirty = false;
+    if (primaryActive) {
+        m_documentWorkspace->setCurrentFilePath(absolutePath);
+        m_documentWorkspace->setCurrentSavedContent(content);
+        m_documentWorkspace->setCurrentDirty(false);
+    }
+    m_documentTabsController->updateTab(activeIndex);
+    const int secondaryIndex =
+        secondaryTabIndexForId(activeTab->id);
+    const int visibleSecondaryIndex =
+        m_secondaryVisibleTabIds.indexOf(activeTab->id);
+    if (secondaryIndex >= 0
+        && visibleSecondaryIndex >= 0
+        && m_secondaryTabs) {
+        m_secondaryTabs->setTabText(
+            visibleSecondaryIndex, activeTab->title);
+        m_secondaryTabs->setTabToolTip(
+            visibleSecondaryIndex,
+            QDir::toNativeSeparators(absolutePath));
+        DocumentTabsController::updateTabCloseButton(
+            qobject_cast<QToolButton*>(
+                m_secondaryTabs->tabButton(
+                    visibleSecondaryIndex,
+                    QTabBar::RightSide)),
+            false);
     }
     updateWindowTitle();
     showStatusMessage(
@@ -324,7 +370,7 @@ void MarkdownEditorWindow::renameDocumentFile(int index)
     if (index < 0 || index >= m_documentWorkspace->count()) {
         return;
     }
-    activateDocumentTab(index);
+    activateDocumentTabForCommand(index);
     DocumentTab* tab = m_documentWorkspace->at(index);
     if (!tab || tab->filePath.isEmpty()
         || !QFileInfo::exists(tab->filePath)) {
@@ -398,6 +444,9 @@ void MarkdownEditorWindow::renameDocumentFile(int index)
 
     updateDocumentPathsAfterRename(
         oldPath, newPath, false);
+    if (m_secondaryTabIds.contains(tab->id)) {
+        refreshSecondaryTabs(tab->id);
+    }
     refreshNotebookTree();
     scheduleLinkRelations();
     showStatusMessage(
@@ -409,7 +458,7 @@ void MarkdownEditorWindow::deleteDocumentFile(int index)
     if (index < 0 || index >= m_documentWorkspace->count()) {
         return;
     }
-    activateDocumentTab(index);
+    activateDocumentTabForCommand(index);
     DocumentTab* tab = m_documentWorkspace->at(index);
     if (!tab || tab->filePath.isEmpty()
         || !QFileInfo::exists(tab->filePath)) {

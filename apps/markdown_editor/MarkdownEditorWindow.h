@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QPixmap>
 #include <QPointer>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 
@@ -141,6 +142,12 @@ protected:
 #endif
 
 private:
+    using DocumentTab = DocumentWorkspace::Tab;
+    using DocumentTabType = DocumentWorkspace::Type;
+    enum class DocumentView {
+        Primary,
+        Secondary
+    };
     void createActions();
     void createMenus();
     void createToolBars();
@@ -172,8 +179,28 @@ private:
     void setRightDocksVisible(bool visible);
     void syncRightDockAction();
     void createStatusBar();
+    void createSecondaryView();
+    void refreshSecondaryTabs(quint64 preferredTabId = 0);
+    void rebuildSecondaryTabBar(quint64 preferredTabId = 0);
+    void rebuildSecondaryOverflowMenu();
+    void populateSecondaryTabContextMenu(
+        QMenu& menu, int secondaryIndex);
+    void activateSecondaryTab(int visibleIndex);
+    void moveTabToSecondaryView(int index);
+    void moveSecondaryTabToPrimaryView(int visibleIndex);
+    void closeSecondaryTab(int visibleIndex);
+    bool maybeSaveSecondaryTab(int workspaceIndex);
+    void refreshPrimaryTabMembership();
+    void setActiveDocumentView(DocumentView view);
+    void refreshActiveViewInformationDocks();
+    int secondaryTabIndexForId(quint64 tabId) const;
+    DocumentTab* activeDocumentTab() const;
+    DocumentTab* documentTabForView(DocumentView view) const;
+    void activateDocumentTabForCommand(int index);
+    MarkdownTextEdit* activeTextEditor() const;
     void setupDocumentTabs();
     void updateDocumentTabAlignment();
+    void scheduleDocumentTabAlignmentUpdate();
     void initializeInitialWorkspace(bool sessionRestored);
     void initializeDeferredServices();
     void showEmptyWorkspace();
@@ -189,8 +216,6 @@ private:
     void openDocumentLink(const QString& target);
     void revealWikiLinkHeading(const QString& fragment);
     QString notebookRootForPath(const QString& path) const;
-    using DocumentTab = DocumentWorkspace::Tab;
-    using DocumentTabType = DocumentWorkspace::Type;
     void configureDocumentHighlighter(DocumentTab* tab);
     int addDocumentTab(const QString& content,
                        const QString& filePath,
@@ -298,12 +323,21 @@ private:
     void selectTheme(const QString& themeId);
     enum class LayoutMode { Edit, Preview, Split, Live };
     void applyLayoutMode(LayoutMode mode);
+    void applySecondaryLayoutMode(LayoutMode mode);
     void updateViewModeButtons();
+    void updateSecondaryLayout();
+    void updateSecondaryViewModeButtons();
+    bool isSecondaryPreviewVisible() const;
+    void scheduleSecondaryPreview();
+    void renderSecondaryPreview();
+    void activateRelativeSecondaryTab(int offset);
     void updateActiveDocumentLayout();
     void updateFormattingToolBarVisibility();
-    void rebuildMoreOptionsMenu();
+    void rebuildMoreOptionsMenu(DocumentView view);
     void applyRenderBackend(MarkdownRenderer::Backend backend);
-    void toggleWebEngineDevTools();
+    void toggleWebEngineDevTools(
+        DocumentView view, bool visible);
+    void syncDevToolsActionState();
     MarkdownRenderer::RenderOptions renderOptions() const;
     void updateHeadingOutline();
     void jumpToHeading(QTreeWidgetItem* item);
@@ -337,6 +371,7 @@ private:
     Nebula::DocxExport::Exporter* m_docxExporter = nullptr;
     DocumentWorkspace* m_documentWorkspace = nullptr;
     MarkdownTextEdit* m_editor = nullptr;
+    MarkdownTextEdit* m_secondaryEditor = nullptr;
     MarkdownEditorCommands* m_editorCommands = nullptr;
     MarkdownHighlighter* m_highlighter = nullptr;
     HtmlHighlighter* m_htmlHighlighter = nullptr;
@@ -346,7 +381,27 @@ private:
     QFrame* m_previewPane = nullptr;
     QStackedWidget* m_editorStack = nullptr;
     QSplitter* m_splitter = nullptr;
+    QSplitter* m_documentViewSplitter = nullptr;
+    QWidget* m_secondaryView = nullptr;
+    QWidget* m_documentViewTitleBarSeparator = nullptr;
+    QWidget* m_secondaryTabStrip = nullptr;
+    QTabBar* m_secondaryTabs = nullptr;
+    QToolButton* m_secondaryTabsOverflowButton = nullptr;
+    QMenu* m_secondaryTabsOverflowMenu = nullptr;
+    QWidget* m_primaryViewContainer = nullptr;
+    QWidget* m_secondaryCommandBar = nullptr;
+    QLabel* m_secondaryToolbarDocumentLabel = nullptr;
+    QToolButton* m_secondaryPreviousTabButton = nullptr;
+    QToolButton* m_secondaryNextTabButton = nullptr;
+    QVector<QToolButton*> m_secondaryViewModeButtons;
+    QToolButton* m_secondaryMoreOptionsButton = nullptr;
+    QFrame* m_secondaryEditorPane = nullptr;
+    QFrame* m_secondaryPreviewPane = nullptr;
+    QSplitter* m_secondarySurfaceSplitter = nullptr;
     PreviewCoordinator* m_previewCoordinator = nullptr;
+    PreviewCoordinator* m_secondaryPreviewCoordinator = nullptr;
+    SelectionTranslationController*
+        m_secondarySelectionTranslationController = nullptr;
     LiveEditorController* m_liveEditor = nullptr;
     int m_liveSelectionAnchor = 0;
     int m_liveSelectionHead = 0;
@@ -354,15 +409,18 @@ private:
     QMenu* m_themeMenu = nullptr;
     QToolButton* m_themeMenuButton = nullptr;
     QMenu* m_renderModeMenu = nullptr;
+    QMenu* m_secondaryRenderModeMenu = nullptr;
     QActionGroup* m_themeGroup = nullptr;
     ThemeTransition* m_themeTransition = nullptr;
     FormattingToolBar* m_formatToolBar = nullptr;
     EditorViewActions* m_viewActions = nullptr;
     QPixmap m_themeSnapshot;
     QTimer* m_renderTimer = nullptr;
+    QTimer* m_secondaryRenderTimer = nullptr;
     QTimer* m_outlineTimer = nullptr;
     QTimer* m_scrollSyncTimer = nullptr;
     QTimer* m_aiTranscriptTimer = nullptr;
+    QTimer* m_documentTabAlignmentTimer = nullptr;
 
     QAction* m_newAction = nullptr;
     QAction* m_openAction = nullptr;
@@ -403,6 +461,7 @@ private:
     QToolButton* m_versionButton = nullptr;
     QToolButton* m_backlinksButton = nullptr;
     QToolButton* m_outlinksButton = nullptr;
+    QToolButton* m_outlineStatusButton = nullptr;
     UpdateService* m_updateService = nullptr;
     QPointer<VersionManagerDialog> m_versionManagerDialog;
     QDockWidget* m_backlinksDock = nullptr;
@@ -441,6 +500,7 @@ private:
     QVector<QToolButton*> m_viewModeButtons;
     QToolButton* m_moreOptionsButton = nullptr;
     QMenu* m_moreOptionsMenu = nullptr;
+    QMenu* m_secondaryMoreOptionsMenu = nullptr;
     QLabel* m_toolbarDocumentLabel = nullptr;
     QMenu* m_viewMenu = nullptr;
     QMenu* m_viewModeMenu = nullptr;
@@ -452,12 +512,18 @@ private:
     TabNavigationHistory m_tabHistory;
     bool m_navigatingTabHistory = false;
     DocumentTabsController* m_documentTabsController = nullptr;
+    QSet<quint64> m_secondaryOnlyTabIds;
+    QVector<quint64> m_secondaryTabIds;
+    QVector<quint64> m_secondaryVisibleTabIds;
+    quint64 m_secondaryActiveTabId = 0;
 
     AppConfig m_aiConfig;
     LayoutMode m_layoutMode = LayoutMode::Split;
+    LayoutMode m_secondaryLayoutMode = LayoutMode::Split;
     QVector<MarkdownOutline::Entry> m_outlineEntries;
     bool m_outlineNeedsRefresh = true;
     bool m_previewStale = true;
+    bool m_secondaryPreviewStale = true;
     bool m_startupWebEngineFallback = false;
     bool m_startupWebEngineUpgradePending = false;
     bool m_startupPresentationComplete = false;
@@ -468,4 +534,11 @@ private:
     bool m_deferredServicesInitialized = false;
     bool m_notebooksLoaded = false;
     bool m_updateRestartPending = false;
+    bool m_switchingSecondaryDocument = false;
+    bool m_rebuildingSecondaryTabs = false;
+    bool m_primaryDevToolsVisible = false;
+    bool m_secondaryDevToolsVisible = false;
+    int m_secondaryTabAvailableWidth = 0;
+
+    DocumentView m_activeView = DocumentView::Primary;
 };

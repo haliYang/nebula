@@ -81,7 +81,7 @@ public:
         const QWidget* widget) const override
     {
         if (widget
-            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            && widget->property("nebulaDocumentTabBar").toBool()) {
             if (element == CE_TabBarTabShape) {
                 if (const auto* tab =
                         qstyleoption_cast<const QStyleOptionTab*>(option)) {
@@ -106,7 +106,7 @@ public:
         const QWidget* widget) const override
     {
         if (widget
-            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            && widget->property("nebulaDocumentTabBar").toBool()) {
             if (const auto* tab =
                     qstyleoption_cast<const QStyleOptionTab*>(option)) {
                 if (element == SE_TabBarTabText) {
@@ -129,9 +129,9 @@ public:
         const QSize& size,
         const QWidget* widget) const override
     {
-        if (type == CT_TabBarTab
-            && widget
-            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+        if (type == CT_TabBarTab && widget
+            && widget->property(
+                "nebulaDocumentTabBar").toBool()) {
             if (const auto* tab =
                     qstyleoption_cast<const QStyleOptionTab*>(option)) {
                 int width = tab->fontMetrics.horizontalAdvance(tab->text)
@@ -160,7 +160,7 @@ public:
         const QWidget* widget) const override
     {
         if (widget
-            && widget->objectName() == QStringLiteral("DocumentTabs")) {
+            && widget->property("nebulaDocumentTabBar").toBool()) {
             if (metric == PM_TabBarTabHSpace) {
                 return 34;
             }
@@ -417,6 +417,7 @@ public:
         , m_tabStyle(new DocumentTabStyle())
     {
         m_tabStyle->setParent(this);
+        setProperty("nebulaDocumentTabBar", true);
         setStyle(m_tabStyle);
     }
 
@@ -651,6 +652,81 @@ QWidgetAction* addDangerAction(
 }
 } // namespace
 
+QTabBar* DocumentTabsController::createTabBar(
+    QWidget* parent, const QString& objectName)
+{
+    auto* tabBar = new DocumentTabBar(parent);
+    tabBar->setObjectName(objectName);
+    return tabBar;
+}
+
+QToolButton* DocumentTabsController::createTabCloseButton(
+    QWidget* parent, bool dirty)
+{
+    auto* button = new DocumentTabCloseButton(parent);
+    button->setObjectName(QStringLiteral("TabCloseButton"));
+    button->setState(
+        dirty,
+        themedIcon(
+            QStringLiteral("ic_fluent_dismiss_12_regular"), 12),
+        unsavedIndicatorIcon(12),
+        tr("关闭标签页"),
+        tr("有未保存的修改"));
+    return button;
+}
+
+void DocumentTabsController::updateTabCloseButton(
+    QToolButton* button, bool dirty)
+{
+    auto* closeButton =
+        static_cast<DocumentTabCloseButton*>(button);
+    if (!closeButton) {
+        return;
+    }
+    closeButton->setIcons(
+        themedIcon(
+            QStringLiteral("ic_fluent_dismiss_12_regular"), 12),
+        unsavedIndicatorIcon(12));
+    closeButton->setDirty(dirty);
+}
+
+QIcon DocumentTabsController::tabIcon(
+    const DocumentWorkspace::Tab& tab)
+{
+    const QString iconName =
+        tab.type == DocumentWorkspace::Type::AiConversation
+            ? QStringLiteral("ic_fluent_sparkle_20_regular")
+            : (tab.type == DocumentWorkspace::Type::Settings
+                   ? QStringLiteral("ic_fluent_settings_20_regular")
+                   : (tab.type
+                              == DocumentWorkspace::Type::AiExtensions
+                          ? QStringLiteral(
+                                "ic_fluent_puzzle_piece_20_regular")
+                   : (tab.type
+                              == DocumentWorkspace::Type::RelationshipGraph
+                          ? QStringLiteral(
+                                "ic_fluent_flowchart_20_regular")
+                   : (tab.type == DocumentWorkspace::Type::Markdown
+                          ? QStringLiteral(
+                                "ic_fluent_document_markdown_20_regular")
+                   : (tab.type == DocumentWorkspace::Type::Image
+                          ? QStringLiteral(
+                                "ic_fluent_image_20_regular")
+                          : QStringLiteral(
+                                "ic_fluent_document_20_regular"))))));
+    return themedIcon(iconName, 14);
+}
+
+void DocumentTabsController::refreshTabBarTheme(
+    QTabBar* tabBar)
+{
+    if (!tabBar
+        || !tabBar->property("nebulaDocumentTabBar").toBool()) {
+        return;
+    }
+    static_cast<DocumentTabBar*>(tabBar)->refreshTheme();
+}
+
 DocumentTabsController::DocumentTabsController(
     DocumentWorkspace* workspace,
     ConversationController* conversations,
@@ -817,6 +893,16 @@ void DocumentTabsController::setAvailableWidth(int width)
     rebuildVisibleTabs();
 }
 
+void DocumentTabsController::setHiddenTabIds(
+    const QSet<quint64>& tabIds)
+{
+    if (m_hiddenTabIds == tabIds) {
+        return;
+    }
+    m_hiddenTabIds = tabIds;
+    rebuildVisibleTabs();
+}
+
 QDockWidget* DocumentTabsController::openDocumentsDock() const
 {
     return m_dock;
@@ -894,12 +980,32 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
         QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
     const QIcon unsavedIcon = unsavedIndicatorIcon(12);
     const int workspaceCount = m_workspace->count();
+    QVector<int> availableIndices;
+    availableIndices.reserve(workspaceCount);
+    for (int index = 0; index < workspaceCount; ++index) {
+        const DocumentWorkspace::Tab* tab = m_workspace->at(index);
+        if (tab && !m_hiddenTabIds.contains(tab->id)) {
+            availableIndices.append(index);
+        }
+    }
     int activeIndex = preferredIndex >= 0
         ? preferredIndex : m_workspace->currentIndex();
-    if (workspaceCount > 0) {
-        activeIndex = qBound(0, activeIndex, workspaceCount - 1);
-    } else {
-        activeIndex = -1;
+    if (!availableIndices.contains(activeIndex)) {
+        activeIndex = availableIndices.isEmpty()
+            ? -1 : availableIndices.first();
+    }
+    if (availableIndices.isEmpty()) {
+        const QSignalBlocker blocker(m_tabs);
+        while (m_tabs->count() > 0) {
+            m_tabs->removeTab(m_tabs->count() - 1);
+        }
+        m_visibleWorkspaceIndices.clear();
+        m_overflowButton->hide();
+        m_tabs->setFixedWidth(0);
+        m_tabStrip->setFixedWidth(0);
+        m_rebuildingTabs = false;
+        refreshIcons();
+        return;
     }
 
     QVector<int> tabWidths;
@@ -908,6 +1014,10 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
     const QFontMetrics metrics(m_tabs->font());
     for (int index = 0; index < workspaceCount; ++index) {
         const DocumentWorkspace::Tab* tab = m_workspace->at(index);
+        if (!tab || m_hiddenTabIds.contains(tab->id)) {
+            tabWidths.append(0);
+            continue;
+        }
         const QString title = tab && !tab->title.isEmpty()
             ? tab->title : tr("未命名.md");
         const int width = qBound(
@@ -923,13 +1033,10 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
         m_availableWidth > 0 ? m_availableWidth
                              : kDefaultTabStripWidth;
     const bool needsOverflow =
-        workspaceCount > 1 && totalTabWidth > stripLimit;
+        availableIndices.size() > 1 && totalTabWidth > stripLimit;
     QVector<int> visibleIndices;
     if (!needsOverflow) {
-        visibleIndices.reserve(workspaceCount);
-        for (int index = 0; index < workspaceCount; ++index) {
-            visibleIndices.append(index);
-        }
+        visibleIndices = availableIndices;
     } else {
         const int tabBudget = qMax(
             0,
@@ -939,6 +1046,9 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
         int usedWidth = tabWidths.at(activeIndex);
 
         for (int index = activeIndex - 1; index >= 0; --index) {
+            if (!availableIndices.contains(index)) {
+                continue;
+            }
             if (usedWidth + tabWidths.at(index) > tabBudget) {
                 break;
             }
@@ -947,6 +1057,9 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
         }
         for (int index = activeIndex + 1;
              index < workspaceCount; ++index) {
+            if (!availableIndices.contains(index)) {
+                continue;
+            }
             if (usedWidth + tabWidths.at(index) > tabBudget) {
                 break;
             }
@@ -998,7 +1111,7 @@ void DocumentTabsController::rebuildVisibleTabs(int preferredIndex)
     }
 
     const bool hasOverflow =
-        visibleIndices.size() < workspaceCount;
+        visibleIndices.size() < availableIndices.size();
     m_overflowButton->setVisible(hasOverflow);
     const int overflowCost = hasOverflow
         ? kOverflowButtonGap + kOverflowButtonWidth
@@ -1095,6 +1208,13 @@ void DocumentTabsController::refreshIcons()
             closeButton->setDirty(tab->dirty);
         }
     }
+    if (m_visibleWorkspaceIndices.isEmpty()) {
+        m_overflowButton->hide();
+        m_tabs->setFixedWidth(0);
+        m_tabStrip->setFixedWidth(0);
+        refreshOpenDocuments();
+        return;
+    }
     m_overflowButton->setIcon(themedIcon(
         QStringLiteral("ic_fluent_chevron_down_20_regular"), 14));
     int tabWidth = qMax(0, m_tabs->sizeHint().width());
@@ -1106,7 +1226,7 @@ void DocumentTabsController::refreshIcons()
     m_tabs->setFixedWidth(tabWidth);
     const bool hasOverflow =
         m_visibleWorkspaceIndices.size()
-        < m_workspace->count();
+        < m_workspace->count() - m_hiddenTabIds.size();
     const int overflowCost = hasOverflow
         ? kOverflowButtonGap + kOverflowButtonWidth
         : 0;
@@ -1347,9 +1467,21 @@ void DocumentTabsController::populateTabContextMenu(
     QAction* closeOthers = menu.addAction(tr("关闭其他标签页"));
     QAction* closeLeft = menu.addAction(tr("关闭左侧标签页"));
     QAction* closeRight = menu.addAction(tr("关闭右侧标签页"));
-    closeLeft->setEnabled(index > 0);
-    closeRight->setEnabled(index + 1 < m_workspace->count());
-    closeOthers->setEnabled(m_workspace->count() > 1);
+    const int visibleIndex =
+        visibleIndexForWorkspace(index);
+    closeLeft->setEnabled(visibleIndex > 0);
+    closeRight->setEnabled(
+        visibleIndex >= 0
+        && visibleIndex + 1
+            < m_visibleWorkspaceIndices.size());
+    closeOthers->setEnabled(
+        m_visibleWorkspaceIndices.size() > 1);
+    const bool editable =
+        tab && DocumentTypes::isEditable(tab->type);
+    QAction* moveOther =
+        menu.addAction(tr("移动到另一侧视图"));
+    moveOther->setObjectName(QStringLiteral("TabMoveToOtherViewAction"));
+    moveOther->setEnabled(editable);
     menu.addSeparator();
     QAction* saveAs = menu.addAction(
         themedIcon(
@@ -1374,8 +1506,6 @@ void DocumentTabsController::populateTabContextMenu(
         QStringLiteral("TabExportPdfAction"));
     exportWord->setObjectName(
         QStringLiteral("TabExportWordAction"));
-    const bool editable =
-        tab && DocumentTypes::isEditable(tab->type);
     saveAs->setEnabled(editable);
     exportHtml->setEnabled(editable);
     exportPdf->setEnabled(editable);
@@ -1415,6 +1545,8 @@ void DocumentTabsController::populateTabContextMenu(
             [this, index] { emit closeLeftRequested(index); });
     connect(closeRight, &QAction::triggered, this,
             [this, index] { emit closeRightRequested(index); });
+    connect(moveOther, &QAction::triggered, this,
+            [this, index] { emit moveToOtherViewRequested(index); });
     connect(saveAs, &QAction::triggered, this,
             [this, index] { emit saveAsRequested(index); });
     connect(exportHtml, &QAction::triggered, this,
