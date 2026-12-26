@@ -34,6 +34,9 @@ private slots:
     void rendersInlineEmphasisAndCodeLines();
     void rendersRichBlockSemantics();
     void rendersEditorLocalImageBlock();
+    void preservesExplicitHeadingNumbers();
+    void parsesNativeDiagramsAndCharts();
+    void typesetsDisplayMathWithoutWebEngine();
     void exposesThemesAndBackgroundVariants();
     void cleanupTestCase();
 };
@@ -576,6 +579,188 @@ void QmlControllerTest::rendersEditorLocalImageBlock()
     QCOMPARE(stripped.size(), 1);
     QVERIFY(stripped.first().toMap().value(QStringLiteral("type"))
         .toString() != QStringLiteral("image"));
+}
+
+void QmlControllerTest::preservesExplicitHeadingNumbers()
+{
+    const QVariantList headings = QmlMarkdownBlocks::parse(QStringLiteral(
+        "## 1. 一句话解释\n\n"
+        "## 2. 定标是什么\n\n"
+        "## 10. 更新记录"));
+    QCOMPARE(headings.size(), 3);
+    QStringList expected = {
+        QStringLiteral("1. 一句话解释"),
+        QStringLiteral("2. 定标是什么"),
+        QStringLiteral("10. 更新记录")
+    };
+    for (int index = 0; index < headings.size(); ++index) {
+        const QVariantMap block = headings.at(index).toMap();
+        const QString html =
+            block.value(QStringLiteral("html")).toString();
+        QCOMPARE(
+            block.value(QStringLiteral("type")).toString(),
+            QStringLiteral("heading"));
+        QVERIFY2(
+            !html.contains(QStringLiteral("<ol")),
+            qPrintable(html));
+        QVERIFY2(
+            html.contains(expected.at(index)),
+            qPrintable(html));
+    }
+
+    const QVariantList orderedList = QmlMarkdownBlocks::parse(
+        QStringLiteral("2. 第二项\n3. 第三项"));
+    QVERIFY(!orderedList.isEmpty());
+    const QVariantMap listBlock = orderedList.first().toMap();
+    QCOMPARE(
+        listBlock.value(QStringLiteral("type")).toString(),
+        QStringLiteral("list"));
+    const QVariantList items =
+        listBlock.value(QStringLiteral("items")).toList();
+    QCOMPARE(items.size(), 2);
+    QCOMPARE(
+        items.at(0).toMap().value(QStringLiteral("marker")).toString(),
+        QStringLiteral("2."));
+    QCOMPARE(
+        items.at(1).toMap().value(QStringLiteral("marker")).toString(),
+        QStringLiteral("3."));
+}
+
+void QmlControllerTest::parsesNativeDiagramsAndCharts()
+{
+    const QString markdown = QStringLiteral(
+        "```flowchart\n"
+        "flowchart TD\n"
+        "  A[开始] --> B{检查数据}\n"
+        "  B -->|通过| C[生成报告]\n"
+        "  B -->|失败| D[修正输入]\n"
+        "```\n\n"
+        "```mindmap\n"
+        "# 项目规划\n"
+        "## 调研\n"
+        "- 用户需求\n"
+        "- 技术方案\n"
+        "## 实现\n"
+        "- 原生绘图\n"
+        "```\n\n"
+        "```echarts\n"
+        "{\"title\":{\"text\":\"统计\"},"
+        "\"xAxis\":{\"data\":[\"一月\",\"二月\"]},"
+        "\"series\":[{\"name\":\"数量\",\"type\":\"bar\","
+        "\"data\":[12,18]},{\"name\":\"趋势\",\"type\":\"line\","
+        "\"data\":[10,20]}]}\n"
+        "```\n\n"
+        "```echarts\n"
+        "{\"series\":[{\"type\":\"pie\","
+        "\"data\":[{\"name\":\"完成\",\"value\":3},"
+        "{\"name\":\"待办\",\"value\":2}]}]}\n"
+        "```\n\n"
+        "```mermaid\n"
+        "sequenceDiagram\n"
+        "  Alice->>Bob: 暂不支持的原生子集\n"
+        "```");
+    const QVariantList blocks = QmlMarkdownBlocks::parse(markdown);
+    QCOMPARE(blocks.size(), 5);
+
+    const QVariantMap flowchart = blocks.at(0).toMap();
+    QCOMPARE(
+        flowchart.value(QStringLiteral("type")).toString(),
+        QStringLiteral("diagram"));
+    QCOMPARE(
+        flowchart.value(QStringLiteral("diagramType")).toString(),
+        QStringLiteral("flowchart"));
+    QCOMPARE(
+        flowchart.value(QStringLiteral("nodes")).toList().size(), 4);
+    QCOMPARE(
+        flowchart.value(QStringLiteral("edges")).toList().size(), 3);
+
+    const QVariantMap mindmap = blocks.at(1).toMap();
+    QCOMPARE(
+        mindmap.value(QStringLiteral("diagramType")).toString(),
+        QStringLiteral("mindmap"));
+    QCOMPARE(
+        mindmap.value(QStringLiteral("nodes")).toList().size(), 6);
+    QVERIFY(mindmap.value(
+        QStringLiteral("canvasWidth")).toReal() > 400);
+
+    const QVariantMap cartesian = blocks.at(2).toMap();
+    QCOMPARE(
+        cartesian.value(QStringLiteral("type")).toString(),
+        QStringLiteral("chart"));
+    QCOMPARE(
+        cartesian.value(QStringLiteral("chartType")).toString(),
+        QStringLiteral("cartesian"));
+    QCOMPARE(
+        cartesian.value(QStringLiteral("series")).toList().size(), 2);
+
+    const QVariantMap pie = blocks.at(3).toMap();
+    QCOMPARE(
+        pie.value(QStringLiteral("chartType")).toString(),
+        QStringLiteral("pie"));
+    QCOMPARE(
+        pie.value(QStringLiteral("series")).toList().first()
+            .toMap().value(QStringLiteral("data")).toList().size(),
+        2);
+
+    QCOMPARE(
+        blocks.at(4).toMap().value(QStringLiteral("type")).toString(),
+        QStringLiteral("code"));
+}
+
+void QmlControllerTest::typesetsDisplayMathWithoutWebEngine()
+{
+    const QVariantList formulaBlocks = QmlMarkdownBlocks::parse(
+        QStringLiteral(
+            "$$\n"
+            "\\frac{a+b}{c} + \\sqrt{x_1^2+y^2}"
+            " + \\sum_{i=1}^{n} i\n"
+            "$$\n\n"
+            "\\[\n"
+            "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}\n"
+            "\\]\n\n"
+            "$$E=mc^2$$"));
+    QStringList parsedFormulas;
+    for (const QVariant& value : formulaBlocks) {
+        parsedFormulas.append(
+            value.toMap().value(QStringLiteral("formula")).toString());
+    }
+    QVERIFY2(
+        formulaBlocks.size() == 3,
+        qPrintable(parsedFormulas.join(QStringLiteral(" | "))));
+    for (const QVariant& value : formulaBlocks) {
+        const QVariantMap block = value.toMap();
+        QCOMPARE(
+            block.value(QStringLiteral("type")).toString(),
+            QStringLiteral("math"));
+        QVERIFY(block.value(
+            QStringLiteral("formulaWidth")).toInt() > 0);
+        QVERIFY(block.value(
+            QStringLiteral("formulaHeight")).toInt() > 0);
+        const QByteArray encoded =
+            block.value(QStringLiteral("formulaSvgLight"))
+                .toString().toLatin1();
+        const QString svg = QString::fromUtf8(
+            QByteArray::fromBase64(encoded));
+        QVERIFY2(
+            svg.startsWith(QStringLiteral("<svg")),
+            qPrintable(svg.left(120)));
+        QVERIFY(svg.contains(QStringLiteral("<text")));
+    }
+
+    const QByteArray firstFormula = QByteArray::fromBase64(
+        formulaBlocks.first().toMap()
+            .value(QStringLiteral("formulaSvgLight"))
+            .toString().toLatin1());
+    const QString firstSvg = QString::fromUtf8(firstFormula);
+    QVERIFY(firstSvg.contains(QStringLiteral("<rect")));
+    QVERIFY(firstSvg.contains(QStringLiteral("<path")));
+
+    const QString matrixSvg = QString::fromUtf8(QByteArray::fromBase64(
+        formulaBlocks.at(1).toMap()
+            .value(QStringLiteral("formulaSvgLight"))
+            .toString().toLatin1()));
+    QVERIFY(matrixSvg.contains(QStringLiteral(">a</text>")));
+    QVERIFY(matrixSvg.contains(QStringLiteral(">d</text>")));
 }
 
 void QmlControllerTest::exposesThemesAndBackgroundVariants()

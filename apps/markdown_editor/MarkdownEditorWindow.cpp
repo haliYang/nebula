@@ -159,6 +159,8 @@ constexpr int kSyntaxHighlightCharacterLimit =
     DocumentLimits::SyntaxHighlightCharacters;
 constexpr int kInitialLoadChunkCharacters =
     DocumentLimits::InitialLoadChunkCharacters;
+constexpr int kDefaultEditorPaneWidth = 560;
+constexpr int kDefaultPreviewPaneWidth = 720;
 QString loadTextResource(const QString& path)
 {
     QFile file(path);
@@ -279,6 +281,10 @@ MarkdownEditorWindow::MarkdownEditorWindow(QWidget* parent)
     m_docxProgressDialog->setAutoClose(false);
     m_docxProgressDialog->setAutoReset(false);
     m_docxProgressDialog->setWindowModality(Qt::WindowModal);
+    // QProgressDialog starts its auto-show timer when it is constructed.
+    // Disarm it here; the export workflow shows the dialog explicitly once
+    // Word export (or diagram preparation) actually begins.
+    m_docxProgressDialog->reset();
     connect(
         m_docxProgressDialog,
         &QProgressDialog::canceled,
@@ -2050,9 +2056,11 @@ void MarkdownEditorWindow::createWorkspace()
 
     m_splitter->addWidget(m_editorPane);
     m_splitter->addWidget(m_previewPane);
-    m_splitter->setStretchFactor(0, 1);
-    m_splitter->setStretchFactor(1, 1);
-    m_splitter->setSizes({640, 640});
+    m_splitter->setStretchFactor(0, 7);
+    m_splitter->setStretchFactor(1, 9);
+    m_splitter->setSizes({
+        kDefaultEditorPaneWidth,
+        kDefaultPreviewPaneWidth});
 
     m_relationshipGraphPage =
         new RelationshipGraphPageController(this, this);
@@ -4442,7 +4450,9 @@ void MarkdownEditorWindow::updateActiveDocumentLayout()
     }
     if (m_splitter) {
         if (showEditor && showPreview) {
-            m_splitter->setSizes({640, 640});
+            m_splitter->setSizes({
+                kDefaultEditorPaneWidth,
+                kDefaultPreviewPaneWidth});
         } else if (showEditor) {
             m_splitter->setSizes({1, 0});
         } else if (showPreview) {

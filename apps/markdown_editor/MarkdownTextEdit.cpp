@@ -1,4 +1,5 @@
 #include "MarkdownTextEdit.h"
+#include "ui/ContentZoom.h"
 
 #include <QImage>
 #include <QMimeData>
@@ -10,10 +11,6 @@
 #include <QWheelEvent>
 
 namespace {
-constexpr int kZoomWheelStep = 120;
-constexpr int kZoomPercentStep = 10;
-constexpr int kMinimumZoomPercent = 50;
-constexpr int kMaximumZoomPercent = 300;
 constexpr qreal kMinimumPointSize = 6.0;
 constexpr qreal kMaximumPointSize = 48.0;
 
@@ -187,16 +184,16 @@ void MarkdownTextEdit::wheelEvent(QWheelEvent* event)
 
     m_zoomWheelRemainder += delta;
     const int steps = qBound(
-        -5, m_zoomWheelRemainder / kZoomWheelStep, 5);
+        -5, m_zoomWheelRemainder / ContentZoom::kWheelStep, 5);
     if (steps == 0) {
         event->accept();
         return;
     }
-    m_zoomWheelRemainder -= steps * kZoomWheelStep;
+    m_zoomWheelRemainder -= steps * ContentZoom::kWheelStep;
     const int nextZoom = qBound(
-        kMinimumZoomPercent,
-        m_zoomPercent + steps * kZoomPercentStep,
-        kMaximumZoomPercent);
+        ContentZoom::kMinimumPercent,
+        m_zoomPercent + steps * ContentZoom::kPercentStep,
+        ContentZoom::kMaximumPercent);
     if (nextZoom != m_zoomPercent) {
         m_zoomPercent = nextZoom;
         applyZoom();

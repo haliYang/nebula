@@ -1,6 +1,9 @@
 #include "QmlMarkdownBlocks.h"
 
 #include "QmlMarkdownFormatter.h"
+#include "QmlNativeCharts.h"
+#include "QmlNativeDiagrams.h"
+#include "QmlNativeMath.h"
 #include "QmlSyntaxHighlighter.h"
 
 #include <QRegularExpression>
@@ -301,6 +304,30 @@ QVariantList QmlMarkdownBlocks::parse(
         }
         paragraph.clear();
     };
+    auto appendMathBlock = [&](const QString& formula) {
+        QVariantMap block;
+        block.insert(QStringLiteral("type"), QStringLiteral("math"));
+        block.insert(QStringLiteral("formula"), formula);
+        block.insert(
+            QStringLiteral("formulaDisplay"),
+            QmlMarkdownFormatter::mathText(formula));
+        const QVariantMap native = QmlNativeMath::render(formula);
+        if (!native.isEmpty()) {
+            block.insert(
+                QStringLiteral("formulaSvgLight"),
+                native.value(QStringLiteral("svgLightBase64")));
+            block.insert(
+                QStringLiteral("formulaSvgDark"),
+                native.value(QStringLiteral("svgDarkBase64")));
+            block.insert(
+                QStringLiteral("formulaWidth"),
+                native.value(QStringLiteral("width")));
+            block.insert(
+                QStringLiteral("formulaHeight"),
+                native.value(QStringLiteral("height")));
+        }
+        blocks.append(block);
+    };
 
     while (index < lines.size()) {
         const QString line = lines.at(index);
@@ -327,7 +354,29 @@ QVariantList QmlMarkdownBlocks::parse(
                 ++index;
             }
             const QString code = codeLines.join(QLatin1Char('\n'));
-            QVariantMap block;
+            QVariantMap block =
+                QmlNativeDiagrams::parse(language, code);
+            if (block.isEmpty()) {
+                block = QmlNativeCharts::parse(language, code);
+            }
+            if (!block.isEmpty()) {
+                block.insert(QStringLiteral("language"), language);
+                block.insert(
+                    QStringLiteral("languageLabel"),
+                    block.value(QStringLiteral("type")).toString()
+                            == QStringLiteral("chart")
+                        ? QStringLiteral("ECharts 原生")
+                        : (block.value(QStringLiteral("diagramType"))
+                                   .toString()
+                               == QStringLiteral("mindmap")
+                               ? QStringLiteral("原生思维导图")
+                               : QStringLiteral("原生流程图")));
+                block.insert(QStringLiteral("code"), code);
+                block.insert(
+                    QStringLiteral("lineCount"), codeLines.size());
+                blocks.append(block);
+                continue;
+            }
             block.insert(QStringLiteral("type"), QStringLiteral("code"));
             block.insert(QStringLiteral("language"), language);
             block.insert(QStringLiteral("languageLabel"),
@@ -353,15 +402,35 @@ QVariantList QmlMarkdownBlocks::parse(
             if (index < lines.size()) {
                 ++index;
             }
-            QVariantMap block;
-            block.insert(QStringLiteral("type"), QStringLiteral("math"));
-            block.insert(QStringLiteral("formula"),
-                         formulaLines.join(QLatin1Char('\n')).trimmed());
-            block.insert(
-                QStringLiteral("formulaDisplay"),
-                QmlMarkdownFormatter::mathText(
-                    formulaLines.join(QLatin1Char('\n')).trimmed()));
-            blocks.append(block);
+            appendMathBlock(
+                formulaLines.join(QLatin1Char('\n')).trimmed());
+            continue;
+        }
+
+        static const QRegularExpression inlineDisplayMath(
+            QStringLiteral("^\\$\\$(.+?)\\$\\$$"));
+        const auto displayMath = inlineDisplayMath.match(trimmed);
+        if (displayMath.hasMatch()) {
+            flushParagraph();
+            appendMathBlock(displayMath.captured(1).trimmed());
+            ++index;
+            continue;
+        }
+
+        if (trimmed == QStringLiteral("\\[")) {
+            flushParagraph();
+            ++index;
+            QStringList formulaLines;
+            while (index < lines.size()
+                   && lines.at(index).trimmed() != QStringLiteral("\\]")) {
+                formulaLines.append(lines.at(index));
+                ++index;
+            }
+            if (index < lines.size()) {
+                ++index;
+            }
+            appendMathBlock(
+                formulaLines.join(QLatin1Char('\n')).trimmed());
             continue;
         }
 

@@ -67,45 +67,60 @@ Column {
         }
     }
 
-    Column {
+    Item {
+        id: headingBlock
         visible: entry.type === "heading"
-        width: parent.width
-        spacing: 5
+        width: root.width
+        objectName: "MarkdownHeadingBlock"
+        readonly property real topInset:
+            entry.level === 1 ? 4
+                : (entry.level === 2 ? 6 : 5)
+        readonly property real bottomInset:
+            entry.level === 1 ? 8
+                : (entry.level === 2 ? 6 : 4)
+        height: headingColumn.height + topInset + bottomInset
 
-        TextArea {
-            objectName: entry.headingIndex !== undefined
-                ? "markdownHeading" + entry.headingIndex : ""
+        Column {
+            id: headingColumn
+            y: headingBlock.topInset
             width: parent.width
-            height: contentHeight + 4
-            text: entry.html || ""
-            textFormat: TextEdit.RichText
-            color: (entry.level || 6) <= 2
-                ? root.accentColor : root.textColor
-            wrapMode: TextEdit.Wrap
-            readOnly: true
-            selectByMouse: true
-            selectByKeyboard: true
-            padding: 0
-            selectionColor: root.selectionColor
-            font.family: root.sansFamily
-            font.pixelSize: {
-                if (entry.level === 1)
-                    return root.bodyPixelSize + 8
-                if (entry.level === 2)
-                    return root.bodyPixelSize + 4
-                if (entry.level === 3)
-                    return root.bodyPixelSize + 1
-                return root.bodyPixelSize
+            spacing: 5
+
+            TextArea {
+                objectName: entry.headingIndex !== undefined
+                    ? "markdownHeading" + entry.headingIndex : ""
+                width: parent.width
+                height: contentHeight + 4
+                text: entry.html || ""
+                textFormat: TextEdit.RichText
+                color: (entry.level || 6) <= 2
+                    ? root.accentColor : root.textColor
+                wrapMode: TextEdit.Wrap
+                readOnly: true
+                selectByMouse: true
+                selectByKeyboard: true
+                padding: 0
+                selectionColor: root.selectionColor
+                font.family: root.sansFamily
+                font.pixelSize: {
+                    if (entry.level === 1)
+                        return root.bodyPixelSize + 8
+                    if (entry.level === 2)
+                        return root.bodyPixelSize + 4
+                    if (entry.level === 3)
+                        return root.bodyPixelSize + 1
+                    return root.bodyPixelSize
+                }
+                font.bold: true
+                background: Item {}
             }
-            font.bold: true
-            background: Item {}
-        }
 
-        Rectangle {
-            visible: entry.level === 1
-            width: parent.width
-            height: 1
-            color: root.borderColor
+            Rectangle {
+                visible: entry.level === 1
+                width: parent.width
+                height: 1
+                color: root.borderColor
+            }
         }
     }
 
@@ -125,8 +140,11 @@ Column {
 
                 Text {
                     id: listMarker
+                    objectName: "MarkdownListMarker"
                     x: (modelData.level || 0) * 18
-                    width: 22
+                    readonly property real slotWidth:
+                        Math.max(12, Math.ceil(implicitWidth) + 4)
+                    width: slotWidth
                     text: modelData.marker || "•"
                     color: modelData.task
                         ? (modelData.checked
@@ -150,7 +168,8 @@ Column {
 
                 TextArea {
                     id: listText
-                    x: listMarker.x + listMarker.width
+                    objectName: "MarkdownListText"
+                    x: listMarker.x + listMarker.slotWidth
                     width: listRow.width - x
                     height: contentHeight + 2
                     text: modelData.html || ""
@@ -299,20 +318,35 @@ Column {
     }
 
     Rectangle {
+        id: formulaCard
         visible: entry.type === "math"
         width: parent.width
-        height: mathText.height + 44
+        height: formulaVector.visible
+            ? formulaVector.height + 51 : mathText.height + 44
         radius: Math.max(4, root.cardRadius - 3)
         color: root.codeSurfaceColor
         border.color: root.borderColor
         border.width: 1
+        readonly property bool hasVectorFormula:
+            (entry.formulaSvgLight || "").length > 0
+            && (entry.formulaSvgDark || "").length > 0
+        readonly property bool darkSurface:
+            root.codeSurfaceColor.r
+                + root.codeSurfaceColor.g
+                + root.codeSurfaceColor.b < 1.45
+        readonly property real formulaScale:
+            Number(entry.formulaWidth) > 0
+                ? Math.min(
+                    1, (width - 28) / Number(entry.formulaWidth))
+                : 1
 
         Text {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.top: parent.top
             anchors.topMargin: 11
-            text: "公式"
+            text: formulaCard.hasVectorFormula
+                ? "公式 · 原生矢量排版" : "公式"
             color: root.mutedColor
             font.family: root.sansFamily
             font.pixelSize: Math.max(9, root.bodyPixelSize - 3)
@@ -325,6 +359,7 @@ Column {
             width: parent.width - 28
             height: contentHeight + 2
             text: entry.formulaDisplay || entry.formula || ""
+            visible: !formulaCard.hasVectorFormula
             color: root.accentColor
             wrapMode: TextEdit.WrapAnywhere
             readOnly: true
@@ -335,6 +370,31 @@ Column {
             font.family: root.monoFamily
             font.pixelSize: root.codePixelSize
             background: Item {}
+        }
+
+        Image {
+            id: formulaVector
+            visible: formulaCard.hasVectorFormula
+            x: Math.max(14, (parent.width - width) / 2)
+            y: 35
+            width: Math.max(
+                1, Number(root.entry.formulaWidth)
+                    * parent.formulaScale)
+            height: Math.max(
+                1, Number(root.entry.formulaHeight)
+                    * parent.formulaScale)
+            source: parent.hasVectorFormula
+                ? "data:image/svg+xml;base64,"
+                    + (parent.darkSurface
+                        ? root.entry.formulaSvgDark
+                        : root.entry.formulaSvgLight)
+                : ""
+            sourceSize.width: Math.max(1, Math.ceil(width * 2))
+            sourceSize.height: Math.max(1, Math.ceil(height * 2))
+            fillMode: Image.PreserveAspectFit
+            asynchronous: false
+            cache: false
+            smooth: true
         }
     }
 
@@ -353,6 +413,39 @@ Column {
         codeTextColor: root.codeTextColor
         accentColor: root.accentColor
         selectionColor: root.selectionColor
+        onCopyRequested: root.copyRequested(text)
+    }
+
+    MarkdownDiagramBlock {
+        visible: entry.type === "diagram"
+        width: root.width
+        entry: root.entry
+        sansFamily: root.sansFamily
+        monoFamily: root.monoFamily
+        codePixelSize: root.codePixelSize
+        cardRadius: root.cardRadius
+        textColor: root.textColor
+        mutedColor: root.mutedColor
+        borderColor: root.borderColor
+        codeSurfaceColor: root.codeSurfaceColor
+        accentColor: root.accentColor
+        selectionColor: root.selectionColor
+        onCopyRequested: root.copyRequested(text)
+    }
+
+    MarkdownChartBlock {
+        visible: entry.type === "chart"
+        width: root.width
+        entry: root.entry
+        sansFamily: root.sansFamily
+        monoFamily: root.monoFamily
+        codePixelSize: root.codePixelSize
+        cardRadius: root.cardRadius
+        textColor: root.textColor
+        mutedColor: root.mutedColor
+        borderColor: root.borderColor
+        codeSurfaceColor: root.codeSurfaceColor
+        accentColor: root.accentColor
         onCopyRequested: root.copyRequested(text)
     }
 

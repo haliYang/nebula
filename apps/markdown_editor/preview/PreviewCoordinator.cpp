@@ -4,6 +4,7 @@
 #include "PreviewDocumentBuilder.h"
 #include "PreviewWebTheme.h"
 #include "../app/StartupTrace.h"
+#include "../ui/ContentZoom.h"
 #include "../webengine_suite/WebEngineSuiteLoader.h"
 
 #include "QmlMarkdownBlocks.h"
@@ -38,6 +39,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 class PreviewBackgroundImageProvider final : public QQuickImageProvider
 {
@@ -332,6 +334,47 @@ void PreviewCoordinator::connectWebPreview()
 bool PreviewCoordinator::eventFilter(
     QObject* watched, QEvent* event)
 {
+    QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
+    const bool qmlPreviewWidget =
+        m_qmlPreview
+        && (watched == m_qmlPreview
+            || (watchedWidget
+                && m_qmlPreview->isAncestorOf(watchedWidget)));
+    if (qmlPreviewWidget && event->type() == QEvent::Wheel) {
+        auto* wheelEvent = static_cast<QWheelEvent*>(event);
+        if (wheelEvent->modifiers().testFlag(Qt::ControlModifier)) {
+            int delta = wheelEvent->angleDelta().y();
+            if (delta == 0) {
+                delta = wheelEvent->pixelDelta().y();
+            }
+            if (delta != 0) {
+                m_qmlZoomWheelRemainder += delta;
+                const int steps = qBound(
+                    -5,
+                    m_qmlZoomWheelRemainder / ContentZoom::kWheelStep,
+                    5);
+                if (steps == 0) {
+                    wheelEvent->accept();
+                    return true;
+                }
+                m_qmlZoomWheelRemainder -=
+                    steps * ContentZoom::kWheelStep;
+                const int nextZoom = qBound(
+                    ContentZoom::kMinimumPercent,
+                    m_qmlZoomPercent
+                        + steps * ContentZoom::kPercentStep,
+                    ContentZoom::kMaximumPercent);
+                if (nextZoom != m_qmlZoomPercent) {
+                    m_qmlZoomPercent = nextZoom;
+                    applyQmlZoom();
+                }
+                wheelEvent->accept();
+                return true;
+            }
+        } else {
+            m_qmlZoomWheelRemainder = 0;
+        }
+    }
     if (watched == m_textPreview->viewport()
         && event->type() == QEvent::MouseButtonRelease) {
         auto* mouseEvent = static_cast<QMouseEvent*>(event);
@@ -535,6 +578,12 @@ void PreviewCoordinator::ensureQmlPreview()
         m_qmlPreview->rootContext()->setContextProperty(
             QStringLiteral("markdownEditor"), m_qmlContext);
         m_stack->addWidget(m_qmlPreview);
+        m_qmlPreview->installEventFilter(this);
+        const QList<QWidget*> children =
+            m_qmlPreview->findChildren<QWidget*>();
+        for (QWidget* child : children) {
+            child->installEventFilter(this);
+        }
     }
     const QUrl previewUrl(QStringLiteral(
         "qrc:/markdown-editor/qml/MarkdownPreview.qml"));
@@ -550,12 +599,25 @@ void PreviewCoordinator::ensureQmlPreview()
     if (!m_qmlScrollConnected) {
         if (QQuickItem* root = m_qmlPreview->rootObject()) {
             m_qmlScrollConnection = connect(
-                root, SIGNAL(scrollRatioChanged(qreal)),
+                root, SIGNAL(scrollRatioReported(qreal)),
                 this, SLOT(handleQmlScrollRatio(qreal)));
             if (m_qmlScrollConnection) {
                 m_qmlScrollConnected = true;
             }
         }
+    }
+    applyQmlZoom();
+}
+
+void PreviewCoordinator::applyQmlZoom()
+{
+    if (!m_qmlPreview) {
+        return;
+    }
+    if (QQuickItem* root = m_qmlPreview->rootObject()) {
+        root->setProperty(
+            "zoomFactor",
+            m_qmlZoomPercent / 100.0);
     }
 }
 

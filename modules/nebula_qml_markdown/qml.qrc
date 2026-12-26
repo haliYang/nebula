@@ -3,5 +3,7 @@
 <file>qml/MarkdownContentView.qml</file>
 <file>qml/MarkdownBlock.qml</file>
 <file>qml/MarkdownCodeBlock.qml</file>
+<file>qml/MarkdownDiagramBlock.qml</file>
+<file>qml/MarkdownChartBlock.qml</file>
 <file>qml/MarkdownTableBlock.qml</file>
 </qresource></RCC>

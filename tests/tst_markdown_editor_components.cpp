@@ -33,6 +33,7 @@
 #include "preview/WebPreviewController.h"
 #include "search/SearchPanel.h"
 #include "search/SearchService.h"
+#include "QmlMarkdownBlocks.h"
 #include "ui/ContentZoom.h"
 #include "ui/ClosableListWidget.h"
 #include "ui/DockChrome.h"
@@ -83,6 +84,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWidget>
+#include <QQmlContext>
 #include <QSignalSpy>
 #include <QSemaphore>
 #include <QSettings>
@@ -169,6 +171,23 @@ bool waitForWebCondition(
     return false;
 }
 
+void collectQuickItemsByName(
+    QQuickItem* item,
+    const QString& objectName,
+    QList<QQuickItem*>* matches)
+{
+    if (!item || !matches) {
+        return;
+    }
+    if (item->objectName() == objectName) {
+        matches->append(item);
+    }
+    const QList<QQuickItem*> children = item->childItems();
+    for (QQuickItem* child : children) {
+        collectQuickItemsByName(child, objectName, matches);
+    }
+}
+
 QByteArray minimalPdfDocument()
 {
     QByteArray document = QByteArrayLiteral("%PDF-1.4\n");
@@ -237,8 +256,11 @@ private slots:
     void updatesRelationshipGraphWebViewWithoutReload();
     void loadsWebEngineSuitePlugin();
     void loadsPreviewResources();
+    void loadsQmlMarkdownPreview();
+    void wrapsWideTablesInWebPreview();
     void lazilyCreatesWebEnginePreview();
     void appliesDefaultContentZoom();
+    void zoomsQmlPreviewWithControlWheel();
     void zoomsSourceEditorWithControlWheel();
     void reportsTextPreviewSelection();
     void reportsWebPreviewSelection();
@@ -854,18 +876,219 @@ void MarkdownEditorComponentsTest::loadsPreviewResources()
     QVERIFY(document.contains(
         QStringLiteral("nebulaReplaceMarkdownContent")));
     QVERIFY(document.contains(QStringLiteral(
-        "max-width:780px!important")));
+        "max-width:900px!important")));
     QVERIFY(document.contains(QStringLiteral(
         "padding:0 56px 32px 56px!important")));
+    QVERIFY(document.contains(QStringLiteral(
+        "table-layout:fixed")));
+    QVERIFY(document.contains(QStringLiteral(
+        "overflow-wrap:anywhere")));
 
     const QString fast =
         PreviewDocumentBuilder::fastWebDocument(QString());
     QVERIFY(fast.contains(
         QStringLiteral("nebulaAppendMarkdownContent")));
     QVERIFY(fast.contains(QStringLiteral(
-        "max-width:780px!important")));
+        "max-width:900px!important")));
     QVERIFY(fast.contains(QStringLiteral(
         "padding:0 56px 32px 56px!important")));
+    QVERIFY(fast.contains(QStringLiteral(
+        "table-layout:fixed")));
+    QVERIFY(fast.contains(QStringLiteral(
+        "overflow-wrap:anywhere")));
+}
+
+void MarkdownEditorComponentsTest::loadsQmlMarkdownPreview()
+{
+    QObject markdownEditor;
+    QQuickWidget view;
+    view.setAttribute(Qt::WA_DontShowOnScreen, true);
+    view.setResizeMode(QQuickWidget::SizeRootObjectToView);
+    view.setClearColor(Qt::transparent);
+    view.rootContext()->setContextProperty(
+        QStringLiteral("markdownEditor"), &markdownEditor);
+    view.setSource(QUrl(QStringLiteral(
+        "qrc:/markdown-editor/qml/MarkdownPreview.qml")));
+
+    QCOMPARE(view.status(), QQuickWidget::Ready);
+    QVERIFY(view.rootObject());
+    const QVariantList blocks = QmlMarkdownBlocks::parse(
+        QStringLiteral(
+            "# QML 预览\n\n正文内容\n\n"
+            "- 可复用模块架构\n"
+            "- Markdown 渲染后端\n\n"
+            "```flowchart\n"
+            "flowchart LR\n"
+            "  A[输入] --> B{处理} -->|完成| C[输出]\n"
+            "```\n\n"
+            "```echarts\n"
+            "{\"xAxis\":{\"data\":[\"A\",\"B\"]},"
+            "\"series\":[{\"type\":\"bar\",\"data\":[2,4]}]}\n"
+            "```\n\n"
+            "$$\n"
+            "\\frac{a+b}{c}+\\sqrt{x^2+y^2}\n"
+            "$$\n\n"
+            "| 名称 | 说明 |\n"
+            "| --- | --- |\n"
+            "| 短文本 | 这是一个需要在较窄表格列中自动换行并撑高整行的长说明文本，"
+            "同一行的其它单元格也必须保持相同高度。 |\n"
+            "| 第二行 | 短说明 |"));
+    QVERIFY(!blocks.isEmpty());
+    view.rootObject()->setProperty(
+        "blocks", blocks);
+    view.resize(720, 480);
+    view.show();
+
+    auto* viewport =
+        view.rootObject()->findChild<QQuickItem*>(
+            QStringLiteral("markdownViewport"));
+    auto* content =
+        view.rootObject()->findChild<QQuickItem*>(
+            QStringLiteral("markdownContent"));
+    QVERIFY(viewport);
+    QVERIFY(content);
+    QTRY_VERIFY_WITH_TIMEOUT(content->height() > 0, 3000);
+    QVERIFY(viewport->width() > 0);
+    QVERIFY(viewport->height() > 0);
+    QList<QQuickItem*> tableRows;
+    collectQuickItemsByName(
+        view.rootObject(),
+        QStringLiteral("MarkdownTableDataRow"),
+        &tableRows);
+    QVERIFY(!tableRows.isEmpty());
+    for (QQuickItem* row : tableRows) {
+        QList<QQuickItem*> cells;
+        collectQuickItemsByName(
+            row,
+            QStringLiteral("MarkdownTableCell"),
+            &cells);
+        QCOMPARE(cells.size(), 2);
+        for (QQuickItem* cell : cells) {
+            QVERIFY(qAbs(cell->height() - row->height()) <= 0.5);
+        }
+    }
+    QVERIFY(tableRows.first()->height() > 40);
+    QList<QQuickItem*> listMarkers;
+    QList<QQuickItem*> listTexts;
+    collectQuickItemsByName(
+        view.rootObject(),
+        QStringLiteral("MarkdownListMarker"),
+        &listMarkers);
+    collectQuickItemsByName(
+        view.rootObject(),
+        QStringLiteral("MarkdownListText"),
+        &listTexts);
+    QVERIFY(listMarkers.size() >= 2);
+    QCOMPARE(listTexts.size(), listMarkers.size());
+    const qreal markerGap =
+        listTexts.first()->x() - listMarkers.first()->x();
+    QVERIFY(markerGap >= 8);
+    QVERIFY(markerGap <= 16);
+    QList<QQuickItem*> headingBlocks;
+    collectQuickItemsByName(
+        view.rootObject(),
+        QStringLiteral("MarkdownHeadingBlock"),
+        &headingBlocks);
+    QVERIFY(!headingBlocks.isEmpty());
+    for (QQuickItem* heading : headingBlocks) {
+        QVERIFY(
+            heading->property("topInset").toReal() > 0);
+        QVERIFY(
+            heading->property("bottomInset").toReal() > 0);
+    }
+    const QByteArray signalSignature =
+        QMetaObject::normalizedSignature(
+            "scrollRatioReported(qreal)");
+    QVERIFY(
+        view.rootObject()->metaObject()->indexOfSignal(
+            signalSignature.constData()) >= 0);
+}
+
+void MarkdownEditorComponentsTest::wrapsWideTablesInWebPreview()
+{
+    const QString document = PreviewDocumentBuilder::webDocument(
+        QStringLiteral(
+            "<table><thead><tr>"
+            "<th>序号</th><th>功能名称</th><th>适用场景</th>"
+            "<th>输入说明</th><th>输出说明</th><th>备注</th>"
+            "</tr></thead><tbody><tr>"
+            "<td>01</td><td>超长连续字符</td>"
+            "<td>窄窗口中的宽表格渲染</td>"
+            "<td>https://example.com/"
+            "averylongunbrokenpaththatmustwraptofit</td>"
+            "<td>全部列保持可见且内容自动换行</td>"
+            "<td>无横向溢出</td>"
+            "</tr></tbody></table>"));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.show();
+    QWebEngineView view(&parent);
+    auto* page = new SafeMarkdownWebPage(&view);
+    page->setNavigationMode(
+        PreviewNavigationMode::HtmlDocument);
+    view.setPage(page);
+    view.settings()->setAttribute(
+        QWebEngineSettings::JavascriptEnabled, true);
+    view.resize(520, 500);
+    view.show();
+
+    QSignalSpy loaded(page, &QWebEnginePage::loadFinished);
+    view.setHtml(
+        document, QUrl(QStringLiteral("qrc:/markdown-editor/")));
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 5000);
+    QVERIFY(loaded.takeLast().at(0).toBool());
+    QVERIFY(waitForWebCondition(
+        &view,
+        QStringLiteral(
+            "document.querySelector('.table-scroll table') !== null")));
+
+    bool inspected = false;
+    QVariantMap result;
+    page->runJavaScript(
+        QStringLiteral(
+            "(function(){"
+            "var shell=document.querySelector('.table-scroll');"
+            "var table=shell&&shell.querySelector('table');"
+            "if(!shell||!table){return {};}"
+            "var cells=Array.prototype.slice.call("
+            "table.querySelectorAll('th,td'));"
+            "var cellsFit=cells.length>0;"
+            "cells.forEach(function(cell){"
+            "if(cell.scrollWidth>cell.clientWidth+1){"
+            "cellsFit=false;}});"
+            "return {"
+            "tableLayout:getComputedStyle(table).tableLayout,"
+            "shellWidth:shell.clientWidth,"
+            "shellScrollWidth:shell.scrollWidth,"
+            "tableWidth:table.getBoundingClientRect().width,"
+            "tableScrollWidth:table.scrollWidth,"
+            "cellsFit:cellsFit"
+            "};})();"),
+        [&inspected, &result](const QVariant& value) {
+            result = value.toMap();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+
+    QCOMPARE(
+        result.value(QStringLiteral("tableLayout")).toString(),
+        QStringLiteral("fixed"));
+    const qreal shellWidth =
+        result.value(QStringLiteral("shellWidth")).toDouble();
+    QVERIFY(result.value(
+        QStringLiteral("tableWidth")).toDouble()
+        <= shellWidth + 1.0);
+    QVERIFY(result.value(
+        QStringLiteral("tableScrollWidth")).toInt()
+        <= result.value(
+            QStringLiteral("shellWidth")).toInt() + 1);
+    QVERIFY(result.value(
+        QStringLiteral("shellScrollWidth")).toInt()
+        <= result.value(
+            QStringLiteral("shellWidth")).toInt() + 1);
+    QVERIFY(result.value(
+        QStringLiteral("cellsFit")).toBool());
 }
 
 void MarkdownEditorComponentsTest::lazilyCreatesWebEnginePreview()
@@ -895,6 +1118,83 @@ void MarkdownEditorComponentsTest::appliesDefaultContentZoom()
     QCOMPARE(
         view->zoomFactor(),
         ContentZoom::kDefaultFactor);
+}
+
+void MarkdownEditorComponentsTest::zoomsQmlPreviewWithControlWheel()
+{
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(720, 520);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    PreviewCoordinator coordinator(&runtime, nullptr, &parent);
+    coordinator.widget()->setGeometry(parent.rect());
+    coordinator.widget()->show();
+    coordinator.setBackend(MarkdownRenderer::Backend::QmlNative);
+    coordinator.render(
+        QStringLiteral(
+            "# QML 缩放\n\n"
+            "这是一段用于验证 Ctrl+滚轮缩放预览内容的正文。\n\n"
+            "第二段正文会随着整个 QML 场景等比放大并重新排版。"),
+        MarkdownRenderer::RenderOptions{},
+        PreviewThemeStyle::load(true),
+        0.0);
+
+    auto* preview = coordinator.widget()->findChild<QQuickWidget*>(
+        QStringLiteral("QmlMarkdownPreview"));
+    QVERIFY(preview);
+    QTRY_VERIFY_WITH_TIMEOUT(preview->rootObject() != nullptr, 3000);
+    QQuickItem* root = preview->rootObject();
+    QCOMPARE(
+        root->property("zoomFactor").toReal(), 1.0);
+    QQuickItem* viewport =
+        root->findChild<QQuickItem*>(
+            QStringLiteral("markdownViewport"));
+    QVERIFY(viewport);
+    const qreal initialContentHeight =
+        viewport->property("contentHeight").toReal();
+    QVERIFY(initialContentHeight > 0);
+
+    const auto sendWheel = [preview](
+                               int delta,
+                               Qt::KeyboardModifiers modifiers) {
+        const QPointF position(80.0, 80.0);
+        QWheelEvent event(
+            position,
+            position,
+            QPoint(),
+            QPoint(0, delta),
+            Qt::NoButton,
+            modifiers,
+            Qt::NoScrollPhase,
+            false);
+        QApplication::sendEvent(preview, &event);
+        return event.isAccepted();
+    };
+
+    QVERIFY(sendWheel(120, Qt::ControlModifier));
+    QCOMPARE(
+        root->property("zoomFactor").toReal(), 1.1);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        viewport->property("contentHeight").toReal()
+            > initialContentHeight,
+        2000);
+
+    sendWheel(120, Qt::NoModifier);
+    QCOMPARE(
+        root->property("zoomFactor").toReal(), 1.1);
+
+    for (int index = 0; index < 30; ++index) {
+        sendWheel(120, Qt::ControlModifier);
+    }
+    QCOMPARE(
+        root->property("zoomFactor").toReal(), 3.0);
+    for (int index = 0; index < 40; ++index) {
+        sendWheel(-120, Qt::ControlModifier);
+    }
+    QCOMPARE(
+        root->property("zoomFactor").toReal(), 0.5);
 }
 
 void MarkdownEditorComponentsTest::zoomsSourceEditorWithControlWheel()
@@ -3924,6 +4224,8 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     QVERIFY(tabs.newTabButton());
     QSignalSpy newTabSpy(
         &tabs, &DocumentTabsController::newTabRequested);
+    QSignalSpy overflowCloseSpy(
+        &tabs, &DocumentTabsController::closeRequested);
     tabs.newTabButton()->click();
     QCOMPARE(newTabSpy.count(), 1);
     QFont font(QStringLiteral("Consolas"));
@@ -4008,6 +4310,37 @@ void MarkdownEditorComponentsTest::controlsDocumentTabs()
     QVERIFY(overflowMenu->actions().size() >= 6);
     overflowMenu->actions().first()->trigger();
     QCOMPARE(tabs.tabBar()->currentIndex(), 0);
+
+    tabs.selectTab(3);
+    const int selectedVisibleIndex =
+        tabs.tabBar()->currentIndex();
+    QVERIFY(QMetaObject::invokeMethod(
+        overflowMenu, "aboutToShow", Qt::DirectConnection));
+    const QList<QToolButton*> overflowCloseButtons =
+        overflowMenu->findChildren<QToolButton*>(
+            QStringLiteral("TabOverflowCloseButton"));
+    QCOMPARE(
+        overflowCloseButtons.size(),
+        overflowMenu->actions().size());
+    QToolButton* closeFirstTab = nullptr;
+    for (QToolButton* button : overflowCloseButtons) {
+        if (button->property("nebulaTabIndex").toInt() == 0) {
+            closeFirstTab = button;
+            break;
+        }
+    }
+    QVERIFY(closeFirstTab);
+    QCOMPARE(
+        closeFirstTab->accessibleName(),
+        QStringLiteral("关闭 One"));
+    overflowCloseSpy.clear();
+    closeFirstTab->click();
+    QCOMPARE(overflowCloseSpy.count(), 1);
+    QCOMPARE(
+        overflowCloseSpy.takeFirst().at(0).toInt(), 0);
+    QCOMPARE(
+        tabs.tabBar()->currentIndex(),
+        selectedVisibleIndex);
 
     tabs.selectTab(5);
     QCOMPARE(tabs.tabBar()->count(), constrainedTabCount);

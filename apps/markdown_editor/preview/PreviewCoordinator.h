@@ -154,6 +154,7 @@ private:
     void updateScrollRatio(qreal ratio);
     void connectWebPreview();
     void ensureQmlPreview();
+    void applyQmlZoom();
     void ensureImageViewer();
     void ensureVideoViewer();
     void detachQmlPreview();
@@ -207,6 +208,8 @@ private:
     PreviewContentType m_contentType =
         PreviewContentType::Markdown;
     int m_qmlScrollSerial = 0;
+    int m_qmlZoomPercent = 100;
+    int m_qmlZoomWheelRemainder = 0;
     qreal m_currentScrollRatio = 0.0;
     bool m_qmlScrollConnected = false;
     QMetaObject::Connection m_qmlScrollConnection;

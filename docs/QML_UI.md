@@ -30,10 +30,13 @@ modules/nebula_qml_markdown/
 ├── qml/MarkdownContentView.qml # 两个前端共享的内容入口
 ├── qml/MarkdownBlock.qml       # 段落、标题、列表、引用、提示和公式
 ├── qml/MarkdownCodeBlock.qml   # 代码语言栏、行数、复制和高亮
+├── qml/MarkdownDiagramBlock.qml # 原生流程图与思维导图
+├── qml/MarkdownChartBlock.qml   # 原生柱状图、折线图与饼图
 ├── qml/MarkdownTableBlock.qml  # 可换行 GFM 表格
 ├── QmlMessageModel.*           # 正文和思考过程的消息角色模型
 ├── QmlMarkdownBlocks.*         # 语义块解析
-├── QmlMarkdownFormatter.*      # 主题化行内 HTML 与公式降级
+├── QmlNativeMath.*             # 原生 TeX 子集到主题化 SVG 的排版
+├── QmlMarkdownFormatter.*      # 主题化行内 HTML 与行内公式降级
 └── QmlSyntaxHighlighter.*      # 不依赖 highlight.js 的轻量高亮
 ```
 
@@ -48,8 +51,12 @@ modules/nebula_qml_markdown/
   着色；支持常见 C/C++、QML、JS/TS、Python、Shell、SQL、JSON、CMake 等语言。
 - GFM 表格拆成真实 QML 行列单元格，包含边框、表头、对齐和斑马纹。
 - GitHub Alert（NOTE/TIP/IMPORTANT/WARNING/CAUTION）使用独立提示卡片。
-- 行内与块级公式把常用 LaTeX 命令转换为 Unicode；完整 KaTeX 排版仍由
-  WebEngine 后端提供。
+- 独立公式块通过原生 TeX 子集排版为矢量 SVG，支持堆叠分式、根号、上下标、
+  矩阵、方程组和常用命令；行内公式把常用 LaTeX 命令转换为 Unicode。复杂
+  LaTeX 环境或完整 KaTeX 字体排版仍以 WebEngine 后端为准。
+- 常用 Mermaid/flowchart 流程图和 Markdown/Mermaid 思维导图使用 Qt Quick
+  原生节点与连线绘制；`echarts` JSON 中的柱状图、折线图和饼图由 Canvas
+  绘制。原生解析器不接受的语法继续显示为可复制、可高亮的代码块。
 - 用户消息和助手消息都使用同一套块渲染规则。
 
 ## 功能

@@ -894,7 +894,7 @@ QString PreviewDocumentBuilder::webDocument(
         QStringLiteral(
             "<style>"
             ".markdown-content{"
-            "max-width:780px!important;"
+            "max-width:900px!important;"
             "margin:0 auto!important;"
             "padding:0 56px 32px 56px!important;}"
             ".markdown-content>:first-child{margin-top:0!important;}"
@@ -964,6 +964,12 @@ QString PreviewDocumentBuilder::webDocument(
             ".hljs-type,.hljs-selector-class{color:#56b6c2;}"
             "@media print{.code-shell.is-collapsed .code-body{"
             "display:block!important;}}"
+            ".markdown-content table{display:table;width:100%;"
+            "min-width:0;max-width:100%;table-layout:fixed;"
+            "overflow-x:visible;}"
+            ".markdown-content th,.markdown-content td{"
+            "white-space:normal;overflow-wrap:anywhere;"
+            "word-break:break-word;}"
             "@media (max-width:720px){"
             ".markdown-content{padding:20px 20px 28px 20px!important;}}"
             "</style></head>"));
@@ -1002,7 +1008,7 @@ QString PreviewDocumentBuilder::fastWebDocument(
         QStringLiteral("</style>"),
         QStringLiteral(
             ".markdown-content{"
-            "max-width:780px!important;"
+            "max-width:900px!important;"
             "margin:0 auto!important;"
             "padding:0 56px 32px 56px!important;}"
             ".markdown-content>:first-child{margin-top:0!important;}"
@@ -1023,8 +1029,12 @@ QString PreviewDocumentBuilder::fastWebDocument(
             "white-space:normal;}"
             "x-equation[type=\"display\"]{display:block;white-space:pre-wrap;"
             "margin:12px 0;}"
-            ".markdown-content table{display:block;overflow-x:auto;"
-            "max-width:100%;}"
+            ".markdown-content table{display:table;width:100%;"
+            "min-width:0;max-width:100%;table-layout:fixed;"
+            "overflow-x:visible;}"
+            ".markdown-content th,.markdown-content td{"
+            "white-space:normal;overflow-wrap:anywhere;"
+            "word-break:break-word;}"
             "@media (max-width:720px){"
             ".markdown-content{padding:20px 20px 28px 20px!important;}}"
             "</style>"));

@@ -120,6 +120,39 @@ void replaceScripts(QString& formula)
     result += formula.mid(cursor);
     formula = result;
 }
+
+QString protectInlineOrderedListMarkers(const QString& markdown)
+{
+    // inlineHtml() receives text extracted from headings, table cells and
+    // other already-classified blocks. A leading "2. " in that text is
+    // literal content, not a new ordered list. Escape it so block parsing
+    // cannot turn the heading into an <ol> whose start value Qt RichText
+    // ignores.
+    static const QRegularExpression marker(
+        QStringLiteral(
+            "(^|\\r?\\n)([ \\t]{0,3}\\d{1,9})([.)])([ \\t]+)"));
+    const auto matches = marker.globalMatch(markdown);
+    if (!matches.hasNext()) {
+        return markdown;
+    }
+
+    QString protectedMarkdown;
+    int cursor = 0;
+    auto iterator = matches;
+    while (iterator.hasNext()) {
+        const QRegularExpressionMatch match = iterator.next();
+        protectedMarkdown += markdown.mid(
+            cursor, match.capturedStart() - cursor);
+        protectedMarkdown += match.captured(1);
+        protectedMarkdown += match.captured(2);
+        protectedMarkdown += QLatin1Char('\\');
+        protectedMarkdown += match.captured(3);
+        protectedMarkdown += match.captured(4);
+        cursor = match.capturedEnd();
+    }
+    protectedMarkdown += markdown.mid(cursor);
+    return protectedMarkdown;
+}
 }
 
 namespace QmlMarkdownFormatter {
@@ -132,7 +165,8 @@ QString inlineHtml(
         return QString();
     }
 
-    QString html = MarkdownRenderer::toHtml(markdown, options);
+    QString html = MarkdownRenderer::toHtml(
+        protectInlineOrderedListMarkers(markdown), options);
     const QString mono = themeText(
         QStringLiteral("typography.familyMono"),
         QStringLiteral("Consolas")).toHtmlEscaped();

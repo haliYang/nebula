@@ -4,6 +4,9 @@ add_library(nebula_qml_markdown STATIC
     QmlMessageModel.h QmlMessageModel.cpp
     QmlMarkdownBlocks.h QmlMarkdownBlocks.cpp
     QmlMarkdownFormatter.h QmlMarkdownFormatter.cpp
+    QmlNativeCharts.h QmlNativeCharts.cpp
+    QmlNativeDiagrams.h QmlNativeDiagrams.cpp
+    QmlNativeMath.h QmlNativeMath.cpp
     QmlSyntaxHighlighter.h QmlSyntaxHighlighter.cpp
     qml.qrc)
 add_library(Nebula::QmlMarkdown ALIAS nebula_qml_markdown)
@@ -30,6 +33,9 @@ install(TARGETS nebula_qml_markdown
 install(FILES
     QmlMarkdownBlocks.h
     QmlMarkdownFormatter.h
+    QmlNativeCharts.h
+    QmlNativeDiagrams.h
+    QmlNativeMath.h
     QmlMessageModel.h
     QmlSyntaxHighlighter.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

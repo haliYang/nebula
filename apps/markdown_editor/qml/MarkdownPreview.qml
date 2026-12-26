@@ -26,8 +26,9 @@ Item {
     property int radiusCard: 8
     property real scrollRatio: 0
     property int scrollSerial: 0
+    property real zoomFactor: 1.0
 
-    signal scrollRatioChanged(real ratio)
+    signal scrollRatioReported(real ratio)
 
     readonly property var themeMap: ({
         appText: foregroundColor,
@@ -44,6 +45,9 @@ Item {
     onScrollSerialChanged: {
         Qt.callLater(root.syncScrollPosition)
     }
+    onZoomFactorChanged: {
+        Qt.callLater(root.syncScrollPosition)
+    }
 
     function syncScrollPosition() {
         var maximum = Math.max(
@@ -56,7 +60,7 @@ Item {
         var maximum = Math.max(
             0, viewport.contentHeight - viewport.height)
         if (maximum > 0) {
-            root.scrollRatioChanged(
+            root.scrollRatioReported(
                 Math.max(0, Math.min(1, viewport.contentY / maximum)))
         }
     }
@@ -88,7 +92,7 @@ Item {
         anchors.fill: parent
         clip: true
         contentWidth: width
-        contentHeight: contentBody.height
+        contentHeight: contentBody.height * root.zoomFactor
         boundsBehavior: Flickable.StopAtBounds
 
         onContentYChanged: {
@@ -119,8 +123,10 @@ Item {
 
         Item {
             id: contentBody
-            width: viewport.width
+            width: viewport.width / root.zoomFactor
             height: markdownContent.height + 36
+            scale: root.zoomFactor
+            transformOrigin: Item.TopLeft
 
             MarkdownContentView {
                 id: markdownContent

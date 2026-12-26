@@ -473,6 +473,74 @@ QIcon unsavedIndicatorIcon(int size)
     return icon;
 }
 
+struct OverflowTabMenuButtons {
+    QToolButton* select = nullptr;
+    QToolButton* close = nullptr;
+};
+
+OverflowTabMenuButtons addOverflowTabAction(
+    QMenu& menu,
+    const QIcon& icon,
+    const QString& title,
+    const QIcon& closeIcon,
+    bool current)
+{
+    auto* action = new QWidgetAction(&menu);
+    action->setObjectName(QStringLiteral("TabOverflowItemAction"));
+    action->setText(title);
+    action->setIcon(icon);
+    action->setCheckable(true);
+    action->setChecked(current);
+
+    auto* row = new QWidget(&menu);
+    row->setObjectName(QStringLiteral("TabOverflowMenuItem"));
+    row->setFixedWidth(330);
+    row->setFixedHeight(32);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(2, 1, 2, 1);
+    layout->setSpacing(2);
+
+    auto* selectButton = new QToolButton(row);
+    selectButton->setObjectName(
+        QStringLiteral("TabOverflowSelectButton"));
+    selectButton->setAutoRaise(true);
+    selectButton->setCheckable(true);
+    selectButton->setChecked(current);
+    selectButton->setIcon(icon);
+    selectButton->setIconSize(QSize(16, 16));
+    selectButton->setText(title);
+    selectButton->setToolTip(title);
+    selectButton->setAccessibleName(title);
+    selectButton->setToolButtonStyle(
+        Qt::ToolButtonTextBesideIcon);
+    selectButton->setSizePolicy(
+        QSizePolicy::Expanding, QSizePolicy::Fixed);
+    selectButton->setFixedHeight(28);
+
+    auto* closeButton = new QToolButton(row);
+    closeButton->setObjectName(
+        QStringLiteral("TabOverflowCloseButton"));
+    closeButton->setAutoRaise(true);
+    closeButton->setIcon(closeIcon);
+    closeButton->setIconSize(QSize(12, 12));
+    closeButton->setFixedSize(28, 28);
+    closeButton->setToolTip(QCoreApplication::translate(
+        "DocumentTabsController", "关闭标签页"));
+    QString accessibleTitle = title;
+    if (accessibleTitle.endsWith(QStringLiteral(" *"))) {
+        accessibleTitle.chop(2);
+    }
+    closeButton->setAccessibleName(
+        QCoreApplication::translate(
+            "DocumentTabsController", "关闭 %1").arg(accessibleTitle));
+
+    layout->addWidget(selectButton, 1);
+    layout->addWidget(closeButton);
+    action->setDefaultWidget(row);
+    menu.addAction(action);
+    return {selectButton, closeButton};
+}
+
 class DocumentTabCloseButton final : public QToolButton
 {
 public:
@@ -1073,6 +1141,8 @@ void DocumentTabsController::rebuildOverflowMenu()
         QStringLiteral("ic_fluent_puzzle_piece_20_regular"), 14);
     const QIcon settingsIcon = themedIcon(
         QStringLiteral("ic_fluent_settings_20_regular"), 14);
+    const QIcon closeIcon = themedIcon(
+        QStringLiteral("ic_fluent_dismiss_12_regular"), 12);
     for (int index = 0; index < m_workspace->count(); ++index) {
         const DocumentWorkspace::Tab* tab =
             m_workspace->at(index);
@@ -1096,14 +1166,32 @@ void DocumentTabsController::rebuildOverflowMenu()
                                  ? imageIcon : documentIcon)))));
         const QString title = tab->title.isEmpty()
             ? tr("未命名.md") : tab->title;
-        QAction* action = m_overflowMenu->addAction(
+        const QString displayTitle =
+            tab->dirty ? title + QStringLiteral(" *") : title;
+        const OverflowTabMenuButtons buttons = addOverflowTabAction(
+            *m_overflowMenu,
             icon,
-            tab->dirty
-                ? title + QStringLiteral(" *") : title);
-        action->setCheckable(true);
-        action->setChecked(index == m_workspace->currentIndex());
+            displayTitle,
+            closeIcon,
+            index == m_workspace->currentIndex());
+        buttons.select->setProperty("nebulaTabIndex", index);
+        buttons.close->setProperty("nebulaTabIndex", index);
+        QAction* action =
+            m_overflowMenu->actions().constLast();
         connect(action, &QAction::triggered, this,
                 [this, index] { selectTab(index); });
+        connect(
+            buttons.select, &QToolButton::clicked,
+            m_overflowMenu, [this, action] {
+                m_overflowMenu->close();
+                action->trigger();
+            });
+        connect(
+            buttons.close, &QToolButton::clicked,
+            this, [this, index] {
+                m_overflowMenu->close();
+                emit closeRequested(index);
+            });
     }
 }
 

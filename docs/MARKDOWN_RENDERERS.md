@@ -147,9 +147,15 @@ Markdown
 - 代码由 `QmlSyntaxHighlighter` 使用主题色轻量着色并保留换行、缩进，
   覆盖常见 C/C++、QML、JS/TS、Python、Shell、SQL、JSON 和 CMake 代码，
   不加载 highlight.js。
-- 公式会把常用 LaTeX 命令和上下标转换为 Unicode 可读文本。需要完整
-  KaTeX 排版时仍应选择 WebEngine；QML 路径的定位是接近网页渲染的常见
-  聊天内容效果，同时避免 Chromium 的生命周期和资源成本。
+- 独立公式块由原生 TeX 子集排版为矢量 SVG，支持堆叠分式、根号、上下标定位、
+  矩阵、方程组、重音和常用运算符；行内公式把常用 LaTeX 命令转换为 Unicode
+  可读文本。需要任意 LaTeX 环境或完整 KaTeX 排版时仍应选择 WebEngine；
+  QML 路径的定位是接近网页渲染的常见聊天内容效果，同时避免 Chromium
+  的生命周期和资源成本。
+- QML 路径还提供无 WebEngine 的常用图表子集：Mermaid/flowchart 流程图、
+  Markdown/Mermaid 思维导图，以及 ECharts JSON 中的柱状图、折线图和饼图。
+  无法识别或超出子集的源码会完整回退为代码块；完整 Mermaid、PlantUML、
+  Graphviz 和 ECharts 配置仍由 WebEngine 扩展负责。
 - 消息列最大宽度约 1000px，宽屏和全屏时居中，不在右侧面板内铺满。
 - 流式 token 通过 `dataChanged` 增量刷新当前消息，并支持自动跟随和主动滚动打断。
 - 不依赖 WebEngine；因此切换主题、滚动和右键文本操作不会进入 Chromium 生命周期。

@@ -35,6 +35,12 @@ QTabBar#qt_dockwidget_tabbar::tab:selected, QMainWindow > QTabBar::tab:selected 
 QTabBar#qt_dockwidget_tabbar::tab:!selected, QMainWindow > QTabBar::tab:!selected { border-top: 0; }
 QToolButton#TabCloseButton { background: transparent; border: 0; border-radius: 2px; padding: 0; margin: 0 1px; min-width: 14px; min-height: 14px; }
 QToolButton#TabCloseButton:hover { background: @SELECTION@; }
+QWidget#TabOverflowMenuItem { background: transparent; }
+QToolButton#TabOverflowSelectButton { background: transparent; border: 0; border-radius: 4px; color: @TEXT@; padding: 3px 6px; text-align: left; }
+QToolButton#TabOverflowSelectButton:hover { background: @HOVER@; color: @TEXT@; }
+QToolButton#TabOverflowSelectButton:checked { background: @SELECTION@; color: @ACCENT@; font-weight: 600; }
+QToolButton#TabOverflowCloseButton { background: transparent; border: 0; border-radius: 4px; padding: 6px; }
+QToolButton#TabOverflowCloseButton:hover { background: @SELECTION@; }
 QMainWindow::separator { background: transparent; width: 1px; height: 0px; border: 0; }
 QMainWindow::separator:hover { background: @ACCENT@; }
 QMainWindow#MarkdownEditorWindow[dockSeparatorHovered="true"]::separator { background: @ACCENT@; }
