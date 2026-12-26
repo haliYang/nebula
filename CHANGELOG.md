@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.9.7 - 2026-12-26
+
+### Markdown Editor
+
+- Added Obsidian/Notepad++-style split editing with independently draggable left
+  and right editor panes, separate title-bar tab regions, and a title-bar divider
+  that follows the split and dock boundaries.
+- Tabs can now be moved between views from a single-level “Move to other view”
+  action. The right view supports the same custom tab styling, close and dirty
+  indicators, reordering, overflow menu, context actions, and blank-area window
+  dragging as the left view.
+- Added independent left and right command bars with their own view-mode controls,
+  More menus, preview surfaces, developer tools, selection translation, save and
+  export behavior.
+- Outline, backlinks, outlinks, document statistics, and More-menu actions now
+  follow the active view and active tab. Dock visibility changes refresh the
+  title-bar divider and right tab placement.
+- Persisted split-tab ownership, tab order, active tabs, active view, per-view
+  modes, and divider sizes so the complete split layout is restored on restart.
+- Moved navigation, application, open-document, outline, backlink, and outlink
+  controls to the bottom status bar while retaining a single application icon at
+  the left of the title bar.
+- Kept Web preview and Live Editor scrollbar dimensions visually constant while
+  zooming.
+
 ## v1.9.6 - 2026-12-26
 
 ### Markdown Editor
