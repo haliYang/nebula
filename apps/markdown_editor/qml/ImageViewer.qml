@@ -295,38 +295,55 @@ Item {
                 }
             }
 
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                preventStealing: true
-                cursorShape: pressed
-                    ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                property point previousPoint
+        }
 
-                onPressed: previousPoint = Qt.point(mouse.x, mouse.y)
-                onPositionChanged: {
-                    if (!pressed) {
-                        return
-                    }
-                    viewport.contentX -= mouse.x - previousPoint.x
-                    viewport.contentY -= mouse.y - previousPoint.y
-                    previousPoint = Qt.point(mouse.x, mouse.y)
+        MouseArea {
+            id: imagePanArea
+            objectName: "imagePanArea"
+            anchors.fill: viewport
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
+            cursorShape: pressed
+                ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+            property point pressPoint
+            property real pressContentX: 0
+            property real pressContentY: 0
+
+            onPressed: {
+                pressPoint = Qt.point(mouse.x, mouse.y)
+                pressContentX = viewport.contentX
+                pressContentY = viewport.contentY
+            }
+            onPositionChanged: {
+                if (!pressed) {
+                    return
                 }
-                onDoubleClicked: {
-                    if (root.fitMode) {
-                        root.showActualSize()
-                    } else {
-                        root.fitToWindow()
-                    }
+                const maximumX =
+                    Math.max(0, viewport.contentWidth - viewport.width)
+                const maximumY =
+                    Math.max(0, viewport.contentHeight - viewport.height)
+                viewport.contentX = root.clamp(
+                    pressContentX - (mouse.x - pressPoint.x),
+                    0, maximumX)
+                viewport.contentY = root.clamp(
+                    pressContentY - (mouse.y - pressPoint.y),
+                    0, maximumY)
+            }
+            onDoubleClicked: {
+                if (root.fitMode) {
+                    root.showActualSize()
+                } else {
+                    root.fitToWindow()
                 }
-                onWheel: {
-                    const delta = wheel.angleDelta.y
-                        || wheel.angleDelta.x
-                    if (delta !== 0) {
-                        root.zoomBy(delta > 0 ? 1.15 : 1 / 1.15)
-                    }
-                    wheel.accepted = true
+            }
+            onWheel: {
+                const delta = wheel.angleDelta.y
+                    || wheel.angleDelta.x
+                if (delta !== 0) {
+                    root.zoomBy(delta > 0 ? 1.15 : 1 / 1.15)
                 }
+                wheel.accepted = true
             }
         }
 

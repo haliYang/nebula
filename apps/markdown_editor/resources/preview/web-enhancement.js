@@ -742,12 +742,6 @@ if (typeof Object.hasOwn !== "function") {
             ? overlay.querySelector(".markdown-image-close") : null;
         var largeImage = overlay ? overlay.querySelector("img") : null;
 
-        function closeOverlay() {
-            overlay.classList.remove("is-open");
-            overlay.setAttribute("aria-hidden", "true");
-            document.body.style.overflow = "";
-        }
-
         if (!overlay) {
             overlay = document.createElement("div");
             overlay.className = "markdown-image-overlay";
@@ -762,6 +756,186 @@ if (typeof Object.hasOwn !== "function") {
             overlay.appendChild(close);
             overlay.appendChild(largeImage);
             document.body.appendChild(overlay);
+        }
+
+        function createImageZoomController() {
+            var state = {
+                scale: 1,
+                x: 0,
+                y: 0,
+                minimumScale: 0.25,
+                maximumScale: 8,
+                pointers: {},
+                gesture: null,
+                trigger: null
+            };
+
+            function clamp(value, minimum, maximum) {
+                return Math.max(minimum, Math.min(maximum, value));
+            }
+
+            var toolbar = overlay.querySelector(
+                ".markdown-image-toolbar");
+            if (!toolbar) {
+                toolbar = document.createElement("div");
+                toolbar.className = "markdown-image-toolbar";
+                toolbar.setAttribute("role", "toolbar");
+                toolbar.setAttribute("aria-label", "图片缩放");
+                toolbar.innerHTML =
+                    "<button type=\"button\" class=\"markdown-image-tool\""
+                    + " data-image-action=\"zoom-out\""
+                    + " aria-label=\"缩小图片\" title=\"缩小\">−</button>"
+                    + "<span class=\"markdown-image-zoom-level\""
+                    + " aria-live=\"polite\">100%</span>"
+                    + "<button type=\"button\" class=\"markdown-image-tool\""
+                    + " data-image-action=\"fit\""
+                    + " aria-label=\"适应窗口\" title=\"适应窗口\">适应</button>"
+                    + "<button type=\"button\" class=\"markdown-image-tool\""
+                    + " data-image-action=\"zoom-in\""
+                    + " aria-label=\"放大图片\" title=\"放大\">+</button>";
+                overlay.appendChild(toolbar);
+            }
+
+            var zoomOutButton = toolbar.querySelector(
+                "[data-image-action='zoom-out']");
+            var zoomInButton = toolbar.querySelector(
+                "[data-image-action='zoom-in']");
+            var fitButton = toolbar.querySelector(
+                "[data-image-action='fit']");
+            var zoomLevel = toolbar.querySelector(
+                ".markdown-image-zoom-level");
+            largeImage.draggable = false;
+            close.type = "button";
+            close.title = "关闭";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
+            overlay.setAttribute("aria-label", "图片预览");
+
+            function isOpen() {
+                return overlay.classList.contains("is-open");
+            }
+
+            function pointerCount() {
+                return Object.keys(state.pointers).length;
+            }
+
+            function pointerValues() {
+                return Object.keys(state.pointers).map(function (id) {
+                    return state.pointers[id];
+                });
+            }
+
+            function pointerMidpoint(points) {
+                return {
+                    x: (points[0].x + points[1].x) / 2,
+                    y: (points[0].y + points[1].y) / 2
+                };
+            }
+
+            function pointerDistance(points) {
+                return Math.hypot(
+                    points[0].x - points[1].x,
+                    points[0].y - points[1].y);
+            }
+
+            function beginPinch() {
+                var points = pointerValues();
+                if (points.length < 2) {
+                    return;
+                }
+                state.gesture = {
+                    distance: Math.max(1, pointerDistance(points)),
+                    scale: state.scale,
+                    midpoint: pointerMidpoint(points)
+                };
+                state.dragging = false;
+                largeImage.classList.remove("is-dragging");
+            }
+
+            function clearPointers() {
+                state.pointers = {};
+                state.gesture = null;
+                state.dragging = false;
+                largeImage.classList.remove("is-dragging");
+            }
+
+            function applyTransform() {
+                var baseWidth = largeImage.offsetWidth || 0;
+                var baseHeight = largeImage.offsetHeight || 0;
+                var maximumX = Math.max(
+                    0, (baseWidth * state.scale - overlay.clientWidth) / 2);
+                var maximumY = Math.max(
+                    0, (baseHeight * state.scale - overlay.clientHeight) / 2);
+                state.x = clamp(state.x, -maximumX, maximumX);
+                state.y = clamp(state.y, -maximumY, maximumY);
+                largeImage.style.transform =
+                    "translate3d(" + state.x.toFixed(2) + "px, "
+                    + state.y.toFixed(2) + "px, 0) scale("
+                    + state.scale + ")";
+                zoomLevel.textContent =
+                    Math.round(state.scale * 100) + "%";
+                zoomOutButton.disabled =
+                    state.scale <= state.minimumScale + 0.0001;
+                zoomInButton.disabled =
+                    state.scale >= state.maximumScale - 0.0001;
+                largeImage.dataset.zoomScale = String(state.scale);
+            }
+
+            function resetZoom() {
+                state.scale = 1;
+                state.x = 0;
+                state.y = 0;
+                clearPointers();
+                applyTransform();
+            }
+
+            function setScale(scale, focalX, focalY) {
+                var nextScale = clamp(
+                    scale, state.minimumScale, state.maximumScale);
+                if (Math.abs(nextScale - state.scale) < 0.0001) {
+                    return;
+                }
+                var bounds = overlay.getBoundingClientRect();
+                var anchorX = typeof focalX === "number"
+                    ? focalX : bounds.left + bounds.width / 2;
+                var anchorY = typeof focalY === "number"
+                    ? focalY : bounds.top + bounds.height / 2;
+                var centerX = bounds.left + bounds.width / 2 + state.x;
+                var centerY = bounds.top + bounds.height / 2 + state.y;
+                var ratio = nextScale / state.scale;
+                state.x += (anchorX - centerX) * (1 - ratio);
+                state.y += (anchorY - centerY) * (1 - ratio);
+                state.scale = nextScale;
+                applyTransform();
+            }
+
+            function zoomBy(factor, focalX, focalY) {
+                setScale(state.scale * factor, focalX, focalY);
+            }
+
+            function closeOverlay() {
+                if (!isOpen()) {
+                    return;
+                }
+                overlay.classList.remove("is-open");
+                overlay.setAttribute("aria-hidden", "true");
+                document.body.style.overflow = "";
+                clearPointers();
+                if (state.trigger && typeof state.trigger.focus === "function") {
+                    state.trigger.focus({preventScroll: true});
+                }
+            }
+
+            function openOverlay(image) {
+                state.trigger = image;
+                largeImage.src = image.currentSrc || image.src;
+                largeImage.alt = image.alt || "";
+                resetZoom();
+                overlay.classList.add("is-open");
+                overlay.setAttribute("aria-hidden", "false");
+                document.body.style.overflow = "hidden";
+                close.focus({preventScroll: true});
+            }
 
             close.addEventListener("click", closeOverlay);
             overlay.addEventListener("click", function (event) {
@@ -769,12 +943,148 @@ if (typeof Object.hasOwn !== "function") {
                     closeOverlay();
                 }
             });
-            document.addEventListener("keydown", function (event) {
-                if (event.key === "Escape"
-                    && overlay.classList.contains("is-open")) {
-                    closeOverlay();
+            zoomOutButton.addEventListener("click", function () {
+                zoomBy(1 / 1.25);
+            });
+            zoomInButton.addEventListener("click", function () {
+                zoomBy(1.25);
+            });
+            fitButton.addEventListener("click", function () {
+                resetZoom();
+            });
+            largeImage.addEventListener("load", function () {
+                if (isOpen()) {
+                    applyTransform();
                 }
             });
+            largeImage.addEventListener("dblclick", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (Math.abs(state.scale - 1) < 0.01) {
+                    setScale(2);
+                } else {
+                    resetZoom();
+                }
+            });
+            overlay.addEventListener("wheel", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                var delta = event.deltaY;
+                if (event.deltaMode === 1) {
+                    delta *= 16;
+                } else if (event.deltaMode === 2) {
+                    delta *= 100;
+                }
+                delta = clamp(delta, -600, 600);
+                zoomBy(
+                    Math.exp(-delta * 0.0015),
+                    event.clientX,
+                    event.clientY);
+            }, {passive: false});
+
+            largeImage.addEventListener("pointerdown", function (event) {
+                if (event.pointerType === "mouse" && event.button !== 0) {
+                    return;
+                }
+                event.preventDefault();
+                state.pointers[event.pointerId] = {
+                    x: event.clientX,
+                    y: event.clientY
+                };
+                if (typeof largeImage.setPointerCapture === "function") {
+                    largeImage.setPointerCapture(event.pointerId);
+                }
+                if (pointerCount() === 1) {
+                    state.dragging = true;
+                    largeImage.classList.add("is-dragging");
+                } else {
+                    beginPinch();
+                }
+            });
+            largeImage.addEventListener("pointermove", function (event) {
+                var previous = state.pointers[event.pointerId];
+                if (!previous) {
+                    return;
+                }
+                event.preventDefault();
+                var next = {x: event.clientX, y: event.clientY};
+                state.pointers[event.pointerId] = next;
+                var count = pointerCount();
+                if (count === 1 && state.dragging) {
+                    state.x += next.x - previous.x;
+                    state.y += next.y - previous.y;
+                    applyTransform();
+                    return;
+                }
+                if (count < 2 || !state.gesture) {
+                    return;
+                }
+                var points = pointerValues();
+                var midpoint = pointerMidpoint(points);
+                state.x += midpoint.x - state.gesture.midpoint.x;
+                state.y += midpoint.y - state.gesture.midpoint.y;
+                state.gesture.midpoint = midpoint;
+                var distance = Math.max(1, pointerDistance(points));
+                var targetScale = state.gesture.scale
+                    * distance / state.gesture.distance;
+                setScale(targetScale, midpoint.x, midpoint.y);
+                applyTransform();
+            });
+
+            function finishPointer(event) {
+                if (!state.pointers[event.pointerId]) {
+                    return;
+                }
+                delete state.pointers[event.pointerId];
+                if (typeof largeImage.releasePointerCapture === "function"
+                    && largeImage.hasPointerCapture
+                    && largeImage.hasPointerCapture(event.pointerId)) {
+                    largeImage.releasePointerCapture(event.pointerId);
+                }
+                if (pointerCount() === 1) {
+                    state.gesture = null;
+                    state.dragging = true;
+                    largeImage.classList.add("is-dragging");
+                } else {
+                    clearPointers();
+                }
+            }
+
+            largeImage.addEventListener("pointerup", finishPointer);
+            largeImage.addEventListener("pointercancel", finishPointer);
+            window.addEventListener("resize", function () {
+                if (isOpen()) {
+                    applyTransform();
+                }
+            });
+            document.addEventListener("keydown", function (event) {
+                if (!isOpen()) {
+                    return;
+                }
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeOverlay();
+                } else if (event.key === "+" || event.key === "=") {
+                    event.preventDefault();
+                    zoomBy(1.25);
+                } else if (event.key === "-" || event.key === "_") {
+                    event.preventDefault();
+                    zoomBy(1 / 1.25);
+                } else if (event.key === "0") {
+                    event.preventDefault();
+                    resetZoom();
+                }
+            });
+
+            return {
+                open: openOverlay
+            };
+        }
+
+        var imageZoom = overlay.nebulaImageZoom;
+        if (!imageZoom) {
+            imageZoom = createImageZoomController();
+            overlay.nebulaImageZoom = imageZoom;
         }
 
         document.querySelectorAll(".markdown-content img").forEach(
@@ -791,12 +1101,7 @@ if (typeof Object.hasOwn !== "function") {
                 image.addEventListener("click", function (event) {
                     event.preventDefault();
                     event.stopPropagation();
-                    largeImage.src = image.currentSrc || image.src;
-                    largeImage.alt = image.alt || "";
-                    overlay.classList.add("is-open");
-                    overlay.setAttribute("aria-hidden", "false");
-                    document.body.style.overflow = "hidden";
-                    close.focus();
+                    imageZoom.open(image);
                 });
             });
     }

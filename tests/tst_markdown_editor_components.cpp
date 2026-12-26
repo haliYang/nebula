@@ -265,6 +265,7 @@ private slots:
     void reportsTextPreviewSelection();
     void reportsWebPreviewSelection();
     void rendersBase64ImagesInWebPreview();
+    void zoomsImagesInWebPreview();
     void insertsClipboardImageWithoutHijackingRichText();
     void opensTableEditorFromPreviewDoubleClick();
     void loadsBuiltInWebExtension();
@@ -1406,6 +1407,149 @@ void MarkdownEditorComponentsTest::rendersBase64ImagesInWebPreview()
             "return Boolean(image&&image.complete"
             "&&image.naturalWidth===4&&image.naturalHeight===3);})()"),
         12000));
+}
+
+void MarkdownEditorComponentsTest::zoomsImagesInWebPreview()
+{
+    QImage image(640, 400, QImage::Format_ARGB32);
+    image.fill(Qt::darkCyan);
+    QByteArray imageBytes;
+    QBuffer buffer(&imageBytes);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+    const QString dataUrl =
+        QStringLiteral("data:image/png;base64,%1")
+            .arg(QString::fromLatin1(imageBytes.toBase64()));
+
+    QWidget parent;
+    parent.setAttribute(Qt::WA_DontShowOnScreen, true);
+    parent.resize(820, 560);
+    parent.show();
+    MarkdownRuntime runtime(
+        QCoreApplication::applicationDirPath());
+    PreviewCoordinator coordinator(&runtime, nullptr, &parent);
+    coordinator.widget()->setGeometry(parent.rect());
+    coordinator.widget()->show();
+    coordinator.setBackend(
+        MarkdownRenderer::Backend::WebEngine);
+    MarkdownRenderer::RenderOptions options;
+    options.imagePolicy =
+        MarkdownRenderer::ImagePolicy::AllowLocalFilesAndData;
+    coordinator.render(
+        QStringLiteral("![Zoomable](%1)").arg(dataUrl),
+        options,
+        PreviewThemeStyle::load(false),
+        0.0,
+        PreviewContentType::Markdown);
+
+    auto* view = coordinator.widget()->findChild<QWebEngineView*>(
+        QStringLiteral("WebMarkdownPreview"));
+    QVERIFY(view);
+    QVERIFY(waitForWebCondition(
+        view,
+        QStringLiteral(
+            "(()=>{const image=document.querySelector("
+            "'.markdown-content img');"
+            "if(!image||!image.complete)return false;"
+            "image.click();"
+            "const overlay=document.querySelector("
+            "'.markdown-image-overlay');"
+            "return Boolean(overlay&&overlay.classList.contains('is-open')"
+            "&&overlay.querySelector('.markdown-image-toolbar')"
+            "&&overlay.querySelector('[data-image-action=\"zoom-in\"]')"
+            "&&overlay.querySelector('[data-image-action=\"zoom-out\"]'));"
+            "})()"),
+        12000));
+
+    bool inspected = false;
+    QVariantMap zoomResult;
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const overlay=document.querySelector("
+            "'.markdown-image-overlay');"
+            "overlay.querySelector('[data-image-action=\"zoom-in\"]').click();"
+            "const image=overlay.querySelector('img');"
+            "return {scale:Number(image.dataset.zoomScale),"
+            "transform:image.style.transform,"
+            "cursor:window.getComputedStyle(image).cursor,"
+            "level:overlay.querySelector('.markdown-image-zoom-level')"
+            ".textContent};})()"),
+        [&inspected, &zoomResult](const QVariant& value) {
+            zoomResult = value.toMap();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QVERIFY(qAbs(
+        zoomResult.value(QStringLiteral("scale")).toDouble() - 1.25)
+        < 0.001);
+    QVERIFY(zoomResult.value(QStringLiteral("transform")).toString()
+        .contains(QStringLiteral("scale(1.25)")));
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("cursor")).toString(),
+        QStringLiteral("grab"));
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("level")).toString(),
+        QStringLiteral("125%"));
+
+    inspected = false;
+    zoomResult.clear();
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const overlay=document.querySelector("
+            "'.markdown-image-overlay');"
+            "const event=new WheelEvent('wheel',{deltaY:-120,"
+            "clientX:410,clientY:280,bubbles:true,cancelable:true});"
+            "const accepted=!overlay.dispatchEvent(event);"
+            "const image=overlay.querySelector('img');"
+            "return {accepted:accepted,"
+            "scale:Number(image.dataset.zoomScale)};})()"),
+        [&inspected, &zoomResult](const QVariant& value) {
+            zoomResult = value.toMap();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("accepted")).toBool(), true);
+    QVERIFY(
+        zoomResult.value(QStringLiteral("scale")).toDouble() > 1.25);
+
+    inspected = false;
+    zoomResult.clear();
+    view->page()->runJavaScript(
+        QStringLiteral(
+            "(()=>{const overlay=document.querySelector("
+            "'.markdown-image-overlay');"
+            "overlay.querySelector('[data-image-action=\"fit\"]').click();"
+            "const fitted=Number(overlay.querySelector('img')"
+            ".dataset.zoomScale);"
+            "overlay.querySelector('[data-image-action=\"zoom-out\"]')"
+            ".click();"
+            "const image=overlay.querySelector('img');"
+            "const level=overlay.querySelector('.markdown-image-zoom-level')"
+            ".textContent;"
+            "const reduced=Number(image.dataset.zoomScale);"
+            "overlay.querySelector('.markdown-image-close').click();"
+            "return {fitted:fitted,reduced:reduced,level:level,"
+            "open:overlay.classList.contains('is-open'),"
+            "hidden:overlay.getAttribute('aria-hidden')};})()"),
+        [&inspected, &zoomResult](const QVariant& value) {
+            zoomResult = value.toMap();
+            inspected = true;
+        });
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, 3000);
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("fitted")).toDouble(), 1.0);
+    QVERIFY(qAbs(
+        zoomResult.value(QStringLiteral("reduced")).toDouble() - 0.8)
+        < 0.001);
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("level")).toString(),
+        QStringLiteral("80%"));
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("open")).toBool(), false);
+    QCOMPARE(
+        zoomResult.value(QStringLiteral("hidden")).toString(),
+        QStringLiteral("true"));
 }
 
 void MarkdownEditorComponentsTest::
@@ -3607,6 +3751,55 @@ void MarkdownEditorComponentsTest::loadsImageViewer()
         root, "showActualSize"));
     QTRY_COMPARE_WITH_TIMEOUT(
         qRound(content->width()), image.width(), 3000);
+
+    auto* viewport = root->findChild<QQuickItem*>(
+        QStringLiteral("imageViewport"));
+    QVERIFY(viewport);
+    QVERIFY(QMetaObject::invokeMethod(root, "zoomBy", Q_ARG(QVariant, 16)));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        viewport->property("contentWidth").toReal()
+            > viewport->width() + 200,
+        3000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        viewport->property("contentX").toReal() > 100, 3000);
+
+    const qreal initialX = viewport->property("contentX").toReal();
+    const qreal initialY = viewport->property("contentY").toReal();
+    QQuickWindow* quickWindow = viewer.quickWindow();
+    QVERIFY(quickWindow);
+    QTest::mousePress(
+        quickWindow,
+        Qt::LeftButton,
+        Qt::NoModifier,
+        QPoint(300, 220));
+    for (int step = 1; step <= 8; ++step) {
+        QTest::mouseMove(
+            quickWindow,
+            QPoint(300 + step * 10, 220 + step * 5),
+            10);
+    }
+    QTest::mouseRelease(
+        quickWindow,
+        Qt::LeftButton,
+        Qt::NoModifier,
+        QPoint(380, 260));
+    QCoreApplication::processEvents();
+
+    const qreal finalX = viewport->property("contentX").toReal();
+    const qreal finalY = viewport->property("contentY").toReal();
+    QVERIFY2(
+        qAbs(finalX - (initialX - 80)) < 1.0,
+        qPrintable(QStringLiteral("initialX=%1 finalX=%2")
+            .arg(initialX).arg(finalX)));
+    QVERIFY2(
+        qAbs(finalY - (initialY - 40)) < 1.0,
+        qPrintable(QStringLiteral("initialY=%1 finalY=%2")
+            .arg(initialY).arg(finalY)));
+
+    auto* panArea = root->findChild<QQuickItem*>(
+        QStringLiteral("imagePanArea"));
+    QVERIFY(panArea);
+    QCOMPARE(panArea->parentItem(), viewport->parentItem());
 }
 
 void MarkdownEditorComponentsTest::loadsVideoViewer()
